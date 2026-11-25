@@ -23,6 +23,11 @@ export interface AuditEntry {
     error?: string;
     feedback?: string;
     caller?: string;
+    /** 文件传输两端的路径；localPath 始终属于运行 Tabby 的电脑。 */
+    localPath?: string;
+    remotePath?: string;
+    /** 成功传输的字节数，不记录文件内容。 */
+    bytes?: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -36,7 +41,7 @@ export class AuditService {
     constructor(private config: ConfigService) {}
 
     write(entry: AuditEntry): void {
-        if (this.config.store?.claudeMcp?.auditLog === false) {
+        if (this.config.store?.tabbyMcp?.auditLog === false) {
             return;
         }
         const day = auditDayStamp();
@@ -99,8 +104,7 @@ export class AuditService {
         for (const f of this.logFiles()) {
             try {
                 fs.unlinkSync(f);
-            } catch {
-            }
+            } catch {}
         }
     }
 
@@ -134,7 +138,6 @@ export class AuditService {
                     fs.unlinkSync(path.join(getStateDir(), name));
                 }
             }
-        } catch {
-        }
+        } catch {}
     }
 }

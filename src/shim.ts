@@ -6,8 +6,7 @@ import { negotiateProtocolVersion } from './core/protocol';
 import { SERVER_INFO, SERVER_INSTRUCTIONS } from './core/server-info';
 import { TOOL_DEFINITIONS } from './core/tool-definitions';
 import { callerLabel } from './core/caller';
-
-const MAX_LINE_BYTES = 4 * 1024 * 1024;
+import { onLines } from './core/stream-lines';
 
 let shimCaller = '未知';
 
@@ -20,29 +19,6 @@ function log(msg: string): void {
 
 function writeOut(obj: any): void {
     process.stdout.write(JSON.stringify(obj) + '\n');
-}
-
-function onLines(
-    stream: NodeJS.ReadableStream,
-    onLine: (line: string) => void,
-    onOverflow: () => void,
-): void {
-    let buf = '';
-    stream.on('data', (chunk: Buffer | string) => {
-        buf += chunk.toString();
-        let idx: number;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, idx);
-            buf = buf.slice(idx + 1);
-            if (line.trim()) {
-                onLine(line);
-            }
-        }
-        if (buf.length > MAX_LINE_BYTES) {
-            buf = '';
-            onOverflow();
-        }
-    });
 }
 
 function replyToolResult(id: any, result: any): void {
@@ -94,9 +70,7 @@ function connect(pid: number): Promise<Conn | null> {
     let token = '';
     try {
         token = fs.readFileSync(getTokenPath(), 'utf8').trim();
-    } catch {
-
-    }
+    } catch {}
     if (!token) {
         log(`读不到 token 文件 ${getTokenPath()}`);
         return Promise.resolve(null);
@@ -124,9 +98,7 @@ function connect(pid: number): Promise<Conn | null> {
             if (process.platform !== 'win32' && e.code === 'ECONNREFUSED') {
                 try {
                     fs.unlinkSync(socketPath);
-                } catch {
-
-                }
+                } catch {}
             }
         });
 

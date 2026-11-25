@@ -14,12 +14,7 @@ export type ClientBrand = 'claude' | 'codex' | 'cursor';
         <div class="mcp-client-card mb-0">
             <div class="mcp-client-head">
                 <div class="mcp-avatar" [ngClass]="brand" [attr.aria-hidden]="true">
-                    <img
-                        *ngIf="brandLogoSrc as src"
-                        class="mcp-avatar-logo"
-                        [src]="src"
-                        alt=""
-                    />
+                    <img *ngIf="brandLogoSrc as src" class="mcp-avatar-logo" [src]="src" alt="" />
                     <span *ngIf="!brandLogoSrc">{{ avatarLetters }}</span>
                 </div>
                 <div class="flex-grow-1 min-w-0">
@@ -37,24 +32,34 @@ export type ClientBrand = 'claude' | 'codex' | 'cursor';
                 <span class="lab">{{ 'card.configPathLab' | mcpT }}</span>
                 <code>{{ status.configPath }}</code>
             </div>
-            <div class="mcp-path-row mcp-path-ellipsis" *ngIf="status.stale" [attr.title]="recorded">
+            <div
+                class="mcp-path-row mcp-path-ellipsis"
+                *ngIf="status.stale"
+                [attr.title]="recorded"
+            >
                 <span class="lab">{{ 'card.recorded' | mcpT }}</span>
                 <code>{{ recorded }}</code>
             </div>
-            <div class="mcp-path-row mcp-path-ellipsis" *ngIf="status.stale" [attr.title]="expected">
+            <div
+                class="mcp-path-row mcp-path-ellipsis"
+                *ngIf="status.stale"
+                [attr.title]="expected"
+            >
                 <span class="lab">{{ 'card.expected' | mcpT }}</span>
                 <code>{{ expected }}</code>
             </div>
             <div class="mcp-path-row text-danger" *ngIf="status.parseError">
                 {{ parsePrefix | mcpT }}{{ status.parseError }}{{ 'card.parseSuffix' | mcpT }}
             </div>
-            <div class="mcp-path-row text-warning" *ngIf="status.conflict">{{ conflictText | mcpT }}</div>
+            <div class="mcp-path-row text-warning" *ngIf="status.conflict">
+                {{ conflictText | mcpT }}
+            </div>
 
             <div class="mcp-client-actions">
                 <button
                     class="btn btn-primary btn-sm"
                     (click)="install.emit()"
-                    [disabled]="busy || !!status.parseError || status.conflict"
+                    [disabled]="busy || !!status.parseError"
                 >
                     <span
                         class="spinner-border spinner-border-sm me-1"
@@ -62,7 +67,7 @@ export type ClientBrand = 'claude' | 'codex' | 'cursor';
                         aria-hidden="true"
                         *ngIf="busy"
                     ></span>
-                    {{ status.installed ? ('card.rewrite' | mcpT) : ('card.connect' | mcpT) }}
+                    {{ status.entryExists ? ('common.overwrite' | mcpT) : ('card.connect' | mcpT) }}
                 </button>
                 <button
                     class="btn btn-outline-danger btn-sm"

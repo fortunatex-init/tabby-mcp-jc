@@ -3,8 +3,9 @@ import * as net from 'net';
 
 import { getSocketPath, getTokenPath, listSocketPaths } from './paths';
 import { TOOL_DEFINITIONS } from './tool-definitions';
+import { onLines } from './stream-lines';
 
-const MAX_LINE_BYTES = 4 * 1024 * 1024;
+export { onLines } from './stream-lines';
 
 export const NOT_RUNNING =
     'Tabby 没在运行,或者 tabby-mcp-jc 插件没启用 —— 请用户先打开 Tabby,打开后直接重试即可';
@@ -20,29 +21,6 @@ export class PipeError extends Error {
 
 export function logPipe(msg: string): void {
     process.stderr.write(`tabby-mcp-jc: ${msg}\n`);
-}
-
-export function onLines(
-    stream: NodeJS.ReadableStream,
-    onLine: (line: string) => void,
-    onOverflow: () => void,
-): void {
-    let buf = '';
-    stream.on('data', (chunk: Buffer | string) => {
-        buf += chunk.toString();
-        let idx: number;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, idx);
-            buf = buf.slice(idx + 1);
-            if (line.trim()) {
-                onLine(line);
-            }
-        }
-        if (buf.length > MAX_LINE_BYTES) {
-            buf = '';
-            onOverflow();
-        }
-    });
 }
 
 export function toolResultBody(result: any): any {
@@ -76,9 +54,7 @@ export function connect(pid: number): Promise<Conn | null> {
     let token = '';
     try {
         token = fs.readFileSync(getTokenPath(), 'utf8').trim();
-    } catch {
-
-    }
+    } catch {}
     if (!token) {
         logPipe(`读不到 token 文件 ${getTokenPath()}`);
         return Promise.resolve(null);
@@ -105,9 +81,7 @@ export function connect(pid: number): Promise<Conn | null> {
             if (process.platform !== 'win32' && e.code === 'ECONNREFUSED') {
                 try {
                     fs.unlinkSync(socketPath);
-                } catch {
-
-                }
+                } catch {}
             }
         });
 
@@ -205,9 +179,7 @@ export function callTool(
                         }) + '\n',
                     );
                 }
-            } catch {
-
-            }
+            } catch {}
             finish(() => reject(new PipeError('client_cancelled', '调用方已经断开')));
         };
         if (timeoutMs !== undefined) {

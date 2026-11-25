@@ -23,7 +23,9 @@ import { t } from '../../i18n/t';
             <span class="mcp-hint-chip">{{ 'whitelist.hintPrefix' | mcpT }}</span>
             <span class="mcp-hint-chip regex">{{ 'whitelist.hintRegex' | mcpT }}</span>
             <span class="mcp-hint-chip force">{{ 'whitelist.hintForce' | mcpT }}</span>
-            <span class="mcp-count-pill ms-auto">{{ 'whitelist.countPill' | mcpT: { n: count } }}</span>
+            <span class="mcp-count-pill ms-auto">{{
+                'whitelist.countPill' | mcpT: { n: count }
+            }}</span>
         </div>
 
         <div class="mcp-editor-shell">
@@ -79,7 +81,7 @@ export class ClaudeMcpWhitelistTabComponent implements OnDestroy {
         private toast: ToastService,
         private confirm: ConfirmService,
     ) {
-        this.text = (this.config.store.claudeMcp?.whitelist ?? []).join('\n');
+        this.text = (this.config.store.tabbyMcp?.whitelist ?? []).join('\n');
         this.recomputeInvalid();
     }
 
@@ -119,7 +121,7 @@ export class ClaudeMcpWhitelistTabComponent implements OnDestroy {
     }
 
     save(): void {
-        this.config.store.claudeMcp.whitelist = this.text
+        this.config.store.tabbyMcp.whitelist = this.text
             .split('\n')
             .map(s => s.trim())
             .filter(Boolean);

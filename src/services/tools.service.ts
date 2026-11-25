@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'async_hooks';
+import * as path from 'path';
 import { Injectable, NgZone } from '@angular/core';
 import { firstValueFrom, merge, of, race, timer } from 'rxjs';
 import { debounceTime, filter, map } from 'rxjs/operators';
-import { ConfigService } from 'tabby-core';
+import { ConfigService, PlatformService } from 'tabby-core';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BaseTerminalTabComponent } from 'tabby-terminal';
 
@@ -19,6 +20,7 @@ import { describePending } from '../core/line-state';
 import { encodeCursor, resolveReadWithCursor } from '../core/read-slice';
 import { checkWhitelist } from '../core/whitelist';
 import { FocusCountdown } from '../core/focus-countdown';
+import { downloadFile, uploadFile, SftpSession, NativeTransfer } from '../core/sftp-transfer';
 
 const IDLE_MS = 250;
 
@@ -53,6 +55,8 @@ const toolCallCtx = new AsyncLocalStorage<{ caller?: string; signal?: AbortSigna
 
 @Injectable({ providedIn: 'root' })
 export class ToolsService {
+    /** Tabby 上传采用固定临时文件名，同一 SSH 目标需串行化以免互相覆盖。 */
+    private uploadQueues = new WeakMap<object, Map<string, Promise<void>>>();
     constructor(
         private registry: TabRegistryService,
         private config: ConfigService,
@@ -60,10 +64,11 @@ export class ToolsService {
         private zone: NgZone,
         private ngbModal: NgbModal,
         private control: McpControlService,
+        private platform: PlatformService,
     ) {}
 
     private get settings(): ClaudeMcpConfig {
-        return this.config.store.claudeMcp;
+        return this.config.store.tabbyMcp;
     }
 
     get definitions(): McpToolDefinition[] {
@@ -103,7 +108,9 @@ export class ToolsService {
                 name === 'list_tabs' ||
                     name === 'read_terminal' ||
                     name === 'write_terminal' ||
-                    name === 'await_enter'
+                    name === 'await_enter' ||
+                    name === 'upload_file' ||
+                    name === 'download_file'
                     ? name
                     : 'other',
                 `${name}`,
@@ -115,7 +122,9 @@ export class ToolsService {
                 name === 'list_tabs' ||
                     name === 'read_terminal' ||
                     name === 'write_terminal' ||
-                    name === 'await_enter'
+                    name === 'await_enter' ||
+                    name === 'upload_file' ||
+                    name === 'download_file'
                     ? name
                     : 'other',
                 `${name} 失败`,
@@ -144,8 +153,163 @@ export class ToolsService {
                 return this.writeTerminal(args ?? {});
             case 'await_enter':
                 return this.awaitEnter(args ?? {});
+            case 'upload_file':
+            case 'download_file':
+                return this.transferFile(name, args ?? {});
             default:
                 throw new ToolError('unknown_tool', `unknown tool: ${name}`);
+        }
+    }
+
+    /** 通过目标标签的已认证 SSH 会话传输文件，上传和下载分别按模型权限放行。 */
+    private async transferFile(name: 'upload_file' | 'download_file', args: any): Promise<any> {
+        const uploading = name === 'upload_file';
+        const permission = () => {
+            const enabled = uploading
+                ? this.settings?.allowUploadFile
+                : this.settings?.allowDownloadFile;
+            if (enabled !== true) {
+                throw new ToolError(
+                    uploading ? 'upload_disabled' : 'download_disabled',
+                    `用户在 Tabby 的模型权限中关闭了“${uploading ? '上传文件' : '下载文件'}”，本次不执行传输。请等待用户开启后再调用，不要重试。`,
+                );
+            }
+        };
+        let localPath: string | undefined;
+        let tab: BaseTerminalTabComponent<any> | undefined;
+        let cancelled: 'paused' | 'tab_closed' | undefined;
+        const subscriptions: Array<{ unsubscribe(): void }> = [];
+        try {
+            permission();
+            for (const field of ['local_path', 'remote_path']) {
+                if (
+                    typeof args[field] !== 'string' ||
+                    !args[field].trim() ||
+                    args[field].includes('\0')
+                ) {
+                    throw new ToolError('invalid_args', `${field} 必须是非空文件路径`);
+                }
+            }
+            localPath = path.resolve(args.local_path);
+            tab = this.requireTab(args.tab_id);
+            const ssh = (tab as any).sshSession;
+            if (tab.profile?.type !== 'ssh' || !ssh || typeof ssh.openSFTP !== 'function') {
+                throw new ToolError('not_ssh', '文件传输需要一个已连接的 Tabby SSH 标签页');
+            }
+            const signal = toolCallCtx.getStore()?.signal;
+            const check = () => {
+                permission();
+                if (cancelled === 'paused' || this.control.paused) {
+                    throw new ToolError('paused', '服务已暂停，文件传输已停止');
+                }
+                if (signal?.aborted)
+                    throw new ToolError('client_cancelled', '调用方已断开，文件传输已停止');
+                if (
+                    cancelled === 'tab_closed' ||
+                    this.registry.get(args.tab_id) !== tab ||
+                    !ssh.open
+                ) {
+                    throw new ToolError('session_closed', '目标 SSH 会话已关闭，文件传输无法继续');
+                }
+            };
+            subscriptions.push(
+                this.control.cancelWaits$.subscribe(() => {
+                    cancelled = 'paused';
+                }),
+            );
+            subscriptions.push(
+                tab.destroyed$.subscribe(() => {
+                    cancelled = 'tab_closed';
+                }),
+            );
+            check();
+            const sftp: SftpSession = await ssh.openSFTP();
+            check();
+            const register = (transfer: NativeTransfer) => this.registerFileTransfer(transfer);
+            const bytes = uploading
+                ? await this.withUploadLock(ssh, args.remote_path, () =>
+                      uploadFile(sftp, localPath!, args.remote_path, check, register),
+                  )
+                : await downloadFile(sftp, args.remote_path, localPath, check, register);
+            this.writeAudit({
+                tool: name,
+                tabId: args.tab_id,
+                tabTitle: tab.customTitle || tab.title,
+                text: `${localPath} ${uploading ? '→' : '←'} ${args.remote_path}`,
+                localPath,
+                remotePath: args.remote_path,
+                bytes,
+                result: 'ok',
+            });
+            return {
+                ok: true,
+                transport: 'sftp',
+                local_path: localPath,
+                remote_path: args.remote_path,
+                bytes_transferred: bytes,
+            };
+        } catch (e: any) {
+            const error =
+                e instanceof ToolError
+                    ? e
+                    : new ToolError(
+                          e?.code === 'transfer_cancelled'
+                              ? 'transfer_cancelled'
+                              : 'transfer_failed',
+                          e?.message || String(e),
+                      );
+            this.writeAudit({
+                tool: name,
+                tabId: args.tab_id,
+                tabTitle: tab?.customTitle || tab?.title,
+                localPath,
+                remotePath: args.remote_path,
+                result: 'error',
+                error: error.code,
+            });
+            throw error;
+        } finally {
+            for (const subscription of subscriptions) subscription.unsubscribe();
+        }
+    }
+
+    /** 将受控传输交给宿主原生列表，进度与取消共享同一个传输对象。 */
+    private registerFileTransfer(transfer: NativeTransfer): void {
+        // Electron 的注册入口未包含在旧版抽象 SDK 中，运行时校验避免悄悄丢失列表。
+        const platform = this.platform as PlatformService & {
+            _registerFileTransfer?: (transfer: NativeTransfer) => void;
+        };
+        if (typeof platform?._registerFileTransfer !== 'function') {
+            throw new ToolError('transfer_unavailable', '当前 Tabby 不支持注册原生文件传输列表');
+        }
+        this.zone.run(() => platform._registerFileTransfer!(transfer));
+    }
+
+    /** 同一会话同一路径按调用顺序上传，不影响不同路径或不同会话的传输。 */
+    private async withUploadLock(
+        ssh: object,
+        remotePath: string,
+        upload: () => Promise<number>,
+    ): Promise<number> {
+        // 仅归一化锁标识；SFTP 仍接收原路径，避免等价写法竞争同一临时文件。
+        const lockKey = path.posix.normalize(remotePath);
+        let queue = this.uploadQueues.get(ssh);
+        if (!queue) {
+            queue = new Map();
+            this.uploadQueues.set(ssh, queue);
+        }
+        const previous = queue.get(lockKey) || Promise.resolve();
+        let release!: () => void;
+        const current = new Promise<void>(resolve => {
+            release = resolve;
+        });
+        queue.set(lockKey, current);
+        await previous;
+        try {
+            return await upload();
+        } finally {
+            release();
+            if (queue.get(lockKey) === current) queue.delete(lockKey);
         }
     }
 
@@ -192,13 +356,15 @@ export class ToolsService {
         return snap;
     }
 
+    /** 读取数量默认采用用户设置，并始终收窄到整数上限。 */
     private readLimit(lines: unknown): number {
         const maxCfg = this.settings?.maxReadLines;
-        const max = Number.isFinite(maxCfg) && maxCfg >= 1 ? maxCfg : 200;
-        const asked = typeof lines === 'number' ? lines : 200;
+        const max = Number.isFinite(maxCfg) && maxCfg >= 1 ? Math.floor(maxCfg) : 200;
+        const asked = typeof lines === 'number' ? lines : max;
         return Math.max(1, Math.min(Math.floor(asked), max));
     }
 
+    /** 生成终端快照，所有读取模式均限制为调用方获准读取的行数。 */
     private snapshot(
         tab: BaseTerminalTabComponent<any>,
         want: number,
@@ -228,6 +394,8 @@ export class ToolsService {
         if (altScreen || !includeScrollback) {
             start = buf.viewportY;
             end = Math.min(total, start + xterm.rows);
+            // 可视区域和全屏程序同样遵守读取上限，保留区域末尾的行。
+            start = Math.max(start, end - want);
             const lastLine = end > start ? lineAt(end - 1) : '';
             nextCursor = encodeCursor(end, lastLine);
             if (cursorRaw !== undefined && cursorRaw !== null && cursorRaw !== '') {
@@ -280,6 +448,7 @@ export class ToolsService {
         return result;
     }
 
+    /** 消费一次回车后等待输出稳定，实时通知不能留给后续调用重复使用。 */
     private async waitForEnter(
         tab: BaseTerminalTabComponent<any>,
         tabId: string,
@@ -292,7 +461,8 @@ export class ToolsService {
             outcome = await firstValueFrom(
                 race(
                     this.registry.enter$.pipe(
-                        filter(t => t === tab),
+                        // 实时事件也要消费缓存；并发等待时只有一个调用能拿到该回车。
+                        filter(t => t === tab && this.registry.takePendingEnter(tab)),
                         map((): WaitOutcome => 'enter'),
                     ),
                     tab.destroyed$.pipe(map((): WaitOutcome => 'destroyed')),
@@ -685,9 +855,7 @@ export class ToolsService {
         const dismiss = () => {
             try {
                 modal.dismiss();
-            } catch {
-
-            }
+            } catch {}
         };
         const stop = () => {
             window.removeEventListener('focus', onFocus);
@@ -702,9 +870,7 @@ export class ToolsService {
             }
             try {
                 cancelSub?.unsubscribe();
-            } catch {
-
-            }
+            } catch {}
             cancelSub = undefined;
             if (onAbort) {
                 signal?.removeEventListener('abort', onAbort);

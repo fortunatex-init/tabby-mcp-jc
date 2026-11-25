@@ -5,11 +5,36 @@ import { TOOL_DEFINITIONS } from '../src/core/tool-definitions.ts';
 
 const byName = (name: string) => TOOL_DEFINITIONS.find(d => d.name === name);
 
-test('恒定暴露四个工具,顺序固定', () => {
+test('恒定暴露六个工具,顺序固定', () => {
     assert.deepEqual(
         TOOL_DEFINITIONS.map(d => d.name),
-        ['list_tabs', 'read_terminal', 'write_terminal', 'await_enter'],
+        [
+            'list_tabs',
+            'read_terminal',
+            'write_terminal',
+            'await_enter',
+            'upload_file',
+            'download_file',
+        ],
     );
+});
+
+test('两个传输工具要求标签和两端路径，并描述独立的默认关闭权限', () => {
+    for (const name of ['upload_file', 'download_file']) {
+        const tool = byName(name);
+        assert.deepEqual([...tool.inputSchema.required].sort(), [
+            'local_path',
+            'remote_path',
+            'tab_id',
+        ]);
+        assert.ok(
+            tool.description.includes(
+                name === 'upload_file' ? 'upload_disabled' : 'download_disabled',
+            ),
+        );
+        assert.ok(tool.description.includes('默认关闭'));
+        assert.ok(tool.description.includes('运行 Tabby 的电脑'));
+    }
 });
 
 test('read_terminal 暴露可选 cursor', () => {

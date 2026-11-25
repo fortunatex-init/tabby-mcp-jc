@@ -176,6 +176,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '模型权限',
         en: 'Model permissions',
     },
+    'config.allowUpload': { zh: '上传文件', en: 'Upload files' },
+    'config.allowUploadHelp': {
+        zh: '允许模型使用 Tabby 原生 SFTP 上传本机文件，进度和取消操作显示在原生传输列表中。默认关闭；本机指运行 Tabby 的电脑。',
+        en: "Allow the model to upload local files using Tabby's native SFTP, with progress and cancellation in the native transfer list. Off by default; local files are on the computer running Tabby.",
+    },
+    'config.allowDownload': { zh: '下载文件', en: 'Download files' },
+    'config.allowDownloadHelp': {
+        zh: '允许模型使用 Tabby 原生 SFTP 下载远端文件，进度和取消操作显示在原生传输列表中。默认关闭；本机指运行 Tabby 的电脑。',
+        en: "Allow the model to download remote files using Tabby's native SFTP, with progress and cancellation in the native transfer list. Off by default; files are saved on the computer running Tabby.",
+    },
     'config.networkSection': {
         zh: '网络',
         en: 'Network',
@@ -645,16 +655,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: '[mcp_servers.{name}] is already used by another entry',
     },
     'clients.conflictEntry': {
-        zh: '配置里已有一个叫 {name} 的条目,但不是本插件写的,不会覆盖它。',
-        en: 'There is already an entry named {name}, and this plugin did not write it, so it will not be overwritten.',
+        zh: '配置里已有一个叫 {name} 的其它条目，点击覆盖并确认后可替换。',
+        en: 'Another entry named {name} exists. Click Overwrite and confirm to replace it.',
     },
     'clients.conflictSection': {
-        zh: '配置里已有 [mcp_servers.{name}] 这一段,但不是本插件写的,不会覆盖它。',
-        en: 'There is already a [mcp_servers.{name}] section, and this plugin did not write it, so it will not be overwritten.',
+        zh: '配置里已有其它 [mcp_servers.{name}] 段，点击覆盖并确认后可替换。',
+        en: 'Another [mcp_servers.{name}] section exists. Click Overwrite and confirm to replace it.',
     },
     'clients.conflictMcp': {
-        zh: '配置里已有 mcpServers.{name} 这一条,但不是本插件写的,不会覆盖它。',
-        en: 'There is already an mcpServers.{name} entry, and this plugin did not write it, so it will not be overwritten.',
+        zh: '配置里已有其它 mcpServers.{name} 条目，点击覆盖并确认后可替换。',
+        en: 'Another mcpServers.{name} entry exists. Click Overwrite and confirm to replace it.',
     },
     'clients.snippetMcp': {
         zh: '把下面这段加进 {path} 的 mcpServers 里。',
@@ -695,6 +705,18 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'common.update': {
         zh: '更新',
         en: 'update',
+    },
+    'common.overwrite': {
+        zh: '覆盖',
+        en: 'Overwrite',
+    },
+    'clients.overwriteWarning': {
+        zh: '配置中已存在 "{name}"，继续将覆盖该同名配置。是否继续？',
+        en: 'The config already contains "{name}". Continuing will overwrite that entry. Continue?',
+    },
+    'install.overwriteRequired': {
+        zh: '配置中已存在 "{name}"，请确认覆盖后再写入。',
+        en: 'The config already contains "{name}". Confirm overwrite before writing.',
     },
     'common.add': {
         zh: '添加',
@@ -756,11 +778,11 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '会从 {path} 里删除 [mcp_servers.{name}] 这一段。\n原文件会先备份,其它内容不受影响。',
         en: 'This will delete the [mcp_servers.{name}] section from {path}.\nThe original file is backed up first. The rest of the file is left alone.',
     },
-        'clients.codex.removeOrphanBody': {
+    'clients.codex.removeOrphanBody': {
         zh: '会从 {path} 清理残留的 [mcp_servers.{name}.*] 子表（主段已不在）。\n原文件会先备份,其它内容不受影响。',
         en: 'This will clean leftover [mcp_servers.{name}.*] sub-tables from {path} (the main section is already gone).\nThe original file is backed up first. The rest of the file is left alone.',
     },
-'clients.codex.removed': {
+    'clients.codex.removed': {
         zh: '已从 Codex 移除',
         en: 'Removed from Codex',
     },
@@ -1189,32 +1211,32 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: '(the original file was backed up at {path})',
     },
     'bearer.empty': {
-        zh: '配置文件为空,无 tabby 段',
-        en: 'The config file is empty and has no tabby section',
+        zh: '配置文件为空,无 tabby-mcp-jc 段',
+        en: 'The config file is empty and has no tabby-mcp-jc section',
     },
     'bearer.noSection': {
-        zh: '未接入：无 [mcp_servers.tabby] 段,不会修改',
-        en: 'Not connected: there is no [mcp_servers.tabby] section, so nothing was changed',
+        zh: '未接入：无 [mcp_servers.tabby-mcp-jc] 段,不会修改',
+        en: 'Not connected: there is no [mcp_servers.tabby-mcp-jc] section, so nothing was changed',
     },
     'bearer.ambiguous': {
-        zh: '配置里有多个 [mcp_servers.tabby] 段,已跳过',
-        en: 'There is more than one [mcp_servers.tabby] section, so this was skipped',
+        zh: '配置里有多个 [mcp_servers.tabby-mcp-jc] 段,已跳过',
+        en: 'There is more than one [mcp_servers.tabby-mcp-jc] section, so this was skipped',
     },
     'bearer.wrongUrl': {
-        zh: '未接入：tabby 段未指向本服务 URL,不会修改',
-        en: 'Not connected: the tabby section does not point at this service’s URL, so nothing was changed',
+        zh: '未接入：tabby-mcp-jc 段未指向本服务 URL,不会修改',
+        en: 'Not connected: the tabby-mcp-jc section does not point at this service’s URL, so nothing was changed',
     },
     'bearer.noBearer': {
-        zh: 'tabby 段无 Authorization Bearer,未改',
-        en: 'The tabby section has no Authorization Bearer, so nothing was changed',
+        zh: 'tabby-mcp-jc 段无 Authorization Bearer,未改',
+        en: 'The tabby-mcp-jc section has no Authorization Bearer, so nothing was changed',
     },
     'bearer.foreign': {
         zh: '已跳过：配置中的 token 不是本服务的',
         en: 'Skipped: the token in the config is not this service’s',
     },
     'bearer.replaceFailed': {
-        zh: 'tabby 段找到但未能替换 Bearer,未改',
-        en: 'Found the tabby section but could not replace the Bearer, so nothing was changed',
+        zh: 'tabby-mcp-jc 段找到但未能替换 Bearer,未改',
+        en: 'Found the tabby-mcp-jc section but could not replace the Bearer, so nothing was changed',
     },
     'bearer.updatedN': {
         zh: '已更新 {n} 处 Authorization Bearer',
@@ -1245,16 +1267,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: '{err}, aborted',
     },
     'bearer.noCursorEntry': {
-        zh: '未接入：无 tabby 条目,不会修改',
-        en: 'Not connected: there is no tabby entry, so nothing was changed',
+        zh: '未接入：无 tabby-mcp-jc 条目,不会修改',
+        en: 'Not connected: there is no tabby-mcp-jc entry, so nothing was changed',
     },
     'bearer.cursorWrongUrl': {
-        zh: '未接入：tabby 条目未指向本服务 URL,不会修改',
-        en: 'Not connected: the tabby entry does not point at this service’s URL, so nothing was changed',
+        zh: '未接入：tabby-mcp-jc 条目未指向本服务 URL,不会修改',
+        en: 'Not connected: the tabby-mcp-jc entry does not point at this service’s URL, so nothing was changed',
     },
     'bearer.cursorNoBearer': {
-        zh: 'tabby 条目无 Authorization Bearer,未改',
-        en: 'The tabby entry has no Authorization Bearer, so nothing was changed',
+        zh: 'tabby-mcp-jc 条目无 Authorization Bearer,未改',
+        en: 'The tabby-mcp-jc entry has no Authorization Bearer, so nothing was changed',
     },
     'bearer.updated': {
         zh: '已更新 Authorization Bearer',

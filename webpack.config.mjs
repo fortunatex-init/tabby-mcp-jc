@@ -21,7 +21,13 @@ const plugin = {
     mode: 'production',
     optimization: { minimize: true },
     resolve: { extensions: ['.ts', '.js'] },
-    module: { rules: [tsRule] },
+    module: {
+        rules: [
+            tsRule,
+            // SVG 以文本嵌入插件包，避免图形内容在 TypeScript 中重复维护。
+            { test: /\.svg$/i, type: 'asset/source' },
+        ],
+    },
     node: { __dirname: false, __filename: false },
     output: {
         path: path.resolve(__dirname, 'dist'),

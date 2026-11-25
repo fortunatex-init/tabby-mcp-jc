@@ -1,12 +1,14 @@
 # tabby-mcp-jc
 
-[![npm version](https://img.shields.io/npm/v/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.2.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-CC%20BY--NC%204.0-green)](https://creativecommons.org/licenses/by-nc/4.0/)
 
 [English](README.md) | [简体中文](README.zh-CN.md)
+
+插件设置保存在 Tabby `config.yaml` 的 `tabbyMcp` 节点中。旧 `claudeMcp` 节点不再读取，也不会自动迁移；升级后需重新设置相应选项，单次读取行数默认上限为 200 行。
 
 **给 Claude Desktop、Codex/ChatGPT、Cursor 开一扇安全的 Tabby 终端窗口** — 列标签、读屏幕、把命令打进终端。**回车永远由你来按，模型不会替你按。**
 
@@ -28,35 +30,43 @@
 2. 点一键 **导入 / 安装**（Claude 走 stdio；Codex 与 Cursor 走 Streamable HTTP）。
 3. 若要用读屏或 `await_enter`，在 **配置** 中打开「读取终端」「等待回车后再继续」。
 
+一键写入使用 `tabby-mcp-jc` 作为配置名称。同名配置已存在时，会提示确认覆盖，并在写入前备份原文件。
+
 白名单外的命令仍会弹确认框，安全策略不变。
 
 ![客户端 — Claude Desktop / Codex / Cursor](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-02-clients.png)
 
 ## 截图
 
-| 总览（双通道） | 客户端 | 命令白名单 |
-| --- | --- | --- |
+| 总览（双通道）                                                                                                         | 客户端                                                                                                               | 命令白名单                                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | ![Overview](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-01-overview.png) | ![Clients](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-02-clients.png) | ![白名单](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-03-whitelist.png) |
 
-## 四个工具
+## 六个工具
 
-| 工具               | 干什么                                                                 |
-|------------------|--------------------------------------------------------------------|
-| `list_tabs`      | 找本地 / SSH 标签                                                       |
+| 工具             | 干什么                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------ |
+| `list_tabs`      | 找本地 / SSH 标签                                                                                      |
 | `read_terminal`  | 读屏（纯文本）；可选增量 `cursor`（下次原样传回）；有过 `write_terminal` 就从写入行起读，否则末尾 N 行 |
-| `write_terminal` | 只写入，**不加换行**                                                       |
-| `await_enter`    | 挂起等你按回车（单次约 30s）；返回 `submitted` / `timed_out`；可加 `include_output`  |
+| `write_terminal` | 只写入，**不加换行**                                                                                   |
+| `await_enter`    | 挂起等你按回车（单次约 30s）；返回 `submitted` / `timed_out`；可加 `include_output`                    |
+| `upload_file`    | 复用指定 SSH 会话的 SFTP，上传本机单个文件                                                             |
+| `download_file`  | 复用指定 SSH 会话的 SFTP，将远端单个文件下载到本机                                                     |
+
+“模型权限”中有独立的“上传文件”“下载文件”开关，默认均关闭。两个工具使用 `tab_id`、`local_path`、`remote_path`；本机指运行 Tabby 的电脑，两端路径包含文件名，父目录需已存在。传输成功后替换目标文件；下载失败或取消时保留原有本地目标文件。
+
+上传和下载都会显示在 Tabby 原生传输列表中，展示进度和速度。可在列表中取消正在进行的传输，工具会返回 `transfer_cancelled`。
 
 固定套路：`write_terminal` → 你在 Tabby 按回车 → 同轮 `await_enter` 接着等。超时不是报错，是它还在等你。
 
 ## 两条通道
 
-| 客户端                | 怎么连                                                                                                     |
-|--------------------|----------------------------------------------------------------------------------------------------------|
-| **Claude Desktop** | **stdio**（`node` + `dist/shim.js`，token 读文件，重置 Token 后需重启 Claude）                                       |
-| **Codex**          | **Streamable HTTP**（`url` + `Authorization: Bearer …`；重置 Token 时仅改写已接入本服务的 TOML Bearer）                 |
+| 客户端             | 怎么连                                                                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| **Claude Desktop** | **stdio**（`node` + `dist/shim.js`，token 读文件，重置 Token 后需重启 Claude）                                               |
+| **Codex**          | **Streamable HTTP**（`url` + `Authorization: Bearer …`；重置 Token 时仅改写已接入本服务的 TOML Bearer）                      |
 | **Cursor**         | **Streamable HTTP**（用户级 `~/.cursor/mcp.json`：`url` + `Authorization: Bearer …`；重置 Token 时仅改写已接入本服务的条目） |
-| 云端 / 远程            | 同一 HTTP；外面再套一条 HTTPS 隧道                                                                                  |
+| 云端 / 远程        | 同一 HTTP；外面再套一条 HTTPS 隧道                                                                                           |
 
 管道和 HTTP 入口**始终启用**（无总闸）。**Streamable HTTP 在 Tabby 进程内直接监听**（Node 内置 `http`，不另起 `node.exe`；默认绑 `127.0.0.1`，客户端接入页可改局域网 `0.0.0.0`）。默认地址 `http://127.0.0.1:18765/mcp`。Claude Desktop 的 **stdio shim 仍需本机 Node**（`node` + `dist/shim.js`）。
 

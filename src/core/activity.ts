@@ -5,6 +5,8 @@ export type ActivityKind =
     | 'read_terminal'
     | 'write_terminal'
     | 'await_enter'
+    | 'upload_file'
+    | 'download_file'
     | 'connect'
     | 'disconnect'
     | 'pause'

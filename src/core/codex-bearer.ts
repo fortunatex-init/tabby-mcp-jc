@@ -28,7 +28,8 @@ export interface CodexBearerUpdateOpts {
 
 export const CODEX_BACKUP_SUFFIX = BACKUP_SUFFIX;
 
-const OUR_HEADER = /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*"?tabby"?[ \t]*\][ \t]*(?:#.*)?$/;
+const OUR_HEADER =
+    /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*\][ \t]*(?:#.*)?$/;
 const ANY_HEADER = /^[ \t]*\[\[?[^\][]*\]\]?[ \t]*(?:#.*)?$/;
 
 const BEARER_IN_HEADERS = /(Authorization\s*=\s*)(["'])Bearer\s+([^"']*)\2/gi;
@@ -52,14 +53,14 @@ export function sectionPointsAtUs(sectionLines: string[], expectedUrl: string): 
             ) {
                 return true;
             }
-        } catch {
-        }
+        } catch {}
     }
     return false;
 }
 
+/** 排除包含服务名称的段标题，避免把同名配置误认为已有归属标记。 */
 function sectionHasOwnership(sectionLines: string[]): boolean {
-    const body = sectionLines.join('\n');
+    const body = sectionLines.slice(1).join('\n');
     return OWNERSHIP_MARKERS.some(m => body.includes(m));
 }
 
@@ -256,9 +257,7 @@ export function applyCodexBearerReset(
     }
     try {
         fs.copyFileSync(configPath, configPath + CODEX_BACKUP_SUFFIX);
-    } catch {
-
-    }
+    } catch {}
     try {
         writeAtomic(configPath, upd.text);
     } catch (e: any) {

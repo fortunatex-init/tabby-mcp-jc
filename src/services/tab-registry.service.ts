@@ -45,7 +45,9 @@ export class TabRegistryService {
         this.enterSubject.next(tab);
     }
 
+    /** 新的 AI 输入使之前未消费的回车失效，避免同毫秒时间戳混淆先后顺序。 */
     markTyped(tab: BaseTerminalTabComponent<any>): void {
+        this.enterAt.delete(tab);
         this.typedAt.set(tab, Date.now());
     }
 
@@ -57,6 +59,7 @@ export class TabRegistryService {
         return this.readAnchor.get(tab);
     }
 
+    /** 原子消费一次回车，供提前到达和实时到达的事件共用。 */
     takePendingEnter(tab: BaseTerminalTabComponent<any>): boolean {
         const enter = this.enterAt.get(tab);
         if (enter === undefined) {
@@ -64,7 +67,7 @@ export class TabRegistryService {
         }
 
         const typed = this.typedAt.get(tab);
-        const hit = typed === undefined ? Date.now() - enter <= RECENT_ENTER_MS : enter > typed;
+        const hit = typed === undefined ? Date.now() - enter <= RECENT_ENTER_MS : enter >= typed;
 
         if (hit) {
             this.enterAt.delete(tab);
@@ -78,8 +81,9 @@ export class TabRegistryService {
         );
     }
 
+    /** 解析完输出后采样输入行，避免把回显之前的空白画面当成用户清空。 */
     recordOutput(tab: BaseTerminalTabComponent<any>): void {
-        this.lineOf(tab).recordOutput();
+        this.lineOf(tab).recordOutput(this.signatureOf(tab));
     }
 
     resetLine(tab: BaseTerminalTabComponent<any>): void {

@@ -17,11 +17,12 @@ export function normalizeMcpHttpUrl(raw: string): string {
     return u + MCP_SUFFIX;
 }
 
+/** 通用接入片段与一键写入使用相同的服务名称。 */
 export function buildGenericMcpServersJson(mcpUrl: string, token: string): string {
     const url = normalizeMcpHttpUrl(mcpUrl);
     const obj = {
         mcpServers: {
-            tabby: {
+            'tabby-mcp-jc': {
                 type: 'http',
                 url,
                 headers: {
@@ -41,7 +42,7 @@ export function buildRemotePrompt(input: RemotePromptInput): string {
     return [
         t('clients.remotePrompt.intro'),
         '',
-        t('clients.remotePrompt.name', { name: 'tabby' }),
+        t('clients.remotePrompt.name', { name: 'tabby-mcp-jc' }),
         `URL: ${url}`,
         `Header: Authorization: Bearer ${token}`,
         '',

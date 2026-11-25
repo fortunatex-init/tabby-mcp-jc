@@ -13,7 +13,7 @@ import {
 } from './client-config';
 import { t } from '../i18n/t';
 
-export const MCP_SERVER_KEY = 'tabby';
+export const MCP_SERVER_KEY = 'tabby-mcp-jc';
 
 export type ClaudeDesktopStatus = ClientStatus;
 
@@ -66,8 +66,12 @@ export class ClaudeDesktopService {
             return s;
         }
 
+        s.entryExists = Object.prototype.hasOwnProperty.call(
+            json?.mcpServers ?? {},
+            MCP_SERVER_KEY,
+        );
         const entry = json?.mcpServers?.[MCP_SERVER_KEY];
-        if (!entry) {
+        if (!s.entryExists) {
             return s;
         }
         if (!this.isOurs(entry)) {
@@ -81,7 +85,8 @@ export class ClaudeDesktopService {
         return s;
     }
 
-    install(): ActionResult {
+    /** 写入固定名称配置，只有用户确认后才允许替换已有条目。 */
+    install(overwrite = false): ActionResult {
         const configPath = this.configPath;
 
         let json: any = {};
@@ -109,11 +114,11 @@ export class ClaudeDesktopService {
         }
         json.mcpServers = json.mcpServers ?? {};
 
-        const existing = json.mcpServers[MCP_SERVER_KEY];
-        if (existing && !this.isOurs(existing)) {
+        const exists = Object.prototype.hasOwnProperty.call(json.mcpServers, MCP_SERVER_KEY);
+        if (exists && !overwrite) {
             return {
                 ok: false,
-                message: t('install.mcpForeign', { name: MCP_SERVER_KEY }),
+                message: t('install.overwriteRequired', { name: MCP_SERVER_KEY }),
             };
         }
 
