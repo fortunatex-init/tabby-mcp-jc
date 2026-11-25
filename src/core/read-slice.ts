@@ -64,6 +64,7 @@ export function decodeCursor(raw: unknown): CursorParts | null {
     return { end: Math.floor(end), sig };
 }
 
+/** 校验增量位置并生成后续游标；没有新增行时也保留当前位置的签名。 */
 export function resolveReadWithCursor(
     lineAt: (i: number) => string,
     contentEnd: number,
@@ -79,7 +80,8 @@ export function resolveReadWithCursor(
         incremental: boolean,
         invalid?: { reason: string },
     ): ResolveWithCursorResult => {
-        const lastLine = range.end > range.start ? lineAt(range.end - 1) : '';
+        // 空增量仍指向缓冲区末行，不能用空文本覆盖该位置的签名。
+        const lastLine = range.end > 0 ? lineAt(range.end - 1) : '';
         const nextCursor = encodeCursor(range.end, lastLine);
         const out: ResolveWithCursorResult = { range, nextCursor, incremental };
         if (invalid) {

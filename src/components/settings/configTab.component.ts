@@ -11,15 +11,18 @@ import { t } from '../../i18n/t';
     selector: 'claude-mcp-config-tab',
 
     template: `
-                <div class="mcp-cfg-section network-only">
+        <div class="mcp-cfg-section network-only">
             <div class="mcp-cfg-section-h">
-                <i class="fas fa-network-wired text-primary"></i> {{ 'config.networkSection' | mcpT }}
+                <i class="fas fa-network-wired text-primary"></i>
+                {{ 'config.networkSection' | mcpT }}
                 <span class="badge bg-secondary ms-auto">{{ 'config.networkBadge' | mcpT }}</span>
             </div>
 
             <div class="mcp-cfg-row">
                 <div>
-                    <label class="form-label mb-1" for="cmcp-bind">{{ 'config.bindAddress' | mcpT }}</label>
+                    <label class="form-label mb-1" for="cmcp-bind">{{
+                        'config.bindAddress' | mcpT
+                    }}</label>
                     <div class="mcp-cfg-help">{{ 'config.bindHelp' | mcpT }}</div>
                 </div>
                 <select
@@ -37,7 +40,6 @@ import { t } from '../../i18n/t';
             <div class="alert alert-warning small mb-2" *ngIf="httpBindHost === '0.0.0.0'">
                 {{ 'config.lanWarning' | mcpT }}
             </div>
-
         </div>
 
         <hr class="mcp-section-sep" aria-hidden="true" />
@@ -104,6 +106,42 @@ import { t } from '../../i18n/t';
                     />
                 </div>
             </div>
+
+            <div class="mcp-cfg-row">
+                <div>
+                    <label class="form-check-label mcp-pointer" for="cmcp-upload">{{
+                        'config.allowUpload' | mcpT
+                    }}</label>
+                    <div class="mcp-cfg-help">{{ 'config.allowUploadHelp' | mcpT }}</div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                    <input
+                        type="checkbox"
+                        class="form-check-input"
+                        id="cmcp-upload"
+                        [(ngModel)]="cfg.allowUploadFile"
+                        (ngModelChange)="save()"
+                    />
+                </div>
+            </div>
+
+            <div class="mcp-cfg-row">
+                <div>
+                    <label class="form-check-label mcp-pointer" for="cmcp-download">{{
+                        'config.allowDownload' | mcpT
+                    }}</label>
+                    <div class="mcp-cfg-help">{{ 'config.allowDownloadHelp' | mcpT }}</div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                    <input
+                        type="checkbox"
+                        class="form-check-input"
+                        id="cmcp-download"
+                        [(ngModel)]="cfg.allowDownloadFile"
+                        (ngModelChange)="save()"
+                    />
+                </div>
+            </div>
         </div>
 
         <div class="mcp-cfg-section">
@@ -141,7 +179,8 @@ import { t } from '../../i18n/t';
                         'config.audit' | mcpT
                     }}</label>
                     <div class="mcp-cfg-help">
-                        <code>{{ audit.logPath }}</code><br />
+                        <code>{{ audit.logPath }}</code
+                        ><br />
                         {{ 'config.auditHelp' | mcpT: { days: audit.retentionDays } }}
                     </div>
                 </div>
@@ -162,7 +201,6 @@ import { t } from '../../i18n/t';
 })
 export class ClaudeMcpConfigTabComponent {
     constructor(
-
         private config: ConfigService,
 
         public audit: AuditService,
@@ -170,24 +208,23 @@ export class ClaudeMcpConfigTabComponent {
         private toast: ToastService,
 
         private httpProcess: HttpProcessService,
-
     ) {}
 
     get httpBindHost(): string {
-        const v = this.config.store.claudeMcp?.httpBindHost;
+        const v = this.config.store.tabbyMcp?.httpBindHost;
         return v === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
     }
 
     set httpBindHost(v: string) {
-        this.config.store.claudeMcp.httpBindHost = (
+        this.config.store.tabbyMcp.httpBindHost = (
             v === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1'
         ) as any;
     }
 
     onHttpBindHostChange(): void {
-        const v = this.config.store.claudeMcp.httpBindHost;
+        const v = this.config.store.tabbyMcp.httpBindHost;
         if (v !== '0.0.0.0' && v !== '127.0.0.1') {
-            this.config.store.claudeMcp.httpBindHost = '127.0.0.1';
+            this.config.store.tabbyMcp.httpBindHost = '127.0.0.1';
         }
         void this.config.save();
         void this.httpProcess.restartServing();
@@ -202,7 +239,7 @@ export class ClaudeMcpConfigTabComponent {
     }
 
     get cfg(): any {
-        return this.config.store.claudeMcp;
+        return this.config.store.tabbyMcp;
     }
 
     save(): void {

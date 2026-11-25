@@ -25,7 +25,6 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
     styles: [
         MCP_UI_STYLES,
         `
-
             settings-tab-body:has(> .mcp-settings) {
                 max-width: 1280px;
             }
@@ -84,7 +83,6 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
         `,
     ],
     template: `
-
         <div class="mcp-hero" [class.paused]="paused">
             <div>
                 <div class="mcp-hero-title">
@@ -121,7 +119,11 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                         <div class="mcp-lane-body">
                             <span class="mcp-status-dot" [ngClass]="httpDotClass"></span>
                             <strong [ngClass]="httpToneClass">{{ httpLaneLabel }}</strong>
-                            <span class="mcp-chip lan" *ngIf="lanExposed" [attr.title]="'config.lanWarning' | mcpT">
+                            <span
+                                class="mcp-chip lan"
+                                *ngIf="lanExposed"
+                                [attr.title]="'config.lanWarning' | mcpT"
+                            >
                                 <i class="fas fa-network-wired"></i>
                                 <strong>{{ 'settings.lanChip' | mcpT }}</strong>
                             </span>
@@ -192,7 +194,9 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                     <ng-container *ngIf="!restarting">
                         {{ 'settings.restart' | mcpT }}
                     </ng-container>
-                    <ng-container *ngIf="restarting">{{ 'settings.restarting' | mcpT }}</ng-container>
+                    <ng-container *ngIf="restarting">{{
+                        'settings.restarting' | mcpT
+                    }}</ng-container>
                 </button>
             </div>
         </div>
@@ -279,7 +283,10 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
             aria-labelledby="mcp-tab-clients"
             *ngIf="tab === 'clients'"
         >
-            <claude-mcp-clients-tab (changed)="refreshBadges()" (openConfig)="setTab('config')"></claude-mcp-clients-tab>
+            <claude-mcp-clients-tab
+                (changed)="refreshBadges()"
+                (openConfig)="setTab('config')"
+            ></claude-mcp-clients-tab>
         </div>
 
         <div
@@ -336,8 +343,7 @@ export class ClaudeMcpSettingsTabComponent implements OnDestroy {
 
         this.subs.add(
             this.server.changed$.subscribe(() => {
-                this.zone.run(() => {
-                });
+                this.zone.run(() => {});
             }),
         );
 
@@ -351,8 +357,7 @@ export class ClaudeMcpSettingsTabComponent implements OnDestroy {
 
         this.subs.add(
             this.httpProcess.changed$.subscribe(() => {
-                this.zone.run(() => {
-                });
+                this.zone.run(() => {});
             }),
         );
     }
@@ -362,7 +367,7 @@ export class ClaudeMcpSettingsTabComponent implements OnDestroy {
     }
 
     get whitelistCount(): number {
-        return (this.config.store.claudeMcp?.whitelist ?? []).length;
+        return (this.config.store.tabbyMcp?.whitelist ?? []).length;
     }
 
     get pipeRunning(): boolean {
@@ -374,7 +379,7 @@ export class ClaudeMcpSettingsTabComponent implements OnDestroy {
     }
 
     get lanExposed(): boolean {
-        return this.config.store.claudeMcp?.httpBindHost === '0.0.0.0';
+        return this.config.store.tabbyMcp?.httpBindHost === '0.0.0.0';
     }
 
     get httpPort(): number {
@@ -455,7 +460,7 @@ export class ClaudeMcpSettingsTabComponent implements OnDestroy {
     }
 
     get restartButtonTitle(): string {
-        return t('settings.restartTitle')
+        return t('settings.restartTitle');
     }
 
     async restart(): Promise<void> {

@@ -5,7 +5,10 @@ import { ConfigProvider } from 'tabby-core';
 import { DEFAULT_WHITELIST } from '../core/whitelist';
 import { DEFAULT_CONFIRM_NON_WHITELISTED } from '../core/confirm-non-whitelisted';
 
-export { isConfirmNonWhitelisted, DEFAULT_CONFIRM_NON_WHITELISTED } from '../core/confirm-non-whitelisted';
+export {
+    isConfirmNonWhitelisted,
+    DEFAULT_CONFIRM_NON_WHITELISTED,
+} from '../core/confirm-non-whitelisted';
 
 export interface ClaudeMcpConfig {
     enabled: boolean;
@@ -17,6 +20,12 @@ export interface ClaudeMcpConfig {
     auditLog: boolean;
 
     allowReadTerminal: boolean;
+
+    /** 允许模型通过已连接 SSH 会话上传本机文件，缺省关闭。 */
+    allowUploadFile: boolean;
+
+    /** 允许模型通过已连接 SSH 会话下载文件到本机，缺省关闭。 */
+    allowDownloadFile: boolean;
 
     maxReadLines: number;
 
@@ -34,7 +43,8 @@ export class ClaudeMcpConfigProvider extends ConfigProvider {
             'mcp-jc-toggle-pause': ['Ctrl-Shift-M'],
         },
 
-        claudeMcp: {
+        // 配置只读取新节点；旧 claudeMcp 节点不迁移、不作为回退来源。
+        tabbyMcp: {
             enabled: true,
 
             whitelist: DEFAULT_WHITELIST,
@@ -44,6 +54,9 @@ export class ClaudeMcpConfigProvider extends ConfigProvider {
             auditLog: true,
 
             allowReadTerminal: false,
+
+            allowUploadFile: false,
+            allowDownloadFile: false,
 
             maxReadLines: 200,
 

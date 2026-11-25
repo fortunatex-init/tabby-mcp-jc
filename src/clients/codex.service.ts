@@ -3,12 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { Injectable } from '@angular/core';
 
-import {
-    ActionResult,
-    BACKUP_SUFFIX,
-    ClientStatus,
-    writeConfigFile,
-} from './client-config';
+import { ActionResult, BACKUP_SUFFIX, ClientStatus, writeConfigFile } from './client-config';
 import {
     CODEX_SERVER_KEY,
     inspectCodexConfig,
@@ -76,6 +71,7 @@ export class CodexService {
 
         const inspected = inspectCodexConfig(raw, this.mcpUrl);
         s.installed = inspected.installed;
+        s.entryExists = inspected.entryExists;
         s.orphans = inspected.orphans;
         s.stale = inspected.stale;
         s.conflict = inspected.conflict;
@@ -85,7 +81,8 @@ export class CodexService {
         return s;
     }
 
-    install(): ActionResult {
+    /** 将用户的覆盖确认传递给配置生成逻辑，避免静默替换同名配置。 */
+    install(overwrite = false): ActionResult {
         const configPath = this.configPath;
         const token = this.bearerToken;
         if (!token) {
@@ -107,7 +104,7 @@ export class CodexService {
             }
         }
 
-        const rewritten = renderCodexInstall(raw, this.mcpUrl, token);
+        const rewritten = renderCodexInstall(raw, this.mcpUrl, token, overwrite);
         if (!rewritten.ok) {
             return { ok: false, message: rewritten.message };
         }

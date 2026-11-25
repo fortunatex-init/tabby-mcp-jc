@@ -28,3 +28,4 @@ AGENTS.md
 # 注意:pnpm-lock.yaml 要提交,不要加进来 —— 它保证构建可复现
 # npm pack 产物
 *.tgz
+outputs

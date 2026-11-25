@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { BACKUP_SUFFIX, OWNERSHIP_MARKERS, sameUrl, writeAtomic } from './config-io';
 import { t } from '../i18n/t';
 
-export const CURSOR_SERVER_KEY = 'tabby';
+export const CURSOR_SERVER_KEY = 'tabby-mcp-jc';
 export const CURSOR_OWNER_HEADER = 'X-Tabby-Owner';
 export const CURSOR_BACKUP_SUFFIX = BACKUP_SUFFIX;
 
@@ -20,6 +20,8 @@ export interface CursorInspect {
     message?: string;
     recordedEndpoint?: string;
     stale?: boolean;
+    /** 名称相同即需确认覆盖，不依赖已有条目的归属。 */
+    entryExists?: boolean;
 }
 
 function stripBom(raw: string): string {
@@ -138,21 +140,28 @@ export function inspectCursorConfig(raw: string, currentUrl: string): CursorInsp
     if (!parsed.ok) return { kind: 'parse_error', message: parsed.message };
     const bad = shapeError(parsed.json);
     if (bad) return { kind: 'invalid', message: bad };
+    const entryExists = Object.prototype.hasOwnProperty.call(
+        parsed.json.mcpServers ?? {},
+        CURSOR_SERVER_KEY,
+    );
     const entry = parsed.json.mcpServers?.[CURSOR_SERVER_KEY];
-    if (!entry) return { kind: 'absent' };
-    if (!isOurCursorEntry(entry)) return { kind: 'conflict' };
+    if (!entryExists) return { kind: 'absent', entryExists: false };
+    if (!isOurCursorEntry(entry)) return { kind: 'conflict', entryExists: true };
     const recordedEndpoint = typeof entry.url === 'string' ? entry.url : undefined;
     return {
         kind: 'installed',
+        entryExists: true,
         recordedEndpoint,
         stale: !sameUrl(recordedEndpoint, currentUrl),
     };
 }
 
+/** 保留其它服务，确认覆盖后完整替换同名条目。 */
 export function renderCursorInstall(
     raw: string,
     url: string,
     token: string,
+    overwrite = false,
 ): { ok: true; text: string; message: string } | { ok: false; message: string } {
     const parsed = parseRoot(raw);
     if (!parsed.ok) {
@@ -167,11 +176,11 @@ export function renderCursorInstall(
     if (bad) return { ok: false, message: t('bearer.aborted', { err: bad }) };
     const json = parsed.json;
     json.mcpServers = json.mcpServers ?? {};
-    const existing = json.mcpServers[CURSOR_SERVER_KEY];
-    if (existing && !isOurCursorEntry(existing)) {
+    const exists = Object.prototype.hasOwnProperty.call(json.mcpServers, CURSOR_SERVER_KEY);
+    if (exists && !overwrite) {
         return {
             ok: false,
-            message: t('install.mcpForeign', { name: CURSOR_SERVER_KEY }),
+            message: t('install.overwriteRequired', { name: CURSOR_SERVER_KEY }),
         };
     }
     json.mcpServers[CURSOR_SERVER_KEY] = buildCursorEntry(url, token);
@@ -329,9 +338,7 @@ export function applyCursorBearerReset(
     }
     try {
         fs.copyFileSync(configPath, configPath + BACKUP_SUFFIX);
-    } catch {
-
-    }
+    } catch {}
     try {
         writeAtomic(configPath, upd.text);
     } catch (e: any) {

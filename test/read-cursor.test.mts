@@ -7,6 +7,21 @@ function linesOf(n: number): string[] {
     return Array.from({ length: n }, (_, i) => `L${i}`);
 }
 
+test('空增量连续轮询后游标保持有效，随后仅返回新增行', () => {
+    const buf = linesOf(3);
+    const lineAt = (i: number) => buf[i] ?? '';
+    let result = resolveReadWithCursor(lineAt, buf.length, 200, null, undefined);
+    for (let i = 0; i < 3; i++) {
+        result = resolveReadWithCursor(lineAt, buf.length, 200, null, result.nextCursor);
+        assert.equal(result.cursor_invalid, undefined);
+        assert.equal(result.range.start, result.range.end);
+    }
+    buf.push('新增');
+    result = resolveReadWithCursor(lineAt, buf.length, 200, null, result.nextCursor);
+    assert.equal(result.cursor_invalid, undefined);
+    assert.deepEqual(buf.slice(result.range.start, result.range.end), ['新增']);
+});
+
 test('encode/decode roundtrip', () => {
     const c = encodeCursor(42, 'hello');
     const d = decodeCursor(c);

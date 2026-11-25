@@ -47,8 +47,8 @@ test('uninstall removes main section and Codex sub-tables', () => {
     assert.ok(r.text.includes('# keep me'));
     assert.ok(r.text.includes('[mcp_servers.other]'));
     assert.ok(r.text.includes('[mcp_servers.foo]'));
-    assert.ok(!r.text.includes('[mcp_servers.tabby]'));
-    assert.ok(!r.text.includes('mcp_servers.tabby.'));
+    assert.ok(!r.text.includes('[mcp_servers.tabby-mcp-jc]'));
+    assert.ok(!r.text.includes('mcp_servers.tabby-mcp-jc.'));
     assert.ok(!r.text.includes('approval_mode'));
 });
 
@@ -56,10 +56,10 @@ test('uninstall cleans orphan sub-tables when main is missing', () => {
     const raw = `[mcp_servers.other]
 url = "x"
 
-[mcp_servers.tabby.tools.read_terminal]
+[mcp_servers.tabby-mcp-jc.tools.read_terminal]
 approval_mode = "approve"
 
-[mcp_servers."tabby".tools.await_enter]
+[mcp_servers."tabby-mcp-jc".tools.await_enter]
 approval_mode = "approve"
 `;
     const st = inspectCodexConfig(raw, URL);
@@ -72,16 +72,16 @@ approval_mode = "approve"
     assert.equal(r.ok, true);
     assert.equal(r.removed, true);
     assert.ok(r.text.includes('[mcp_servers.other]'));
-    assert.ok(!r.text.includes('mcp_servers.tabby'));
+    assert.ok(!r.text.includes('mcp_servers.tabby-mcp-jc'));
     assert.ok(!r.text.includes('approval_mode'));
 });
 
 test('foreign main section is left untouched including nearby sub-tables', () => {
-    const raw = `[mcp_servers.tabby]
+    const raw = `[mcp_servers.tabby-mcp-jc]
 url = "https://example.com/mcp"
 http_headers = { Authorization = "Bearer FOREIGN" }
 
-[mcp_servers.tabby.tools.read_terminal]
+[mcp_servers.tabby-mcp-jc.tools.read_terminal]
 approval_mode = "approve"
 `;
     const st = inspectCodexConfig(raw, URL);
@@ -94,41 +94,41 @@ approval_mode = "approve"
 });
 
 test('install preserves existing Codex sub-tables and keeps one main header', () => {
-    const raw = `[mcp_servers.tabby]
+    const raw = `[mcp_servers.tabby-mcp-jc]
 # tabby-mcp-jc
 url = "http://127.0.0.1:19999/mcp"
 http_headers = { Authorization = "Bearer OLDOLDOLDOLDOLDOLD" }
 
-[mcp_servers.tabby.tools.read_terminal]
+[mcp_servers.tabby-mcp-jc.tools.read_terminal]
 approval_mode = "approve"
 
 [mcp_servers.other]
 url = "z"
 `;
-    const r = renderCodexInstall(raw, URL, TOKEN);
+    const r = renderCodexInstall(raw, URL, TOKEN, true);
     assert.equal(r.ok, true, r.message);
-    const mains = r.text.match(/^\[mcp_servers\.tabby\]/gm) || [];
+    const mains = r.text.match(/^\[mcp_servers\.tabby-mcp-jc\]/gm) || [];
     assert.equal(mains.length, 1);
     assert.ok(r.text.includes(`url = "${URL}"`));
-    assert.ok(r.text.includes('[mcp_servers.tabby.tools.read_terminal]'));
+    assert.ok(r.text.includes('[mcp_servers.tabby-mcp-jc.tools.read_terminal]'));
     assert.ok(r.text.includes('approval_mode = "approve"'));
     assert.ok(r.text.includes('[mcp_servers.other]'));
     assert.ok(r.text.includes('Bearer ' + TOKEN));
 });
 
 test('install with sub-table before parent stays valid and keeps one main header', () => {
-    const raw = `[mcp_servers.tabby.tools.read_terminal]
+    const raw = `[mcp_servers.tabby-mcp-jc.tools.read_terminal]
 approval_mode = "approve"
 
-[mcp_servers.tabby]
+[mcp_servers.tabby-mcp-jc]
 # tabby-mcp-jc
 url = "http://127.0.0.1:19999/mcp"
 http_headers = { Authorization = "Bearer OLDOLDOLDOLDOLDOLD" }
 `;
-    const r = renderCodexInstall(raw, URL, TOKEN);
+    const r = renderCodexInstall(raw, URL, TOKEN, true);
     assert.equal(r.ok, true, r.message);
-    assert.equal((r.text.match(/^\[mcp_servers\.tabby\]/gm) || []).length, 1);
-    assert.ok(r.text.includes('[mcp_servers.tabby.tools.read_terminal]'));
+    assert.equal((r.text.match(/^\[mcp_servers\.tabby-mcp-jc\]/gm) || []).length, 1);
+    assert.ok(r.text.includes('[mcp_servers.tabby-mcp-jc.tools.read_terminal]'));
     assert.ok(r.text.includes('approval_mode = "approve"'));
     assert.ok(r.text.includes(`url = "${URL}"`));
 });
@@ -143,7 +143,7 @@ test('bearer update rewrites token without touching sub-tables', () => {
     assert.equal(r.ok, true);
     assert.ok(r.text.includes('Bearer NEWTOKEN999abcdef0123456789'));
     assert.ok(!r.text.includes(TOKEN));
-    assert.ok(r.text.includes('[mcp_servers.tabby.tools.read_terminal]'));
+    assert.ok(r.text.includes('[mcp_servers.tabby-mcp-jc.tools.read_terminal]'));
     assert.ok(r.text.includes('approval_mode = "approve"'));
     assert.ok(r.text.includes('[mcp_servers.other]'));
 });

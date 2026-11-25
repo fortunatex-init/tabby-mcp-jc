@@ -83,9 +83,24 @@ test('回显还没到 —— 即使缓冲看起来是空行也拒绝', () => {
 
 test('用户删光了(行回到提示符原样)—— 放行并复位', () => {
     const t = dirtyTracker();
-    t.recordOutput();
+    t.recordOutput(typed('g'));
+    t.recordInput(classifyInput('\x15'), 'user', () => typed('g'));
+    t.recordOutput(PROMPT);
     assert.equal(t.judge(PROMPT), null);
     assert.equal(t.status, 'clean');
+});
+
+test('AI 输入尚未回显时，无关输出和原样提示符不能放行第二次写入', () => {
+    const t = dirtyTracker('ai');
+    t.recordOutput(PROMPT);
+    assert.equal(t.judge(PROMPT), 'ai_unsubmitted');
+    t.recordOutput(PROMPT);
+    assert.equal(t.judge(PROMPT), 'ai_unsubmitted');
+    t.recordOutput(typed('echo first'));
+    assert.equal(t.judge(typed('echo first')), 'ai_unsubmitted');
+    t.recordInput(classifyInput('\x15'), 'user', () => PROMPT);
+    t.recordOutput(PROMPT);
+    assert.equal(t.judge(PROMPT), null);
 });
 
 test('按了回车 —— 复位', () => {

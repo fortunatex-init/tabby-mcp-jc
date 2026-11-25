@@ -8,7 +8,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'list_tabs',
         description:
-            '列出 Tabby 里所有终端标签页,含本地终端和 SSH 会话。返回的 id 用于 read_terminal、write_terminal、await_enter。',
+            '列出 Tabby 里所有终端标签页,含本地终端和 SSH 会话。返回的 id 用于终端工具以及 upload_file、download_file。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
@@ -48,6 +48,11 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         description:
             '把一段文本输入到终端标签页里。**不会按回车,命令不会执行** —— 文本写入后光标停在行尾,' +
             '必须由用户自己按回车。所有换行符会被强制剥离。' +
+            ' 每次写入最多涉及三个目的，优先只做一个目的，不要凑满三个。' +
+            '调用前必须先向用户解释本次要做什么、为什么做；多个目的逐项说明，不能只填写 explanation 参数。' +
+            '不要一次拼接很多命令，或把整套排查/操作流程包装成一条长脚本；' +
+            '同一目的所需的简短管道可以保留，但不要靠分号、&&、|| 或脚本包装塞入大量操作。' +
+            '超过三个目的时分批处理，当前批次由用户按回车执行并确认结果后，再解释下一批并写入。' +
             ' 调用成功后应当告诉用户:命令已经打好了,去 Tabby 里按回车执行。' +
             ' 需要等用户按回车并拿结果时,在同一轮里立刻调用 await_enter。' +
             ' 白名单外的命令会先弹确认框:用户点拒绝则不写入,返回 user_declined;' +
@@ -61,11 +66,15 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
             type: 'object',
             properties: {
                 tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
-                text: { type: 'string', description: '要输入的命令文本(不要带换行)' },
+                text: {
+                    type: 'string',
+                    description:
+                        '简短、便于阅读的命令文本，最多涉及三个目的，不要拼接大量命令，不要带换行',
+                },
                 explanation: {
                     type: 'string',
                     description:
-                        '用一句话说明为什么要输入这条命令、想达到什么目的(例如"查看 8080 端口被哪个进程占用")。' +
+                        '概括本次最多三个目的及原因(例如"查看 8080 端口被哪个进程占用")；调用前还必须先向用户解释，不能用此参数代替。' +
                         '会显示在确认框里给用户看,并记进审计日志。用用户的语言写,别复述命令本身。',
                 },
             },
@@ -94,6 +103,45 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                 },
             },
             required: ['tab_id'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'upload_file',
+        description:
+            '使用 Tabby 原生 SFTP 功能，复用目标 SSH 标签已认证的连接，将运行 Tabby 的电脑上的单个文件上传到远端指定文件路径。传输在 Tabby 原生列表中显示进度和速度，可在列表中取消。目标文件存在时会替换它。local_path 不属于云端 MCP 客户端的文件系统；remote_path 是完整文件路径，不自动展开 ~。上传权限默认关闭，返回 upload_disabled 时不要重试，等待用户开启模型权限中的“上传文件”。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                tab_id: { type: 'string', description: 'list_tabs 返回的已连接 SSH 标签页 id' },
+                local_path: {
+                    type: 'string',
+                    description: '运行 Tabby 的电脑上的源文件路径，建议使用绝对路径',
+                },
+                remote_path: {
+                    type: 'string',
+                    description: '远端目标文件的完整路径，包含文件名，父目录需已存在',
+                },
+            },
+            required: ['tab_id', 'local_path', 'remote_path'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'download_file',
+        description:
+            '使用 Tabby 原生 SFTP 功能，复用目标 SSH 标签已认证的连接，将远端单个文件下载到运行 Tabby 的电脑。传输在 Tabby 原生列表中显示进度和速度，可在列表中取消。成功后替换本地目标文件；失败或取消时保留已有目标文件。local_path 不属于云端 MCP 客户端的文件系统；remote_path 不自动展开 ~。下载权限默认关闭，返回 download_disabled 时不要重试，等待用户开启模型权限中的“下载文件”。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                tab_id: { type: 'string', description: 'list_tabs 返回的已连接 SSH 标签页 id' },
+                remote_path: { type: 'string', description: '远端源文件的完整路径' },
+                local_path: {
+                    type: 'string',
+                    description: '运行 Tabby 的电脑上的目标文件路径，包含文件名，父目录需已存在',
+                },
+            },
+            required: ['tab_id', 'remote_path', 'local_path'],
             additionalProperties: false,
         },
     },

@@ -1,21 +1,24 @@
-import {
-    OWNERSHIP_MARKER,
-    isOurPath,
-    sameUrl,
-} from './config-io';
+import { OWNERSHIP_MARKER, isOurPath, sameUrl } from './config-io';
 import { t } from '../i18n/t';
 
-export const CODEX_SERVER_KEY = 'tabby';
+export const CODEX_SERVER_KEY = 'tabby-mcp-jc';
 
-const OUR_HEADER = /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*"?tabby"?[ \t]*][ \t]*(?:#.*)?$/;
+const OUR_HEADER =
+    /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*][ \t]*(?:#.*)?$/;
 
 const TABBY_SUB_HEADER =
-    /^[ \t]*\[\[?[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby"|'tabby'|tabby)[ \t]*\.[^\][]+[ \t]*\]\]?[ \t]*(?:#.*)?$/;
+    /^[ \t]*\[\[?[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*\.[^\][]+[ \t]*\]\]?[ \t]*(?:#.*)?$/;
+
+// 新配置使用内联 http_headers，旧的独立同名子表必须一并替换以免 TOML 重复定义。
+const HTTP_HEADERS_SUB_HEADER =
+    /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*\.[ \t]*(?:"http_headers"|'http_headers'|http_headers)[ \t]*][ \t]*(?:#.*)?$/;
 
 const ANY_HEADER = /^[ \t]*\[\[?[^\][]*]]?[ \t]*(?:#.*)?$/;
 
 export interface CodexInspect {
     installed: boolean;
+    /** 已存在的主段需要确认后才能覆盖，与归属识别结果无关。 */
+    entryExists: boolean;
     orphans: boolean;
     stale: boolean;
     conflict: boolean;
@@ -118,8 +121,10 @@ function extractShimPath(body: string): string | undefined {
     return undefined;
 }
 
+/** 归属标记只检查段内容，服务名称本身不能作为本插件写入的证明。 */
 export function isCodexSectionOurs(body: string): boolean {
-    if (body.includes(OWNERSHIP_MARKER) || body.includes('tabby-claude-mcp')) {
+    const content = body.split('\n').slice(1).join('\n');
+    if (content.includes(OWNERSHIP_MARKER) || content.includes('tabby-claude-mcp')) {
         return true;
     }
     if (extractShimPath(body)) {
@@ -142,6 +147,7 @@ export function renderCodexSection(url: string, token: string): string[] {
 export function inspectCodexConfig(raw: string, currentUrl: string): CodexInspect {
     const s: CodexInspect = {
         installed: false,
+        entryExists: false,
         orphans: false,
         stale: false,
         conflict: false,
@@ -152,6 +158,7 @@ export function inspectCodexConfig(raw: string, currentUrl: string): CodexInspec
         return s;
     }
     const section = findSection(lines);
+    s.entryExists = !!section;
     if (!section) {
         if (findSubTables(lines).length) {
             s.orphans = true;
@@ -175,10 +182,12 @@ export function inspectCodexConfig(raw: string, currentUrl: string): CodexInspec
     return s;
 }
 
+/** 生成固定名称的服务配置；已有主段必须得到覆盖确认。 */
 export function renderCodexInstall(
     raw: string,
     url: string,
     token: string,
+    overwrite = false,
 ): CodexRewrite {
     if (!token) {
         return { ok: false, text: raw, message: t('install.noToken') };
@@ -192,19 +201,21 @@ export function renderCodexInstall(
         };
     }
     const section = findSection(lines);
-    if (section && !isCodexSectionOurs(section.body)) {
+    if (section && !overwrite) {
         return {
             ok: false,
             text: raw,
-            message: t('install.codexForeign', { name: CODEX_SERVER_KEY }),
+            message: t('install.overwriteRequired', { name: CODEX_SERVER_KEY }),
         };
     }
     const rendered = renderCodexSection(url, token);
+    const retained = removeRanges(lines, findHeaderRanges(lines, HTTP_HEADERS_SUB_HEADER));
+    const target = findSection(retained);
     let next: string[];
-    if (section) {
-        next = [...lines.slice(0, section.start), ...rendered, ...lines.slice(section.end)];
+    if (target) {
+        next = [...retained.slice(0, target.start), ...rendered, ...retained.slice(target.end)];
     } else {
-        next = [...lines];
+        next = [...retained];
         while (next.length && !next[next.length - 1].trim()) {
             next.pop();
         }
@@ -219,11 +230,7 @@ export function renderCodexInstall(
     next.push('');
     const text = next.join(eol);
     const check = findSection(splitToml(text).lines);
-    if (
-        !check ||
-        !isCodexSectionOurs(check.body) ||
-        !sameUrl(extractUrl(check.body), url)
-    ) {
+    if (!check || !isCodexSectionOurs(check.body) || !sameUrl(extractUrl(check.body), url)) {
         return { ok: false, text: raw, message: t('install.unrecognized') };
     }
     return { ok: true, text, message: '' };

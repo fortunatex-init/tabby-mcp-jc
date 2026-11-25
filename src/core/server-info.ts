@@ -1,4 +1,4 @@
-export const VERSION = '0.1.1';
+export const VERSION = '0.2.0';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -25,10 +25,18 @@ export const SERVER_INSTRUCTIONS = `
 光标停在行尾,必须由用户自己在 Tabby 里按回车。每次调用 write_terminal 成功后,
 都要明确告诉用户"命令已经打好了,请按回车执行"。
 
+命令组织与写入节奏:
+- 每次 write_terminal 最多涉及三个目的，能用一个目的完成就不要凑满三个。
+- 调用前先用用户的语言解释本次要做什么、为什么做；涉及多个目的时逐项说明。
+  这段解释必须先发给用户，不能只填在工具的 explanation 参数里。
+- 不要一次拼接很多命令，也不要把整套排查或操作流程包装成一条长脚本写入。
+  同一目的所需的简短管道可以保留；不要靠分号、&&、|| 或脚本包装塞入大量操作。
+- 超过三个目的时分批处理；当前批次由用户按回车执行并确认结果后，再解释下一批并写入。
+
 典型流程:
 1. list_tabs 找到目标标签页(本地终端和 SSH 会话都在列表里)
-2. 先告诉用户"命令马上打好,请到 Tabby 按回车"
-3. write_terminal 把命令打进去,用 explanation 一句话说明目的(用户审批时看得到)
+2. 先解释本批最多三个目的及原因，再告诉用户"命令马上打好,请到 Tabby 按回车"
+3. write_terminal 写入简短、便于阅读的命令，explanation 概括已向用户说明的目的(用户审批时看得到)
 4. 同一轮立刻调用 await_enter(tab_id) 等用户按回车;需要屏幕内容就带 include_output: true
 5. 返回 timed_out: true / submitted: false 说明用户还没按:再调 await_enter 接着等,别重新 write_terminal
 
@@ -37,6 +45,12 @@ export const SERVER_INSTRUCTIONS = `
   也别假装读到了,请用户把终端里的内容贴给你。
 - 等待关着时 await_enter 返回 wait_disabled,不会挂起。
 这两种都是用户的选择而不是故障,不要重试,照实告诉用户就行。
+
+upload_file 和 download_file 复用指定 SSH 标签已认证的 SFTP 会话，不发送终端命令，也不需要等待回车。
+上传文件、下载文件是“模型权限”中的两个独立开关，默认关闭；旧配置没有对应值时也视为关闭。
+返回 upload_disabled / download_disabled 时，不要重试或改用终端命令绕过，等待用户开启相应权限。
+local_path 属于运行 Tabby 的电脑，不是云端 MCP 客户端；两端路径都包含文件名，父目录需要已存在。
+传输成功后可替换目标文件；下载失败或取消会保留已有本地目标文件。
 
 write_terminal 返回 pending_input 说明目标命令行上已经有没提交的内容(用户打到一半、
 你上一次写入的命令还没执行、或者用户正在用输入法打字),插件没有写入,免得拼成一条错命令。

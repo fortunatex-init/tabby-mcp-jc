@@ -19,7 +19,7 @@ function sample(opts: { url?: string; token?: string; marker?: boolean } = {}): 
 [mcp_servers.other]
 url = "http://x"
 
-[mcp_servers.tabby]
+[mcp_servers.tabby-mcp-jc]
 ${marker}url = "${url}"
 http_headers = { Authorization = "Bearer ${token}" }
 
@@ -47,16 +47,16 @@ test('skip when no tabby entry', () => {
 });
 
 test('skip when tabby has no Bearer', () => {
-    const raw = '[mcp_servers.tabby]\nurl = "http://127.0.0.1/mcp"\n';
+    const raw = '[mcp_servers.tabby-mcp-jc]\nurl = "http://127.0.0.1/mcp"\n';
     const r = updateCodexBearer(raw, NEW);
     assert.equal(r.ok, false);
     assert.equal(r.status, 'skipped_no_bearer');
 });
 
 test('updates multiple tabby-like headers if duplicated (legacy)', () => {
-    const raw = `[mcp_servers.tabby]
+    const raw = `[mcp_servers.tabby-mcp-jc]
 http_headers = { Authorization = "Bearer AAA" }
-[mcp_servers.tabby]
+[mcp_servers.tabby-mcp-jc]
 http_headers = { Authorization = "Bearer BBB" }
 `;
     const r = updateCodexBearer(raw, 'CCC');

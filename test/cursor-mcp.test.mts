@@ -41,11 +41,11 @@ test('install adds tabby and keeps other servers', () => {
     assert.equal(r.ok, true);
     if (!r.ok) return;
     const json = JSON.parse(r.text);
-    assert.equal(json.mcpServers.tabby.url, URL);
-    assert.equal(json.mcpServers.tabby.headers.Authorization, `Bearer ${OLD}`);
-    assert.equal(json.mcpServers.tabby.headers[CURSOR_OWNER_HEADER], 'tabby-mcp-jc');
+    assert.equal(json.mcpServers['tabby-mcp-jc'].url, URL);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].headers.Authorization, `Bearer ${OLD}`);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].headers[CURSOR_OWNER_HEADER], 'tabby-mcp-jc');
     assert.equal(json.mcpServers['chrome-devtools'].command, 'npx.cmd');
-    assert.equal(json.mcpServers.tabby.type, undefined);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].type, undefined);
     const inspected = inspectCursorConfig(r.text, URL);
     assert.equal(inspected.kind, 'installed');
     assert.equal(inspected.stale, false);
@@ -69,7 +69,10 @@ test('stale when recorded port differs', () => {
 
 test('refuse to overwrite a foreign tabby entry', () => {
     const raw = sample({
-        tabby: { url: 'https://example.com/mcp', headers: { Authorization: 'Bearer other' } },
+        'tabby-mcp-jc': {
+            url: 'https://example.com/mcp',
+            headers: { Authorization: 'Bearer other' },
+        },
     });
     const r = renderCursorInstall(raw, URL, OLD);
     assert.equal(r.ok, false);
@@ -80,14 +83,14 @@ test('refuse to overwrite a foreign tabby entry', () => {
 
 test('loopback /mcp without owner header still counts as ours', () => {
     const raw = sample({
-        tabby: { url: URL, headers: { Authorization: `Bearer ${OLD}` } },
+        'tabby-mcp-jc': { url: URL, headers: { Authorization: `Bearer ${OLD}` } },
     });
     assert.equal(inspectCursorConfig(raw, URL).kind, 'installed');
     const removed = renderCursorUninstall(raw);
     assert.equal(removed.ok, true);
     if (!removed.ok) return;
     assert.equal(removed.removed, true);
-    assert.equal(JSON.parse(removed.text).mcpServers.tabby, undefined);
+    assert.equal(JSON.parse(removed.text).mcpServers['tabby-mcp-jc'], undefined);
     assert.ok(JSON.parse(removed.text).mcpServers['chrome-devtools']);
 });
 
@@ -110,7 +113,7 @@ test('preserves CRLF when rewriting', () => {
 
 test('bearer reset updates only matching token', () => {
     const raw = sample({
-        tabby: {
+        'tabby-mcp-jc': {
             url: URL,
             headers: { Authorization: `Bearer ${OLD}`, [CURSOR_OWNER_HEADER]: 'tabby-mcp-jc' },
         },
@@ -119,21 +122,24 @@ test('bearer reset updates only matching token', () => {
     assert.equal(r.ok, true);
     assert.equal(r.status, 'updated');
     const json = JSON.parse(r.text);
-    assert.equal(json.mcpServers.tabby.headers.Authorization, `Bearer ${NEW}`);
-    assert.equal(json.mcpServers.tabby.headers[CURSOR_OWNER_HEADER], 'tabby-mcp-jc');
+    assert.equal(json.mcpServers['tabby-mcp-jc'].headers.Authorization, `Bearer ${NEW}`);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].headers[CURSOR_OWNER_HEADER], 'tabby-mcp-jc');
     assert.equal(json.mcpServers['chrome-devtools'].command, 'npx.cmd');
 });
 
 test('bearer reset skips foreign token and wrong url', () => {
     const foreign = sample({
-        tabby: { url: URL, headers: { Authorization: 'Bearer SOMEONE_ELSE' } },
+        'tabby-mcp-jc': { url: URL, headers: { Authorization: 'Bearer SOMEONE_ELSE' } },
     });
     const a = updateCursorBearer(foreign, { newToken: NEW, oldToken: OLD, expectedUrl: URL });
     assert.equal(a.status, 'skipped_foreign_token');
     assert.ok(a.text.includes('SOMEONE_ELSE'));
 
     const otherUrl = sample({
-        tabby: { url: 'http://127.0.0.1:1/mcp', headers: { Authorization: `Bearer ${OLD}` } },
+        'tabby-mcp-jc': {
+            url: 'http://127.0.0.1:1/mcp',
+            headers: { Authorization: `Bearer ${OLD}` },
+        },
     });
     const b = updateCursorBearer(otherUrl, { newToken: NEW, oldToken: OLD, expectedUrl: URL });
     assert.equal(b.status, 'skipped_not_ours');
@@ -156,7 +162,7 @@ test('applyCursorBearerReset writes file and backup, skips when missing', () => 
     fs.writeFileSync(
         file,
         sample({
-            tabby: { url: URL, headers: { Authorization: `Bearer ${OLD}` } },
+            'tabby-mcp-jc': { url: URL, headers: { Authorization: `Bearer ${OLD}` } },
         }),
     );
     const applied = applyCursorBearerReset(file, {

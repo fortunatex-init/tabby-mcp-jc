@@ -12,8 +12,7 @@ import { McpControlService } from './mcp-control.service';
 import { getSocketPath, getStateDir, getTokenPath } from '../core/paths';
 import { HttpProcessService } from './http-process.service';
 import { t } from '../i18n/t';
-
-const MAX_LINE_BYTES = 4 * 1024 * 1024;
+import { onLines } from '../core/stream-lines';
 
 const CLOSE_TIMEOUT_MS = 2000;
 
@@ -22,26 +21,7 @@ export type ServerStatus = 'stopped' | 'running' | 'disabled' | 'error';
 function writeJson(sock: net.Socket, obj: any): void {
     try {
         sock.write(JSON.stringify(obj) + '\n');
-    } catch {
-    }
-}
-
-function pipeLines(sock: net.Socket, onLine: (line: string) => void): void {
-    let buf = '';
-    sock.on('data', chunk => {
-        buf += chunk.toString('utf8');
-        let idx: number;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-            const line = buf.slice(0, idx);
-            buf = buf.slice(idx + 1);
-            if (line.trim()) {
-                onLine(line);
-            }
-        }
-        if (buf.length > MAX_LINE_BYTES) {
-            sock.destroy();
-        }
-    });
+    } catch {}
 }
 
 @Injectable({ providedIn: 'root' })
@@ -54,6 +34,8 @@ export class McpServerService {
 
     private server: net.Server | null = null;
     private token = '';
+    /** 共享 Token 文件变更时撤销本窗口的旧连接，包括尚在确认中的调用。 */
+    private readonly onTokenChanged = () => this.syncTokenFromDisk();
     private sockets = new Set<net.Socket>();
     private inflight = new Map<net.Socket, Map<string, AbortController>>();
     private changed = new Subject<void>();
@@ -89,8 +71,7 @@ export class McpServerService {
         if (process.platform !== 'win32' && fs.existsSync(this.socketPath)) {
             try {
                 fs.unlinkSync(this.socketPath);
-            } catch {
-            }
+            } catch {}
         }
 
         const srv = net.createServer(sock => this.onConnection(sock));
@@ -102,6 +83,11 @@ export class McpServerService {
         await new Promise<void>(resolve => {
             srv.once('listening', () => {
                 this.server = srv;
+                fs.watchFile(
+                    getTokenPath(),
+                    { interval: 250, persistent: false },
+                    this.onTokenChanged,
+                );
                 this.setStatus('running', '');
                 void this.httpProcess.ensureRunning().then(() => this.changed.next());
                 resolve();
@@ -112,6 +98,7 @@ export class McpServerService {
     }
 
     stop(): Promise<void> {
+        fs.unwatchFile(getTokenPath(), this.onTokenChanged);
         const owned = this.server;
         this.server = null;
 
@@ -129,8 +116,7 @@ export class McpServerService {
         if (owned && process.platform !== 'win32') {
             try {
                 fs.unlinkSync(this.socketPath);
-            } catch {
-            }
+            } catch {}
         }
 
         this.setStatus('stopped', '');
@@ -168,8 +154,7 @@ export class McpServerService {
                 this.token = existing;
                 return;
             }
-        } catch {
-        }
+        } catch {}
 
         this.token = randomBytes(32).toString('hex');
         fs.writeFileSync(p, this.token, { encoding: 'utf8', mode: 0o600 });
@@ -178,50 +163,82 @@ export class McpServerService {
         }
     }
 
+    /** 重新生成凭据时同样撤销当前窗口的所有旧认证。 */
     regenerateToken(): void {
+        this.applyRotatedToken('');
         try {
             fs.unlinkSync(getTokenPath());
-        } catch {
-        }
+        } catch {}
         this.issueToken();
     }
 
+    /** 更新认证值并撤销旧会话，不能让已认证的管道绕过 Token 重置。 */
     applyRotatedToken(token: string): void {
+        if (this.token === token) {
+            return;
+        }
         this.token = token;
+        for (const sock of this.sockets) {
+            this.abortSocket(sock);
+            sock.destroy();
+        }
+    }
+
+    /** 每次处理消息前同步共享文件；文件不可读时拒绝继续使用旧凭据。 */
+    private syncTokenFromDisk(): void {
+        let token = '';
+        try {
+            token = fs.readFileSync(getTokenPath(), 'utf8').trim();
+        } catch {
+            // 删除或替换 Token 文件期间也必须撤销旧认证。
+        }
+        this.applyRotatedToken(token);
     }
 
     getTokenPlain(): string {
         return this.token || '';
     }
 
+    /** 管道认证和后续消息均以共享 Token 为准，轮换后要求重新连接。 */
     private onConnection(sock: net.Socket): void {
+        this.syncTokenFromDisk();
         this.sockets.add(sock);
         sock.on('close', () => {
             this.abortSocket(sock);
             this.sockets.delete(sock);
         });
-        sock.on('error', () => {
-        });
+        sock.on('error', () => {});
 
         let authed = false;
-        pipeLines(sock, line => {
-            if (!authed) {
-                let ok: boolean;
-                try {
-                    const msg = JSON.parse(line);
-                    ok = typeof msg?.auth === 'string' && msg.auth === this.token;
-                } catch {
-                    ok = false;
-                }
-                if (!ok) {
-                    sock.destroy();
+        onLines(
+            sock,
+            line => {
+                this.syncTokenFromDisk();
+                if (sock.destroyed) {
                     return;
                 }
-                authed = true;
-                return;
-            }
-            void this.handle(sock, line);
-        });
+                if (!authed) {
+                    let ok: boolean;
+                    try {
+                        const msg = JSON.parse(line);
+                        ok =
+                            !!this.token &&
+                            typeof msg?.auth === 'string' &&
+                            msg.auth === this.token;
+                    } catch {
+                        ok = false;
+                    }
+                    if (!ok) {
+                        sock.destroy();
+                        return;
+                    }
+                    authed = true;
+                    return;
+                }
+                void this.handle(sock, line);
+            },
+            () => sock.destroy(),
+        );
     }
 
     private async handle(sock: net.Socket, line: string): Promise<void> {

@@ -58,7 +58,7 @@ test('prompt / JSON use normalized url', () => {
     assert.ok(withTok.includes(`URL: ${bare}/mcp`));
     assert.ok(!withTok.includes(`URL: ${bare}\n`));
     const json = JSON.parse(buildGenericMcpServersJson(bare, TOK));
-    assert.equal(json.mcpServers.tabby.url, `${bare}/mcp`);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].url, `${bare}/mcp`);
 });
 
 test('prompt is actionable AI instruction with generic JSON only', () => {
@@ -70,14 +70,14 @@ test('prompt is actionable AI instruction with generic JSON only', () => {
     assert.ok(withTok.includes('请把下面这个 MCP 服务器添加到你的 MCP 配置中'));
     assert.ok(withTok.includes('Streamable HTTP'));
     assert.ok(withTok.includes('list_tabs'));
-    assert.ok(withTok.includes('名称: tabby'));
+    assert.ok(withTok.includes('名称: tabby-mcp-jc'));
     assert.ok(withTok.includes(`URL: ${URL}`));
     assert.ok(withTok.includes(`Authorization: Bearer ${TOK}`));
     assert.ok(withTok.includes('"mcpServers"'));
     assert.ok(withTok.includes('"type": "http"'));
     assert.ok(withTok.includes('若你无法修改自身配置，请把对应片段和配置文件位置告诉用户'));
     assert.ok(!withTok.includes('claude mcp add'));
-    assert.ok(!withTok.includes('[mcp_servers.tabby]'));
+    assert.ok(!withTok.includes('[mcp_servers.tabby-mcp-jc]'));
     assert.ok(!withTok.includes('Codex'));
     assert.ok(!withTok.includes('Claude'));
 });
@@ -102,7 +102,7 @@ test('english locale translates the prompt prose', () => {
             includeToken: true,
         });
         assert.ok(text.startsWith('Add the MCP server below'));
-        assert.ok(text.includes('Name: tabby'));
+        assert.ok(text.includes('Name: tabby-mcp-jc'));
         assert.ok(text.includes('If you cannot edit your own configuration'));
         assert.ok(!text.includes('请把下面这个 MCP 服务器'));
     } finally {
@@ -112,7 +112,7 @@ test('english locale translates the prompt prose', () => {
 
 test('generic JSON helper shape', () => {
     const json = JSON.parse(buildGenericMcpServersJson(URL, TOK));
-    assert.equal(json.mcpServers.tabby.type, 'http');
-    assert.equal(json.mcpServers.tabby.url, URL);
-    assert.equal(json.mcpServers.tabby.headers.Authorization, `Bearer ${TOK}`);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].type, 'http');
+    assert.equal(json.mcpServers['tabby-mcp-jc'].url, URL);
+    assert.equal(json.mcpServers['tabby-mcp-jc'].headers.Authorization, `Bearer ${TOK}`);
 });

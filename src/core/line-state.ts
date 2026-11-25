@@ -4,6 +4,10 @@ export type PendingReason = 'user_typing' | 'ai_unsubmitted' | 'ime_composing';
 export interface InputEffect {
     reset: boolean;
     dirtyTail: boolean;
+    /** 本批次只包含删除或清空操作，没有新增内容。 */
+    mayClear?: boolean;
+    /** Ctrl+U 明确清空光标左侧；右侧仍需由画面签名确认没有剩余。 */
+    clearLeft?: boolean;
 }
 
 const ESC = '\x1b';
@@ -20,9 +24,13 @@ function isAutoReply(params: string, final: string): boolean {
     return final === 'M' || final === 'm';
 }
 
+/** 区分提交、新增内容和纯删除操作；混合批次不能单独证明输入已清空。 */
 export function classifyInput(data: string): InputEffect {
     let reset = false;
     let dirtyTail = false;
+    let clearOnly = true;
+    let mayClear = false;
+    let clearLeft = false;
 
     for (let i = 0; i < data.length;) {
         const c = data[i];
@@ -30,6 +38,7 @@ export function classifyInput(data: string): InputEffect {
         if (data.startsWith(PASTE_START, i)) {
             const end = data.indexOf(PASTE_END, i + PASTE_START.length);
             dirtyTail = true;
+            clearOnly = false;
             i = end < 0 ? data.length : end + PASTE_END.length;
             continue;
         }
@@ -37,6 +46,17 @@ export function classifyInput(data: string): InputEffect {
         if (c === '\r' || c === '\n' || c === '\x03') {
             reset = true;
             dirtyTail = false;
+            clearOnly = true;
+            mayClear = false;
+            clearLeft = false;
+            i++;
+            continue;
+        }
+
+        if (c === '\x08' || c === '\x7f' || c === '\x15' || c === '\x0b') {
+            dirtyTail = true;
+            mayClear = true;
+            clearLeft ||= c === '\x15';
             i++;
             continue;
         }
@@ -52,6 +72,8 @@ export function classifyInput(data: string): InputEffect {
                 if (m) {
                     if (!isAutoReply(m[1], m[2])) {
                         dirtyTail = true;
+                        if (m[1] === '3' && m[2] === '~') mayClear = true;
+                        else clearOnly = false;
                     }
                     i += 1 + m[0].length;
                     continue;
@@ -68,15 +90,23 @@ export function classifyInput(data: string): InputEffect {
                 }
             }
             dirtyTail = true;
+            if (kind === undefined) mayClear = true;
+            else clearOnly = false;
             i += kind === undefined ? 1 : 2;
             continue;
         }
 
         dirtyTail = true;
+        clearOnly = false;
         i++;
     }
 
-    return { reset, dirtyTail };
+    return {
+        reset,
+        dirtyTail,
+        ...(dirtyTail && clearOnly && mayClear ? { mayClear: true } : {}),
+        ...(dirtyTail && clearOnly && clearLeft ? { clearLeft: true } : {}),
+    };
 }
 
 export interface LineSignature {
@@ -143,6 +173,15 @@ export class LineTracker {
     inputSeq = 0;
     outputSeq = 0;
 
+    /** 删除键只有在本轮输入已观察到回显时，才能结合基线判断清空。 */
+    private sawChangedLine = false;
+    /** 只接受最近一轮删除意图，任何后续插入都会撤销它。 */
+    private clearRequested = false;
+    private clearLeftRequested = false;
+    private lastObserved: LineSignature | null = null;
+    private beforeInput: LineSignature | null = null;
+
+    /** 开启或更新输入周期，保留基线并使旧清空证据不影响新的输入。 */
     recordInput(
         effect: InputEffect,
         origin: LineOrigin,
@@ -158,20 +197,54 @@ export class LineTracker {
             this.status = 'dirty';
             this.origin = origin;
             this.baseline = snapshot();
+            this.lastObserved = this.baseline;
         } else if (origin === 'user') {
             this.origin = 'user';
+        }
+        if (effect.mayClear) {
+            this.clearRequested = true;
+            this.clearLeftRequested ||= effect.clearLeft === true;
+        } else {
+            // 新增输入或无法判定的编辑操作，使旧清空意图和旧回显证据失效。
+            this.clearRequested = false;
+            this.clearLeftRequested = false;
+            this.sawChangedLine = false;
+            this.beforeInput = this.lastObserved;
         }
         this.inputSeq = ++this.seq;
     }
 
-    recordOutput(): void {
+    /** 记录已解析的终端画面；无关输出不能把尚未回显的输入误判为清空。 */
+    recordOutput(current: LineSignature | null = null): void {
         this.outputSeq = ++this.seq;
+        this.observeLine(current);
     }
 
     reset(): void {
         this.status = 'clean';
         this.origin = 'user';
         this.baseline = null;
+        this.sawChangedLine = false;
+        this.clearRequested = false;
+        this.clearLeftRequested = false;
+        this.lastObserved = null;
+        this.beforeInput = null;
+    }
+
+    /** 缓存已解析画面；上一轮脏内容的原样重绘不能算作最新输入的回显。 */
+    private observeLine(current: LineSignature | null): void {
+        if (
+            this.status === 'dirty' &&
+            current &&
+            this.baseline &&
+            (current.left !== this.baseline.left || current.right !== this.baseline.right) &&
+            (!this.beforeInput ||
+                current.left !== this.beforeInput.left ||
+                current.right !== this.beforeInput.right)
+        ) {
+            this.sawChangedLine = true;
+        }
+        if (current) this.lastObserved = current;
     }
 
     judge(current: LineSignature | null): PendingReason | null {
@@ -183,12 +256,16 @@ export class LineTracker {
         }
 
         const reason: PendingReason = this.origin === 'ai' ? 'ai_unsubmitted' : 'user_typing';
+        this.observeLine(current);
         if (this.outputSeq < this.inputSeq) {
             return reason;
         }
         if (
+            this.clearRequested &&
+            (this.sawChangedLine || this.clearLeftRequested) &&
             current &&
             this.baseline &&
+            current.right === '' &&
             current.left === this.baseline.left &&
             current.right === this.baseline.right
         ) {

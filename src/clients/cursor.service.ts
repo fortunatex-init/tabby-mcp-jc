@@ -63,6 +63,7 @@ export class CursorService {
         }
 
         const inspected = inspectCursorConfig(raw, this.mcpUrl);
+        s.entryExists = inspected.entryExists;
         if (inspected.kind === 'parse_error' || inspected.kind === 'invalid') {
             s.parseError = inspected.message;
             return s;
@@ -80,7 +81,8 @@ export class CursorService {
         return s;
     }
 
-    install(): ActionResult {
+    /** 将用户的覆盖确认传递给配置生成逻辑，写入前仍按原流程备份。 */
+    install(overwrite = false): ActionResult {
         const token = this.bearerToken;
         if (!token) {
             return {
@@ -103,7 +105,7 @@ export class CursorService {
             }
         }
 
-        const rendered = renderCursorInstall(raw, this.mcpUrl, token);
+        const rendered = renderCursorInstall(raw, this.mcpUrl, token, overwrite);
         if (!rendered.ok) return rendered;
 
         const check = inspectCursorConfig(rendered.text, this.mcpUrl);

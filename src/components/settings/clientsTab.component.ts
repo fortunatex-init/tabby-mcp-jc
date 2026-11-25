@@ -1,4 +1,11 @@
-import { Component, EventEmitter, NgZone, OnDestroy, Output, ViewEncapsulation } from '@angular/core';
+import {
+    Component,
+    EventEmitter,
+    NgZone,
+    OnDestroy,
+    Output,
+    ViewEncapsulation,
+} from '@angular/core';
 import { Subscription } from 'rxjs';
 
 import { ActionResult, ClientStatus } from '../../clients/client-config';
@@ -71,73 +78,156 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
     template: `
         <ul class="nav nav-pills mcp-client-pills mb-3">
             <li class="nav-item">
-                <button type="button" class="nav-link" [class.active]="clientPill === 'claude'" (click)="clientPill = 'claude'">
+                <button
+                    type="button"
+                    class="nav-link"
+                    [class.active]="clientPill === 'claude'"
+                    (click)="clientPill = 'claude'"
+                >
                     Claude Desktop
-                    <span class="badge ms-1"
-                        [class.bg-success]="claude.installed && !claude.stale && !claude.parseError && !claude.conflict"
+                    <span
+                        class="badge ms-1"
+                        [class.bg-success]="
+                            claude.installed &&
+                            !claude.stale &&
+                            !claude.parseError &&
+                            !claude.conflict
+                        "
                         [class.bg-warning]="claude.installed && (claude.stale || claude.conflict)"
                         [class.bg-danger]="!!claude.parseError"
                         [class.bg-secondary]="!claude.installed && !claude.parseError"
-                        >{{ claudePillBadge }}</span>
+                        >{{ claudePillBadge }}</span
+                    >
                 </button>
             </li>
             <li class="nav-item">
-                <button type="button" class="nav-link" [class.active]="clientPill === 'codex'" (click)="clientPill = 'codex'">
+                <button
+                    type="button"
+                    class="nav-link"
+                    [class.active]="clientPill === 'codex'"
+                    (click)="clientPill = 'codex'"
+                >
                     Codex
-                    <span class="badge ms-1"
-                        [class.bg-success]="codexStatus.installed && !codexStatus.stale && !codexStatus.parseError && !codexStatus.conflict"
-                        [class.bg-warning]="codexStatus.installed && (codexStatus.stale || codexStatus.conflict)"
+                    <span
+                        class="badge ms-1"
+                        [class.bg-success]="
+                            codexStatus.installed &&
+                            !codexStatus.stale &&
+                            !codexStatus.parseError &&
+                            !codexStatus.conflict
+                        "
+                        [class.bg-warning]="
+                            codexStatus.installed && (codexStatus.stale || codexStatus.conflict)
+                        "
                         [class.bg-danger]="!!codexStatus.parseError"
                         [class.bg-secondary]="!codexStatus.installed && !codexStatus.parseError"
-                        >{{ codexPillBadge }}</span>
+                        >{{ codexPillBadge }}</span
+                    >
                 </button>
             </li>
             <li class="nav-item">
-                <button type="button" class="nav-link" [class.active]="clientPill === 'cursor'" (click)="clientPill = 'cursor'">
+                <button
+                    type="button"
+                    class="nav-link"
+                    [class.active]="clientPill === 'cursor'"
+                    (click)="clientPill = 'cursor'"
+                >
                     Cursor
-                    <span class="badge ms-1"
-                        [class.bg-success]="cursorStatus.installed && !cursorStatus.stale && !cursorStatus.parseError && !cursorStatus.conflict"
-                        [class.bg-warning]="cursorStatus.installed && (cursorStatus.stale || cursorStatus.conflict)"
+                    <span
+                        class="badge ms-1"
+                        [class.bg-success]="
+                            cursorStatus.installed &&
+                            !cursorStatus.stale &&
+                            !cursorStatus.parseError &&
+                            !cursorStatus.conflict
+                        "
+                        [class.bg-warning]="
+                            cursorStatus.installed && (cursorStatus.stale || cursorStatus.conflict)
+                        "
                         [class.bg-danger]="!!cursorStatus.parseError"
                         [class.bg-secondary]="!cursorStatus.installed && !cursorStatus.parseError"
-                        >{{ cursorPillBadge }}</span>
+                        >{{ cursorPillBadge }}</span
+                    >
                 </button>
             </li>
             <li class="nav-item">
-                <button type="button" class="nav-link d-inline-flex align-items-center gap-1"
-                    [class.active]="clientPill === 'other'" (click)="clientPill = 'other'">
+                <button
+                    type="button"
+                    class="nav-link d-inline-flex align-items-center gap-1"
+                    [class.active]="clientPill === 'other'"
+                    (click)="clientPill = 'other'"
+                >
                     <span class="mcp-pill-avatar other" aria-hidden="true">MCP</span>
                     {{ 'clients.otherPill' | mcpT }}
-                    <span class="badge ms-1" [class.bg-success]="otherAvailable" [class.bg-secondary]="!otherAvailable"
-                        >{{ otherPillBadge }}</span>
+                    <span
+                        class="badge ms-1"
+                        [class.bg-success]="otherAvailable"
+                        [class.bg-secondary]="!otherAvailable"
+                        >{{ otherPillBadge }}</span
+                    >
                 </button>
             </li>
         </ul>
 
-        <mcp-client-card *ngIf="clientPill === 'claude'" brand="claude"
-            nameKey="clients.claudeName" subtitleKey="clients.claudeSub" title="clients.claudeTitle"
-            [status]="claude" [label]="claudeLabel" [recorded]="claude.recordedShimPath || ''"
-            [expected]="shimPath" parsePrefix="card.parsePrefix" [conflictText]="claudeConflict"
-            [snippetLead]="claudeSnippetLead" [snippet]="claudeSnippet" [busy]="busyClaude"
-            (install)="installClaude()" (remove)="uninstallClaude()" (refresh)="refreshClaude(true)">
+        <mcp-client-card
+            *ngIf="clientPill === 'claude'"
+            brand="claude"
+            nameKey="clients.claudeName"
+            subtitleKey="clients.claudeSub"
+            title="clients.claudeTitle"
+            [status]="claude"
+            [label]="claudeLabel"
+            [recorded]="claude.recordedShimPath || ''"
+            [expected]="shimPath"
+            parsePrefix="card.parsePrefix"
+            [conflictText]="claudeConflict"
+            [snippetLead]="claudeSnippetLead"
+            [snippet]="claudeSnippet"
+            [busy]="busyClaude"
+            (install)="installClaude()"
+            (remove)="uninstallClaude()"
+            (refresh)="refreshClaude(true)"
+        >
         </mcp-client-card>
 
-        <mcp-client-card *ngIf="clientPill === 'codex'" brand="codex"
-            nameKey="clients.codexName" subtitleKey="clients.codexSub" title="clients.codexTitle"
-            [status]="codexStatus" [label]="codexLabel"
+        <mcp-client-card
+            *ngIf="clientPill === 'codex'"
+            brand="codex"
+            nameKey="clients.codexName"
+            subtitleKey="clients.codexSub"
+            title="clients.codexTitle"
+            [status]="codexStatus"
+            [label]="codexLabel"
             [recorded]="codexStatus.recordedEndpoint || codexStatus.recordedShimPath || ''"
-            [expected]="httpMcpUrl" [conflictText]="codexConflict"
-            [snippetLead]="codexSnippetLead" [snippet]="codexSnippet" [busy]="busyCodex"
-            (install)="installCodex()" (remove)="uninstallCodex()" (refresh)="refreshCodex(true)">
+            [expected]="httpMcpUrl"
+            [conflictText]="codexConflict"
+            [snippetLead]="codexSnippetLead"
+            [snippet]="codexSnippet"
+            [busy]="busyCodex"
+            (install)="installCodex()"
+            (remove)="uninstallCodex()"
+            (refresh)="refreshCodex(true)"
+        >
         </mcp-client-card>
 
-        <mcp-client-card *ngIf="clientPill === 'cursor'" brand="cursor"
-            nameKey="clients.cursorName" subtitleKey="clients.cursorSub" title="clients.cursorTitle"
-            [status]="cursorStatus" [label]="cursorLabel"
+        <mcp-client-card
+            *ngIf="clientPill === 'cursor'"
+            brand="cursor"
+            nameKey="clients.cursorName"
+            subtitleKey="clients.cursorSub"
+            title="clients.cursorTitle"
+            [status]="cursorStatus"
+            [label]="cursorLabel"
             [recorded]="cursorStatus.recordedEndpoint || cursorStatus.recordedShimPath || ''"
-            [expected]="httpMcpUrl" [conflictText]="cursorConflict"
-            [snippetLead]="cursorSnippetLead" [snippet]="cursorSnippet" [busy]="busyCursor"
-            (install)="installCursor()" (remove)="uninstallCursor()" (refresh)="refreshCursor(true)">
+            [expected]="httpMcpUrl"
+            [conflictText]="cursorConflict"
+            [snippetLead]="cursorSnippetLead"
+            [snippet]="cursorSnippet"
+            [busy]="busyCursor"
+            (install)="installCursor()"
+            (remove)="uninstallCursor()"
+            (refresh)="refreshCursor(true)"
+        >
         </mcp-client-card>
 
         <div class="mcp-client-card mb-0" *ngIf="clientPill === 'other'">
@@ -147,41 +237,79 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
                     <h5 class="mcp-client-name">{{ 'clients.otherName' | mcpT }}</h5>
                     <p class="mcp-client-sub">{{ 'clients.otherSub' | mcpT }}</p>
                 </div>
-                <span class="mcp-status-pill" [ngClass]="otherAvailable ? 'on' : 'off'">{{ otherStatusLabel }}</span>
+                <span class="mcp-status-pill" [ngClass]="otherAvailable ? 'on' : 'off'">{{
+                    otherStatusLabel
+                }}</span>
             </div>
 
-            <div class="alert alert-warning small" *ngIf="remoteHttpWarning">{{ remoteHttpWarning }}</div>
-            <div class="alert alert-info small" *ngIf="!remoteHttpWarning && addressKind === 'public'">{{ 'clients.publicWarning' | mcpT }}</div>
+            <div class="alert alert-warning small" *ngIf="remoteHttpWarning">
+                {{ remoteHttpWarning }}
+            </div>
+            <div
+                class="alert alert-info small"
+                *ngIf="!remoteHttpWarning && addressKind === 'public'"
+            >
+                {{ 'clients.publicWarning' | mcpT }}
+            </div>
 
             <div class="mcp-kv">
                 <div class="k">{{ 'clients.kvAddress' | mcpT }}</div>
-                <div class="v mono" [title]="selectedMcpUrl || ''">{{ selectedMcpUrl || ('clients.noAddress' | mcpT) }}</div>
-                <button type="button" class="ico" [disabled]="!selectedMcpUrl" [title]="'clients.copyAddress' | mcpT" (click)="copySelectedAddress()">
+                <div class="v mono" [title]="selectedMcpUrl || ''">
+                    {{ selectedMcpUrl || ('clients.noAddress' | mcpT) }}
+                </div>
+                <button
+                    type="button"
+                    class="ico"
+                    [disabled]="!selectedMcpUrl"
+                    [title]="'clients.copyAddress' | mcpT"
+                    (click)="copySelectedAddress()"
+                >
                     <i class="fas fa-copy" aria-hidden="true"></i>
                 </button>
             </div>
             <div class="mcp-kv mcp-kv-tail">
                 <div class="k">{{ 'clients.kvAuth' | mcpT }}</div>
                 <div class="v mono" [title]="authPreview">{{ authPreview }}</div>
-                <button type="button" class="ico" [disabled]="!hasToken" [title]="'clients.copyAuthToken' | mcpT" (click)="copyToken()">
+                <button
+                    type="button"
+                    class="ico"
+                    [disabled]="!hasToken"
+                    [title]="'clients.copyAuthToken' | mcpT"
+                    (click)="copyToken()"
+                >
                     <i class="fas fa-copy" aria-hidden="true"></i>
                 </button>
             </div>
 
             <div class="mcp-client-actions">
-                <button class="btn btn-primary btn-sm" type="button" (click)="copyRemoteInfo()" [disabled]="copyRemoteDisabled">
+                <button
+                    class="btn btn-primary btn-sm"
+                    type="button"
+                    (click)="copyRemoteInfo()"
+                    [disabled]="copyRemoteDisabled"
+                >
                     {{ 'clients.copyPrompt' | mcpT }}
                 </button>
-                <button class="btn btn-outline-secondary btn-sm" type="button" (click)="promptPreviewOpen = !promptPreviewOpen">
+                <button
+                    class="btn btn-outline-secondary btn-sm"
+                    type="button"
+                    (click)="promptPreviewOpen = !promptPreviewOpen"
+                >
                     {{ 'clients.previewPrompt' | mcpT }}
                 </button>
             </div>
 
-            <pre class="mcp-pre mcp-prompt-preview small mt-2 mb-0" *ngIf="promptPreviewOpen">{{ remotePreview }}</pre>
+            <pre class="mcp-pre mcp-prompt-preview small mt-2 mb-0" *ngIf="promptPreviewOpen">{{
+                remotePreview
+            }}</pre>
 
             <div class="mcp-link-row">
                 <i class="fas fa-globe" aria-hidden="true"></i>
-                <button type="button" class="btn btn-link btn-sm p-0" (click)="publicPanelOpen = !publicPanelOpen">
+                <button
+                    type="button"
+                    class="btn btn-link btn-sm p-0"
+                    (click)="publicPanelOpen = !publicPanelOpen"
+                >
                     {{ 'clients.publicLink' | mcpT }}
                 </button>
                 <span class="small mcp-dim">{{ 'clients.publicLinkHint' | mcpT }}</span>
@@ -189,34 +317,73 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
 
             <div class="mcp-public-panel" *ngIf="publicPanelOpen">
                 <div class="mb-2 d-flex align-items-center flex-wrap gap-2">
-                    <label class="form-label small mb-0" for="mcp-prompt-address">{{ 'clients.promptAddress' | mcpT }}</label>
-                    <select id="mcp-prompt-address" class="form-select form-select-sm mcp-addr-select"
-                        [(ngModel)]="addressKind" (ngModelChange)="onAddressKindChange()">
-                        <option value="loopback">{{ 'clients.addrLoopback' | mcpT: { url: loopbackUrl } }}</option>
-                        <option *ngFor="let lan of lanOptions" [value]="'lan:' + lan.url">{{ 'clients.addrLan' | mcpT: { url: lan.url } }}</option>
+                    <label class="form-label small mb-0" for="mcp-prompt-address">{{
+                        'clients.promptAddress' | mcpT
+                    }}</label>
+                    <select
+                        id="mcp-prompt-address"
+                        class="form-select form-select-sm mcp-addr-select"
+                        [(ngModel)]="addressKind"
+                        (ngModelChange)="onAddressKindChange()"
+                    >
+                        <option value="loopback">
+                            {{ 'clients.addrLoopback' | mcpT: { url: loopbackUrl } }}
+                        </option>
+                        <option *ngFor="let lan of lanOptions" [value]="'lan:' + lan.url">
+                            {{ 'clients.addrLan' | mcpT: { url: lan.url } }}
+                        </option>
                         <option value="public" [disabled]="!publicUrlSaved">
-                            {{ 'clients.addrPublic' | mcpT: { url: publicUrlForDisplay || ('clients.publicUnset' | mcpT) } }}
+                            {{
+                                'clients.addrPublic'
+                                    | mcpT
+                                        : {
+                                              url:
+                                                  publicUrlForDisplay ||
+                                                  ('clients.publicUnset' | mcpT),
+                                          }
+                            }}
                         </option>
                     </select>
                 </div>
                 <div class="small mcp-dim mb-2">{{ 'clients.bindPromptNote' | mcpT }}</div>
                 <label class="form-label small mb-1">{{ 'clients.publicUrlLabel' | mcpT }}</label>
                 <div class="input-group input-group-sm mcp-public-url-group mb-2">
-                    <input class="form-control" placeholder="https://your-tunnel.example/mcp" [(ngModel)]="publicUrlDraft" />
-                    <button class="btn btn-outline-secondary" type="button" (click)="savePublicUrl()">{{ 'common.save' | mcpT }}</button>
+                    <input
+                        class="form-control"
+                        placeholder="https://your-tunnel.example/mcp"
+                        [(ngModel)]="publicUrlDraft"
+                    />
+                    <button
+                        class="btn btn-outline-secondary"
+                        type="button"
+                        (click)="savePublicUrl()"
+                    >
+                        {{ 'common.save' | mcpT }}
+                    </button>
                 </div>
-                <div class="small mcp-dim mb-2" *ngIf="publicUrlSaved" [innerHTML]="'clients.publicSaved' | mcpT: { url: publicUrlForDisplay }"></div>
+                <div
+                    class="small mcp-dim mb-2"
+                    *ngIf="publicUrlSaved"
+                    [innerHTML]="'clients.publicSaved' | mcpT: { url: publicUrlForDisplay }"
+                ></div>
                 <details class="mb-0">
-                    <summary class="mcp-details-summary small" tabindex="0">{{ 'clients.howPublic' | mcpT }}</summary>
+                    <summary class="mcp-details-summary small" tabindex="0">
+                        {{ 'clients.howPublic' | mcpT }}
+                    </summary>
                     <div class="ps-1 mt-2">
                         <p class="small mcp-dim">{{ 'clients.howPublicBody' | mcpT }}</p>
                         <p class="small mcp-dim mb-2">{{ 'clients.publicExpose' | mcpT }}</p>
                         <h6 class="small">Cloudflare Tunnel</h6>
-                        <pre class="mcp-pre small mb-2">cloudflared tunnel --url http://127.0.0.1:{{ httpPort }}</pre>
+                        <pre class="mcp-pre small mb-2">
+cloudflared tunnel --url http://127.0.0.1:{{ httpPort }}</pre>
                         <p class="small mcp-dim" [innerHTML]="'clients.cloudflareHelp' | mcpT"></p>
                         <h6 class="small">Tailscale</h6>
-                        <pre class="mcp-pre small mb-2">tailscale serve --bg http://127.0.0.1:{{ httpPort }}</pre>
-                        <p class="small mcp-dim mb-0" [innerHTML]="'clients.tailscaleHelp' | mcpT"></p>
+                        <pre class="mcp-pre small mb-2">
+tailscale serve --bg http://127.0.0.1:{{ httpPort }}</pre>
+                        <p
+                            class="small mcp-dim mb-0"
+                            [innerHTML]="'clients.tailscaleHelp' | mcpT"
+                        ></p>
                     </div>
                 </details>
             </div>
@@ -229,35 +396,90 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
                 <code class="px-2 py-1 rounded border mcp-code-chip">{{ tokenPreview }}</code>
             </div>
             <div class="mcp-client-actions">
-                <button class="btn btn-ghost btn-sm" type="button" (click)="tokenRevealed = !tokenRevealed">
+                <button
+                    class="btn btn-ghost btn-sm"
+                    type="button"
+                    (click)="tokenRevealed = !tokenRevealed"
+                >
                     {{ tokenRevealed ? ('common.hide' | mcpT) : ('common.show' | mcpT) }}
                 </button>
-                <button class="btn btn-primary btn-sm" type="button" (click)="copyToken()" [disabled]="!hasToken">{{ 'common.copy' | mcpT }}</button>
-                <button class="btn btn-outline-danger btn-sm" type="button" (click)="rotateToken()" [disabled]="rotating || !hasToken">
+                <button
+                    class="btn btn-primary btn-sm"
+                    type="button"
+                    (click)="copyToken()"
+                    [disabled]="!hasToken"
+                >
+                    {{ 'common.copy' | mcpT }}
+                </button>
+                <button
+                    class="btn btn-outline-danger btn-sm"
+                    type="button"
+                    (click)="rotateToken()"
+                    [disabled]="rotating || !hasToken"
+                >
                     {{ rotating ? ('clients.resetting' | mcpT) : ('clients.resetToken' | mcpT) }}
                 </button>
             </div>
         </div>
-        <div class="small mcp-dim mt-2" *ngIf="lastRotatedLabel">{{ 'clients.lastReset' | mcpT: { when: lastRotatedLabel } }}</div>
+        <div class="small mcp-dim mt-2" *ngIf="lastRotatedLabel">
+            {{ 'clients.lastReset' | mcpT: { when: lastRotatedLabel } }}
+        </div>
         <div class="alert alert-info small mt-2 mb-0" *ngIf="rotateResult">
             <div class="mcp-reset-summary">
-                <strong>{{ 'clients.resetResult' | mcpT }}</strong>{{ 'clients.fingerprint' | mcpT: { fp: rotateResult.fingerprint } }}
+                <strong>{{ 'clients.resetResult' | mcpT }}</strong
+                >{{ 'clients.fingerprint' | mcpT: { fp: rotateResult.fingerprint } }}
             </div>
             <details class="mcp-reset-details">
-                <summary class="mcp-details-summary" tabindex="0">{{ 'clients.resetDetails' | mcpT }}</summary>
+                <summary class="mcp-details-summary" tabindex="0">
+                    {{ 'clients.resetDetails' | mcpT }}
+                </summary>
                 <div class="mt-1">
-                    <div>{{ 'clients.codexStatus' | mcpT: { status: rotateResult.codex.status, message: rotateResult.codex.message } }}</div>
-                    <div>{{ 'clients.cursorStatus' | mcpT: { status: rotateResult.cursor.status, message: rotateResult.cursor.message } }}</div>
-                    <div>{{ 'clients.claudeStatus' | mcpT: { status: rotateResult.claude.status, message: rotateResult.claude.message } }}</div>
-                    <div>{{ 'clients.remoteStatus' | mcpT: { status: rotateResult.remote.status, message: rotateResult.remote.message } }}</div>
+                    <div>
+                        {{
+                            'clients.codexStatus'
+                                | mcpT
+                                    : {
+                                          status: rotateResult.codex.status,
+                                          message: rotateResult.codex.message,
+                                      }
+                        }}
+                    </div>
+                    <div>
+                        {{
+                            'clients.cursorStatus'
+                                | mcpT
+                                    : {
+                                          status: rotateResult.cursor.status,
+                                          message: rotateResult.cursor.message,
+                                      }
+                        }}
+                    </div>
+                    <div>
+                        {{
+                            'clients.claudeStatus'
+                                | mcpT
+                                    : {
+                                          status: rotateResult.claude.status,
+                                          message: rotateResult.claude.message,
+                                      }
+                        }}
+                    </div>
+                    <div>
+                        {{
+                            'clients.remoteStatus'
+                                | mcpT
+                                    : {
+                                          status: rotateResult.remote.status,
+                                          message: rotateResult.remote.message,
+                                      }
+                        }}
+                    </div>
                 </div>
             </details>
         </div>
     `,
-
 })
 export class ClaudeMcpClientsTabComponent implements OnDestroy {
-
     @Output() changed = new EventEmitter<void>();
     @Output() openConfig = new EventEmitter<void>();
 
@@ -308,18 +530,16 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         this.codexStatus = this.codex.status();
         this.cursorStatus = this.cursorClient.status();
         this.lanOptions = this.listLanUrls();
-        this.publicUrlDraft = (this.config.store.claudeMcp?.publicMcpUrl || '').trim();
+        this.publicUrlDraft = (this.config.store.tabbyMcp?.publicMcpUrl || '').trim();
 
         this.subs.add(
             this.httpProcess.changed$.subscribe(() => {
-                this.zone.run(() => {
-                });
+                this.zone.run(() => {});
             }),
         );
         this.subs.add(
             this.control.paused$.subscribe(() => {
-                this.zone.run(() => {
-                });
+                this.zone.run(() => {});
             }),
         );
     }
@@ -426,21 +646,25 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         }
     }
 
+    /** 从最新状态判断是否覆盖，并在用户确认后传递覆盖许可。 */
     async installClaude(): Promise<void> {
         if (this.busyClaude) return;
-        const rewriting = this.claude.installed;
+        this.refreshClaude();
+        const rewriting = !!this.claude.entryExists;
 
         const ok = await this.confirm.ask(
             rewriting ? t('clients.claude.rewriteTitle') : t('clients.claudeTitle'),
 
             t('clients.claude.installBody', {
                 path: this.claude.configPath,
-                verb: rewriting ? t('common.update') : t('common.add'),
+                verb: rewriting ? t('common.overwrite') : t('common.add'),
                 name: MCP_SERVER_KEY,
                 shim: this.shimPath,
-            }),
+            }) +
+                (rewriting ? '\n\n' + t('clients.overwriteWarning', { name: MCP_SERVER_KEY }) : ''),
 
-            rewriting ? t('card.rewrite') : t('common.connect'),
+            rewriting ? t('common.overwrite') : t('common.connect'),
+            rewriting,
         );
 
         if (!ok) {
@@ -451,7 +675,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
 
         this.busyClaude = true;
         try {
-            const r = this.claudeDesktop.install();
+            const r = this.claudeDesktop.install(rewriting);
             this.refreshClaude();
             this.report(r, t('clients.claude.connected'), t('clients.claude.failed'));
         } finally {
@@ -497,21 +721,27 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         }
     }
 
+    /** 确认覆盖同名配置后写入，归属冲突不再阻止用户主动替换。 */
     async installCodex(): Promise<void> {
         if (this.busyCodex) return;
-        const rewriting = this.codexStatus.installed;
+        this.refreshCodex();
+        const rewriting = !!this.codexStatus.entryExists;
 
         const ok = await this.confirm.ask(
             rewriting ? t('clients.codex.rewriteTitle') : t('clients.codexTitle'),
 
             t('clients.codex.installBody', {
                 path: this.codexStatus.configPath,
-                verb: rewriting ? t('common.update') : t('common.add'),
+                verb: rewriting ? t('common.overwrite') : t('common.add'),
                 name: CODEX_SERVER_KEY,
                 url: this.httpMcpUrl,
-            }),
+            }) +
+                (rewriting
+                    ? '\n\n' + t('clients.overwriteWarning', { name: CODEX_SERVER_KEY })
+                    : ''),
 
-            rewriting ? t('card.rewrite') : t('common.connect'),
+            rewriting ? t('common.overwrite') : t('common.connect'),
+            rewriting,
         );
 
         if (!ok) {
@@ -522,7 +752,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
 
         this.busyCodex = true;
         try {
-            const r = this.codex.install();
+            const r = this.codex.install(rewriting);
             this.refreshCodex();
             this.report(r, t('clients.codex.connected'), t('clients.codex.failed'));
         } finally {
@@ -536,15 +766,10 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         const ok = await this.confirm.ask(
             t('clients.codex.removeTitle'),
 
-            t(
-                orphanOnly
-                    ? 'clients.codex.removeOrphanBody'
-                    : 'clients.codex.removeBody',
-                {
-                    path: this.codexStatus.configPath,
-                    name: CODEX_SERVER_KEY,
-                },
-            ),
+            t(orphanOnly ? 'clients.codex.removeOrphanBody' : 'clients.codex.removeBody', {
+                path: this.codexStatus.configPath,
+                name: CODEX_SERVER_KEY,
+            }),
 
             t('common.remove'),
 
@@ -575,18 +800,24 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         }
     }
 
+    /** 显式提示同名条目将被覆盖，取消时不调用配置写入。 */
     async installCursor(): Promise<void> {
         if (this.busyCursor) return;
-        const rewriting = this.cursorStatus.installed;
+        this.refreshCursor();
+        const rewriting = !!this.cursorStatus.entryExists;
         const ok = await this.confirm.ask(
             rewriting ? t('clients.cursor.rewriteTitle') : t('clients.cursorTitle'),
             t('clients.cursor.installBody', {
                 path: this.cursorStatus.configPath,
-                verb: rewriting ? t('common.update') : t('common.add'),
+                verb: rewriting ? t('common.overwrite') : t('common.add'),
                 name: CURSOR_SERVER_KEY,
                 url: this.httpMcpUrl,
-            }),
-            rewriting ? t('card.rewrite') : t('common.connect'),
+            }) +
+                (rewriting
+                    ? '\n\n' + t('clients.overwriteWarning', { name: CURSOR_SERVER_KEY })
+                    : ''),
+            rewriting ? t('common.overwrite') : t('common.connect'),
+            rewriting,
         );
         if (!ok) {
             this.toast.notice(t('clients.cancelled'));
@@ -594,7 +825,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         }
         this.busyCursor = true;
         try {
-            const r = this.cursorClient.install();
+            const r = this.cursorClient.install(rewriting);
             this.refreshCursor();
             this.report(r, t('clients.cursor.connected'), t('clients.cursor.failed'));
         } finally {
@@ -660,7 +891,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
     }
 
     get publicUrlSaved(): string {
-        return (this.config.store.claudeMcp?.publicMcpUrl || '').trim();
+        return (this.config.store.tabbyMcp?.publicMcpUrl || '').trim();
     }
 
     get selectedMcpUrl(): string {
@@ -707,9 +938,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         }
         if (this.httpProcess.status === 'error') {
             const msg = this.httpProcess.statusMessage;
-            return msg
-                ? t('clients.httpErrorDetail', { detail: msg })
-                : t('clients.httpError');
+            return msg ? t('clients.httpErrorDetail', { detail: msg }) : t('clients.httpError');
         }
         if (this.httpProcess.status !== 'running') {
             return t('clients.httpDown');
@@ -728,7 +957,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
     }
 
     get httpBindHost(): string {
-        const v = this.config.store.claudeMcp?.httpBindHost;
+        const v = this.config.store.tabbyMcp?.httpBindHost;
         return v === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
     }
 
@@ -756,13 +985,11 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
         return `${base} — ${t(msg)}`;
     }
 
-    onAddressKindChange(): void {
-
-    }
+    onAddressKindChange(): void {}
 
     savePublicUrl(): void {
         const u = this.publicUrlDraft.trim();
-        this.config.store.claudeMcp.publicMcpUrl = u;
+        this.config.store.tabbyMcp.publicMcpUrl = u;
         void this.config.save();
         if (u) {
             this.addressKind = 'public';
@@ -887,8 +1114,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
                     explanation: 'with_token',
                     text: this.selectedMcpUrl,
                 });
-            } catch {
-            }
+            } catch {}
         } else {
             this.toast.notice(t('common.copyFailedManual'));
         }
@@ -901,8 +1127,7 @@ export class ClaudeMcpClientsTabComponent implements OnDestroy {
 
                 return true;
             }
-        } catch {
-        }
+        } catch {}
 
         try {
             const { clipboard } = require('electron');

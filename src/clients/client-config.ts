@@ -18,6 +18,8 @@ export interface ClientStatus {
     configExists: boolean;
     parseError?: string;
     installed: boolean;
+    /** 同名条目是否存在；决定写入前是否需要明确确认覆盖。 */
+    entryExists?: boolean;
     orphans?: boolean;
     stale: boolean;
     conflict: boolean;

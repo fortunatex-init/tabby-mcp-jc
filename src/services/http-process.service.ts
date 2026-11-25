@@ -57,8 +57,7 @@ function writePidFile(pid: number): void {
 function clearPidFile(): void {
     try {
         fs.unlinkSync(getHttpPidPath());
-    } catch {
-    }
+    } catch {}
 }
 
 export function probeLocalPort(port: number, timeoutMs = 400): Promise<boolean> {
@@ -72,8 +71,7 @@ export function probeLocalPort(port: number, timeoutMs = 400): Promise<boolean> 
             done = true;
             try {
                 sock.destroy();
-            } catch {
-            }
+            } catch {}
             resolve(ok);
         };
         sock.once('connect', () => finish(true));
@@ -86,9 +84,7 @@ function logHttp(msg: string): void {
     try {
         // eslint-disable-next-line no-console
         console.log(`tabby-mcp-jc http: ${msg}`);
-    } catch {
-
-    }
+    } catch {}
 }
 
 function killLegacyHttpServerChildren(): Promise<number> {
@@ -264,7 +260,7 @@ export class HttpProcessService {
 
         const bindHost = resolveHttpBindHost(
             process.env.TABBY_MCP_HTTP_HOST,
-            this.config.store?.claudeMcp?.httpBindHost,
+            this.config.store?.tabbyMcp?.httpBindHost,
         );
         const preferred = Number(process.env.TABBY_MCP_HTTP_PORT) || DEFAULT_HTTP_PORT;
 
@@ -280,9 +276,7 @@ export class HttpProcessService {
                     if (await this.isServing()) {
                         try {
                             server.close();
-                        } catch {
-
-                        }
+                        } catch {}
                         this.setStatus('running', t('settings.hostedElsewhere'));
                         return;
                     }
@@ -359,9 +353,7 @@ export class HttpProcessService {
                 setTimeout(() => {
                     try {
                         (server as any).closeAllConnections?.();
-                    } catch {
-
-                    }
+                    } catch {}
                     finish();
                 }, 1500);
             } catch {
@@ -386,9 +378,7 @@ export class HttpProcessService {
         }, 2000);
         try {
             (this.takeoverTimer as any).unref?.();
-        } catch {
-
-        }
+        } catch {}
     }
 
     private stopTakeoverWatch(): void {
