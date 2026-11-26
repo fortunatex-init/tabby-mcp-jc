@@ -7,7 +7,7 @@ import { ToastService } from './toast.service';
 import { HOTKEY_TOGGLE_PAUSE } from './hotkey.provider';
 import { t } from '../i18n/t';
 
-const SETTINGS_TAB_ID = 'claude-mcp';
+const SETTINGS_TAB_ID = 'tabby-mcp';
 
 const SPARK_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 20 20" fill="none"' +
@@ -21,7 +21,7 @@ const PAUSE_ICON =
     '</svg>';
 
 @Injectable()
-export class ClaudeMcpToolbarButtonProvider extends ToolbarButtonProvider {
+export class TabbyMcpToolbarButtonProvider extends ToolbarButtonProvider {
     constructor(
         private app: AppService,
         private control: McpControlService,

@@ -8,7 +8,7 @@ import { ToastService } from '../../services/toast.service';
 import { t } from '../../i18n/t';
 
 @Component({
-    selector: 'claude-mcp-config-tab',
+    selector: 'tabby-mcp-config-tab',
 
     template: `
         <div class="mcp-cfg-section network-only">
@@ -199,7 +199,7 @@ import { t } from '../../i18n/t';
 
     styles: [],
 })
-export class ClaudeMcpConfigTabComponent {
+export class TabbyMcpConfigTabComponent {
     constructor(
         private config: ConfigService,
 

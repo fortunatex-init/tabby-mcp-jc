@@ -133,7 +133,7 @@ for (const [name, source, exportName] of [
 }
 
 test('三个客户端均在覆盖前显示确认，取消不写入，同意后传递覆盖许可', async () => {
-    const { ClaudeMcpClientsTabComponent: Component } = loadService(
+    const { TabbyMcpClientsTabComponent: Component } = loadService(
         'src/components/settings/clientsTab.component.ts',
         {
             '../../clients/claude-desktop.service': { MCP_SERVER_KEY: KEY },

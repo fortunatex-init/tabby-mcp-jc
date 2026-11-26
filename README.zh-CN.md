@@ -8,7 +8,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-插件设置保存在 Tabby `config.yaml` 的 `tabbyMcp` 节点中。旧 `claudeMcp` 节点不再读取，也不会自动迁移；升级后需重新设置相应选项，单次读取行数默认上限为 200 行。
+插件设置保存在 Tabby `config.yaml` 的 `tabbyMcp` 节点中，单次读取行数默认上限为 200 行。
 
 **给 Claude Desktop、Codex/ChatGPT、Cursor 开一扇安全的 Tabby 终端窗口** — 列标签、读屏幕、把命令打进终端。**回车永远由你来按，模型不会替你按。**
 

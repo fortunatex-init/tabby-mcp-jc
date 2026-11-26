@@ -8,7 +8,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Plugin settings are stored under `tabbyMcp` in Tabby's `config.yaml`. The old `claudeMcp` section is no longer read or migrated. Reconfigure the relevant options after upgrading; the default read limit is 200 lines per call.
+Plugin settings are stored under `tabbyMcp` in Tabby's `config.yaml`; the default read limit is 200 lines per call.
 
 **Give Claude Desktop, Codex/ChatGPT, and Cursor a safe window into your Tabby terminals** — list tabs, read the screen, and type commands. **The model never presses Enter.** You do.
 
