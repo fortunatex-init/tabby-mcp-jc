@@ -11,7 +11,7 @@ import { MCP_UI_STYLES } from '../shared-ui-styles';
 type AuditRow = AuditEntry & { ts?: string };
 
 @Component({
-    selector: 'claude-mcp-audit-tab',
+    selector: 'tabby-mcp-audit-tab',
     encapsulation: ViewEncapsulation.None,
     styles: [MCP_UI_STYLES],
     template: `
@@ -125,7 +125,7 @@ type AuditRow = AuditEntry & { ts?: string };
         </div>
     `,
 })
-export class ClaudeMcpAuditTabComponent implements OnDestroy {
+export class TabbyMcpAuditTabComponent implements OnDestroy {
     @Output() changed = new EventEmitter<void>();
 
     entries: AuditRow[] = [];

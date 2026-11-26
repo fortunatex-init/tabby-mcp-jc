@@ -10,7 +10,7 @@ import { BaseTerminalTabComponent } from 'tabby-terminal';
 import { McpToolDefinition, TOOL_DEFINITIONS } from '../core/tool-definitions';
 
 import { AuditEntry, AuditService } from './audit.service';
-import { ClaudeMcpConfig, isConfirmNonWhitelisted } from './config';
+import { TabbyMcpConfig, isConfirmNonWhitelisted } from './config';
 import { ConfirmModalComponent } from '../components/confirmModal.component';
 import { mcpModalOptions } from '../components/modal-style';
 import { TabRegistryService } from './tab-registry.service';
@@ -67,7 +67,7 @@ export class ToolsService {
         private platform: PlatformService,
     ) {}
 
-    private get settings(): ClaudeMcpConfig {
+    private get settings(): TabbyMcpConfig {
         return this.config.store.tabbyMcp;
     }
 

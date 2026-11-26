@@ -6,7 +6,7 @@ import { t } from '../i18n/t';
 export const HOTKEY_TOGGLE_PAUSE = 'mcp-jc-toggle-pause';
 
 @Injectable()
-export class ClaudeMcpHotkeyProvider extends HotkeyProvider {
+export class TabbyMcpHotkeyProvider extends HotkeyProvider {
     async provide(): Promise<HotkeyDescription[]> {
         return [{ id: HOTKEY_TOGGLE_PAUSE, name: t('toolbar.hotkey') }];
     }

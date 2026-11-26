@@ -62,18 +62,18 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                 color: var(--bs-danger);
             }
 
-            claude-mcp-config-tab .text-muted,
-            claude-mcp-clients-tab .text-muted,
-            claude-mcp-whitelist-tab .text-muted,
-            claude-mcp-audit-tab .text-muted {
+            tabby-mcp-config-tab .text-muted,
+            tabby-mcp-clients-tab .text-muted,
+            tabby-mcp-whitelist-tab .text-muted,
+            tabby-mcp-audit-tab .text-muted {
                 color: var(--bs-body-color) !important;
                 opacity: 0.78;
             }
 
-            claude-mcp-config-tab code,
-            claude-mcp-clients-tab code,
-            claude-mcp-whitelist-tab code,
-            claude-mcp-audit-tab code {
+            tabby-mcp-config-tab code,
+            tabby-mcp-clients-tab code,
+            tabby-mcp-whitelist-tab code,
+            tabby-mcp-audit-tab code {
                 background: rgba(127, 127, 127, 0.2);
                 color: inherit;
                 padding: 1px 5px;
@@ -274,7 +274,7 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
             aria-labelledby="mcp-tab-config"
             *ngIf="tab === 'config'"
         >
-            <claude-mcp-config-tab></claude-mcp-config-tab>
+            <tabby-mcp-config-tab></tabby-mcp-config-tab>
         </div>
 
         <div
@@ -283,10 +283,10 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
             aria-labelledby="mcp-tab-clients"
             *ngIf="tab === 'clients'"
         >
-            <claude-mcp-clients-tab
+            <tabby-mcp-clients-tab
                 (changed)="refreshBadges()"
                 (openConfig)="setTab('config')"
-            ></claude-mcp-clients-tab>
+            ></tabby-mcp-clients-tab>
         </div>
 
         <div
@@ -295,7 +295,7 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
             aria-labelledby="mcp-tab-whitelist"
             *ngIf="tab === 'whitelist'"
         >
-            <claude-mcp-whitelist-tab></claude-mcp-whitelist-tab>
+            <tabby-mcp-whitelist-tab></tabby-mcp-whitelist-tab>
         </div>
 
         <div
@@ -304,11 +304,11 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
             aria-labelledby="mcp-tab-audit"
             *ngIf="tab === 'audit'"
         >
-            <claude-mcp-audit-tab (changed)="refreshBadges()"></claude-mcp-audit-tab>
+            <tabby-mcp-audit-tab (changed)="refreshBadges()"></tabby-mcp-audit-tab>
         </div>
     `,
 })
-export class ClaudeMcpSettingsTabComponent implements OnDestroy {
+export class TabbyMcpSettingsTabComponent implements OnDestroy {
     tab: TabId = 'config';
 
     readonly version = VERSION;
@@ -491,12 +491,12 @@ export class ClaudeMcpSettingsTabComponent implements OnDestroy {
 }
 
 @Injectable()
-export class ClaudeMcpSettingsTabProvider extends SettingsTabProvider {
-    id = 'claude-mcp';
+export class TabbyMcpSettingsTabProvider extends SettingsTabProvider {
+    id = 'tabby-mcp';
     icon = 'plug';
     title = t('settings.pluginTitle');
 
     getComponentType(): any {
-        return ClaudeMcpSettingsTabComponent;
+        return TabbyMcpSettingsTabComponent;
     }
 }

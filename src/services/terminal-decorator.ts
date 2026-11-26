@@ -8,7 +8,7 @@ import { TabRegistryService } from './tab-registry.service';
 const CR = 0x0d;
 
 @Injectable()
-export class ClaudeMcpDecorator extends TerminalDecorator {
+export class TabbyMcpDecorator extends TerminalDecorator {
     constructor(private registry: TabRegistryService) {
         super();
     }

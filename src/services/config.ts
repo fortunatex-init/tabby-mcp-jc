@@ -10,7 +10,7 @@ export {
     DEFAULT_CONFIRM_NON_WHITELISTED,
 } from '../core/confirm-non-whitelisted';
 
-export interface ClaudeMcpConfig {
+export interface TabbyMcpConfig {
     enabled: boolean;
 
     whitelist: string[];
@@ -37,13 +37,12 @@ export interface ClaudeMcpConfig {
 }
 
 @Injectable()
-export class ClaudeMcpConfigProvider extends ConfigProvider {
+export class TabbyMcpConfigProvider extends ConfigProvider {
     defaults = {
         hotkeys: {
             'mcp-jc-toggle-pause': ['Ctrl-Shift-M'],
         },
 
-        // 配置只读取新节点；旧 claudeMcp 节点不迁移、不作为回退来源。
         tabbyMcp: {
             enabled: true,
 
@@ -64,6 +63,6 @@ export class ClaudeMcpConfigProvider extends ConfigProvider {
 
             httpBindHost: '127.0.0.1',
             publicMcpUrl: '',
-        } as ClaudeMcpConfig,
+        } as TabbyMcpConfig,
     };
 }

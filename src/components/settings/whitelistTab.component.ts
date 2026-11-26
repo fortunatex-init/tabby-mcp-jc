@@ -7,7 +7,7 @@ import { DEFAULT_WHITELIST } from '../../core/whitelist';
 import { t } from '../../i18n/t';
 
 @Component({
-    selector: 'claude-mcp-whitelist-tab',
+    selector: 'tabby-mcp-whitelist-tab',
     template: `
         <p class="text-muted small" [innerHTML]="helpHtml | mcpT"></p>
         <mcp-ui-state
@@ -63,7 +63,7 @@ import { t } from '../../i18n/t';
         `,
     ],
 })
-export class ClaudeMcpWhitelistTabComponent implements OnDestroy {
+export class TabbyMcpWhitelistTabComponent implements OnDestroy {
     text = '';
     savedFlash = false;
     invalidLines: number[] = [];

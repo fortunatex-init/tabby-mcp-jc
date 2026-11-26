@@ -7,24 +7,24 @@ import { ConfigProvider, ConfigService, HotkeyProvider, ToolbarButtonProvider } 
 import { SettingsTabProvider } from 'tabby-settings';
 import { TerminalDecorator } from 'tabby-terminal';
 
-import { ClaudeMcpConfigProvider } from './services/config';
-import { ClaudeMcpDecorator } from './services/terminal-decorator';
+import { TabbyMcpConfigProvider } from './services/config';
+import { TabbyMcpDecorator } from './services/terminal-decorator';
 import { McpServerService } from './services/mcp-server.service';
-import { ClaudeMcpToolbarButtonProvider } from './services/toolbar-button.provider';
-import { ClaudeMcpHotkeyProvider } from './services/hotkey.provider';
+import { TabbyMcpToolbarButtonProvider } from './services/toolbar-button.provider';
+import { TabbyMcpHotkeyProvider } from './services/hotkey.provider';
 import { ActivityTabFlashService } from './services/activity-tab-flash.service';
 import { ToastHostService } from './services/toast-host.service';
 import { ConfirmModalComponent } from './components/confirmModal.component';
 import { SimpleConfirmComponent } from './components/simpleConfirm.component';
-import { ClaudeMcpAuditTabComponent } from './components/settings/auditTab.component';
-import { ClaudeMcpClientsTabComponent } from './components/settings/clientsTab.component';
+import { TabbyMcpAuditTabComponent } from './components/settings/auditTab.component';
+import { TabbyMcpClientsTabComponent } from './components/settings/clientsTab.component';
 import { McpClientCardComponent } from './components/settings/clientCard.component';
 import { McpUiStateComponent } from './components/uiState.component';
-import { ClaudeMcpConfigTabComponent } from './components/settings/configTab.component';
-import { ClaudeMcpWhitelistTabComponent } from './components/settings/whitelistTab.component';
+import { TabbyMcpConfigTabComponent } from './components/settings/configTab.component';
+import { TabbyMcpWhitelistTabComponent } from './components/settings/whitelistTab.component';
 import {
-    ClaudeMcpSettingsTabComponent,
-    ClaudeMcpSettingsTabProvider,
+    TabbyMcpSettingsTabComponent,
+    TabbyMcpSettingsTabProvider,
 } from './components/settings/settingsTab.component';
 import { McpTPipe } from './i18n/mcp-t.pipe';
 import { McpI18nService } from './services/i18n.service';
@@ -32,26 +32,26 @@ import { McpI18nService } from './services/i18n.service';
 @NgModule({
     imports: [CommonModule, FormsModule, NgbModule],
     providers: [
-        { provide: ConfigProvider, useClass: ClaudeMcpConfigProvider, multi: true },
-        { provide: SettingsTabProvider, useClass: ClaudeMcpSettingsTabProvider, multi: true },
-        { provide: TerminalDecorator, useClass: ClaudeMcpDecorator, multi: true },
-        { provide: ToolbarButtonProvider, useClass: ClaudeMcpToolbarButtonProvider, multi: true },
-        { provide: HotkeyProvider, useClass: ClaudeMcpHotkeyProvider, multi: true },
+        { provide: ConfigProvider, useClass: TabbyMcpConfigProvider, multi: true },
+        { provide: SettingsTabProvider, useClass: TabbyMcpSettingsTabProvider, multi: true },
+        { provide: TerminalDecorator, useClass: TabbyMcpDecorator, multi: true },
+        { provide: ToolbarButtonProvider, useClass: TabbyMcpToolbarButtonProvider, multi: true },
+        { provide: HotkeyProvider, useClass: TabbyMcpHotkeyProvider, multi: true },
     ],
     declarations: [
         ConfirmModalComponent,
         SimpleConfirmComponent,
-        ClaudeMcpSettingsTabComponent,
-        ClaudeMcpConfigTabComponent,
-        ClaudeMcpClientsTabComponent,
+        TabbyMcpSettingsTabComponent,
+        TabbyMcpConfigTabComponent,
+        TabbyMcpClientsTabComponent,
         McpClientCardComponent,
         McpUiStateComponent,
-        ClaudeMcpWhitelistTabComponent,
-        ClaudeMcpAuditTabComponent,
+        TabbyMcpWhitelistTabComponent,
+        TabbyMcpAuditTabComponent,
         McpTPipe,
     ],
 })
-export default class ClaudeMcpModule {
+export default class TabbyMcpModule {
     constructor(
         config: ConfigService,
         server: McpServerService,

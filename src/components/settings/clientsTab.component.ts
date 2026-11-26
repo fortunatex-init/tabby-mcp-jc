@@ -38,7 +38,7 @@ import uniqBy from 'lodash/uniqBy';
 type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
 
 @Component({
-    selector: 'claude-mcp-clients-tab',
+    selector: 'tabby-mcp-clients-tab',
     encapsulation: ViewEncapsulation.None,
     styles: [
         MCP_UI_STYLES,
@@ -479,7 +479,7 @@ tailscale serve --bg http://127.0.0.1:{{ httpPort }}</pre>
         </div>
     `,
 })
-export class ClaudeMcpClientsTabComponent implements OnDestroy {
+export class TabbyMcpClientsTabComponent implements OnDestroy {
     @Output() changed = new EventEmitter<void>();
     @Output() openConfig = new EventEmitter<void>();
 

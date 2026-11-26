@@ -87,8 +87,8 @@ function fixture(settings: Record<string, unknown> = {}) {
 }
 
 test('新增权限默认关闭，旧配置缺少权限时也在任何传输 I/O 之前拒绝', async () => {
-    const { ClaudeMcpConfigProvider } = loadService('src/services/config.ts');
-    const defaults = new ClaudeMcpConfigProvider().defaults.tabbyMcp;
+    const { TabbyMcpConfigProvider } = loadService('src/services/config.ts');
+    const defaults = new TabbyMcpConfigProvider().defaults.tabbyMcp;
     assert.equal(defaults.allowUploadFile, false);
     assert.equal(defaults.allowDownloadFile, false);
     for (const settings of [{}, { allowUploadFile: false, allowDownloadFile: false }]) {
