@@ -178,13 +178,13 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     },
     'config.allowUpload': { zh: '上传文件', en: 'Upload files' },
     'config.allowUploadHelp': {
-        zh: '允许模型使用 Tabby 原生 SFTP 上传本机文件，进度和取消操作显示在原生传输列表中。默认关闭；本机指运行 Tabby 的电脑。',
-        en: "Allow the model to upload local files using Tabby's native SFTP, with progress and cancellation in the native transfer list. Off by default; local files are on the computer running Tabby.",
+        zh: '允许模型使用 Tabby 原生 SFTP 上传本机文件。',
+        en: "Allow the model to upload local files using Tabby's native SFTP.",
     },
     'config.allowDownload': { zh: '下载文件', en: 'Download files' },
     'config.allowDownloadHelp': {
-        zh: '允许模型使用 Tabby 原生 SFTP 下载远端文件，进度和取消操作显示在原生传输列表中。默认关闭；本机指运行 Tabby 的电脑。',
-        en: "Allow the model to download remote files using Tabby's native SFTP, with progress and cancellation in the native transfer list. Off by default; files are saved on the computer running Tabby.",
+        zh: '允许模型使用 Tabby 原生 SFTP 下载远端文件。',
+        en: "Allow the model to download remote files using Tabby's native SFTP.",
     },
     'config.networkSection': {
         zh: '网络',

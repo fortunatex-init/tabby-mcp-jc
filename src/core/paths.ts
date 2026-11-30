@@ -69,12 +69,13 @@ export function getTokenPath(): string {
     return path.join(getStateDir(), 'token');
 }
 
-export function getAuditPath(day: string): string {
-    return path.join(getStateDir(), `audit-${day}.log`);
+/** 审计日志使用独立目录，与插件运行状态分开存放。 */
+export function getAuditDir(): string {
+    return path.join(getStateDir(), 'logs');
 }
 
-export function getLegacyAuditPath(): string {
-    return path.join(getStateDir(), 'audit.log');
+export function getAuditPath(day: string): string {
+    return path.join(getAuditDir(), `audit-${day}.log`);
 }
 
 export function auditDayStamp(t: number = Date.now()): string {

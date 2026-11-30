@@ -4,7 +4,7 @@ import { Injectable } from '@angular/core';
 import { Observable, Subject } from 'rxjs';
 import { ConfigService } from 'tabby-core';
 
-import { auditDayStamp, getAuditPath, getLegacyAuditPath, getStateDir } from '../core/paths';
+import { auditDayStamp, getAuditDir, getAuditPath } from '../core/paths';
 
 const RETENTION_DAYS = 30;
 
@@ -47,7 +47,7 @@ export class AuditService {
         const day = auditDayStamp();
         let written = false;
         try {
-            fs.mkdirSync(getStateDir(), { recursive: true });
+            fs.mkdirSync(getAuditDir(), { recursive: true });
             const line = JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n';
             fs.appendFileSync(getAuditPath(day), line, 'utf8');
             written = true;
@@ -109,7 +109,7 @@ export class AuditService {
     }
 
     private logFiles(): string[] {
-        const dir = getStateDir();
+        const dir = getAuditDir();
         let names: string[];
         try {
             names = fs.readdirSync(dir);
@@ -120,8 +120,7 @@ export class AuditService {
             .filter(n => DATED_LOG.test(n))
             .sort()
             .reverse();
-        const legacy = names.includes('audit.log') ? [getLegacyAuditPath()] : [];
-        return [...dated.map(n => path.join(dir, n)), ...legacy];
+        return dated.map(n => path.join(dir, n));
     }
 
     private maybePrune(day: string): void {
@@ -132,10 +131,10 @@ export class AuditService {
 
         const cutoff = auditDayStamp(Date.now() - RETENTION_DAYS * 86400_000);
         try {
-            for (const name of fs.readdirSync(getStateDir())) {
+            for (const name of fs.readdirSync(getAuditDir())) {
                 const m = DATED_LOG.exec(name);
                 if (m && m[1] < cutoff) {
-                    fs.unlinkSync(path.join(getStateDir(), name));
+                    fs.unlinkSync(path.join(getAuditDir(), name));
                 }
             }
         } catch {}

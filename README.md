@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.2.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.3.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -56,6 +56,8 @@ That's it — whitelist and confirmation dialogs stay on for non-whitelisted com
 Upload and download have separate switches under **Model permissions**, both off by default. Use `tab_id`, `local_path`, and `remote_path`; paths include the filename and their parent directories must exist. Transfers replace existing target files on success. Failed or cancelled downloads preserve the previous local target file.
 
 Both tools appear in Tabby's native transfer list with progress and speed. Cancel a running transfer from that list; the tool returns `transfer_cancelled`.
+
+Set `resume: true` on `upload_file` to upload directly to the remote target and retain partial data after an interruption. Retry with the same paths to verify the remote prefix and append the remaining data. `bytes_transferred` counts only the bytes uploaded by that call.
 
 The usual sequence: `write_terminal` → you press Enter in Tabby → `await_enter` in the same turn. A timeout is not an error. The call is still waiting for you.
 
