@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.2.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.3.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -56,6 +56,8 @@
 “模型权限”中有独立的“上传文件”“下载文件”开关，默认均关闭。两个工具使用 `tab_id`、`local_path`、`remote_path`；本机指运行 Tabby 的电脑，两端路径包含文件名，父目录需已存在。传输成功后替换目标文件；下载失败或取消时保留原有本地目标文件。
 
 上传和下载都会显示在 Tabby 原生传输列表中，展示进度和速度。可在列表中取消正在进行的传输，工具会返回 `transfer_cancelled`。
+
+断点上传时，为 `upload_file` 设置 `resume: true`。该模式直接写入远端目标路径，中断后保留部分文件。用相同路径重试时，工具会读回并核对远端前缀，然后追加剩余数据；`bytes_transferred` 只统计本次上传的字节。
 
 固定套路：`write_terminal` → 你在 Tabby 按回车 → 同轮 `await_enter` 接着等。超时不是报错，是它还在等你。
 

@@ -122,6 +122,11 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     type: 'string',
                     description: '远端目标文件的完整路径，包含文件名，父目录需已存在',
                 },
+                resume: {
+                    type: 'boolean',
+                    description:
+                        '设为 true 开启断点上传：直接写入目标路径，中断后保留部分文件。重试时使用相同路径，核对远端前缀后追加剩余字节。默认 false，成功后替换目标。',
+                },
             },
             required: ['tab_id', 'local_path', 'remote_path'],
             additionalProperties: false,

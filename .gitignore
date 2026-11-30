@@ -1,31 +1,28 @@
-# 依赖
+# Dependencies
 node_modules/
 .pnpm-store/
+package-lock.json
 
-# 构建产物 —— 发布时由 package.json 的 files 字段带上,不进仓库
-dist/
-
-# 旧打包产物目录（已不再使用）
+# Build and package artifacts
 build/
+dist/
+outputs
+*.tgz
 *.zip
 
-# 日志
+# Logs
 *.log
 npm-debug.log*
 pnpm-debug.log*
 
-# 编辑器 / IDE
+# Editors and tooling
 .idea/
 .vscode/
+.grokbot
+AGENTS.md
 *.swp
 *~
 
-# 系统
+# Operating systems
 .DS_Store
 Thumbs.db
-AGENTS.md
-.grokbot
-# 注意:pnpm-lock.yaml 要提交,不要加进来 —— 它保证构建可复现
-# npm pack 产物
-*.tgz
-outputs

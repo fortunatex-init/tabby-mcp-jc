@@ -181,6 +181,9 @@ export class ToolsService {
         const subscriptions: Array<{ unsubscribe(): void }> = [];
         try {
             permission();
+            if (uploading && args.resume !== undefined && typeof args.resume !== 'boolean') {
+                throw new ToolError('invalid_args', 'resume 必须是布尔值');
+            }
             for (const field of ['local_path', 'remote_path']) {
                 if (
                     typeof args[field] !== 'string' ||
@@ -228,7 +231,7 @@ export class ToolsService {
             const register = (transfer: NativeTransfer) => this.registerFileTransfer(transfer);
             const bytes = uploading
                 ? await this.withUploadLock(ssh, args.remote_path, () =>
-                      uploadFile(sftp, localPath!, args.remote_path, check, register),
+                      uploadFile(sftp, localPath!, args.remote_path, check, register, args.resume),
                   )
                 : await downloadFile(sftp, args.remote_path, localPath, check, register);
             this.writeAudit({

@@ -32,6 +32,28 @@ function fixture(settings: Record<string, unknown> = {}) {
             remote.set(p, Buffer.concat(chunks));
             transfer.close();
         },
+        async open(p: string, flags: number) {
+            if (flags === 1) {
+                let offset = 0;
+                return {
+                    async read() {
+                        const chunk = remote.get(p)!.subarray(offset, offset + 17003);
+                        offset += chunk.length;
+                        return chunk;
+                    },
+                    async close() {},
+                };
+            }
+            assert.equal(flags, 0x0e);
+            if (!remote.has(p)) remote.set(p, Buffer.alloc(0));
+            return {
+                async write(chunk: Uint8Array) {
+                    remote.set(p, Buffer.concat([remote.get(p)!, chunk]));
+                    onChunk();
+                },
+                async close() {},
+            };
+        },
         async download(p: string, transfer: any) {
             operations.push('download');
             const bytes = remote.get(p)!;
@@ -55,9 +77,9 @@ function fixture(settings: Record<string, unknown> = {}) {
         title: 'test SSH',
         profile: { type: 'ssh' },
         sshSession: ssh,
-        destroyed$: new Subject(),
+        destroyed$: new Subject<void>(),
     };
-    const control = { paused: false, syncFromFlag() {}, record() {}, cancelWaits$: new Subject() };
+    const control = { paused: false, syncFromFlag() {}, record() {}, cancelWaits$: new Subject<void>() };
     const audit: any[] = [];
     const tools = new ToolsService(
         { get: () => tab },
@@ -85,6 +107,40 @@ function fixture(settings: Record<string, unknown> = {}) {
         },
     };
 }
+
+test('断点上传保留中断的数据，重试只追加缺少的字节并拒绝不匹配的前缀', async t => {
+    const f = fixture({ allowUploadFile: true });
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-upload-resume-'));
+    const source = path.join(root, 'source.bin');
+    t.after(() => {
+        fs.unlinkSync(source);
+        fs.rmdirSync(root);
+    });
+    const content = Buffer.alloc(150000);
+    for (let i = 0; i < content.length; i++) content[i] = i % 251;
+    fs.writeFileSync(source, content);
+    const target = '/tmp/upload.bin';
+    const args = { tab_id: 'tab', local_path: source, remote_path: target, resume: true };
+
+    f.setOnChunk(() => {
+        throw new Error('network disconnected');
+    });
+    await assert.rejects(f.tools.call('upload_file', args), /network disconnected/);
+    const partial = f.remote.get(target)!;
+    assert.ok(partial.length > 0 && partial.length < content.length);
+    assert.deepEqual(partial, content.subarray(0, partial.length));
+
+    f.setOnChunk(() => {});
+    const result = await f.tools.call('upload_file', args);
+    assert.equal(result.bytes_transferred, content.length - partial.length);
+    assert.deepEqual(f.remote.get(target), content);
+    assert.equal((await f.tools.call('upload_file', args)).bytes_transferred, 0);
+
+    const otherFile = Buffer.from([255]);
+    f.remote.set(target, otherFile);
+    await assert.rejects(f.tools.call('upload_file', args), /不是本地源文件的前缀/);
+    assert.deepEqual(f.remote.get(target), otherFile);
+});
 
 test('新增权限默认关闭，旧配置缺少权限时也在任何传输 I/O 之前拒绝', async () => {
     const { TabbyMcpConfigProvider } = loadService('src/services/config.ts');
