@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import { isAllowedOrigin, isAuthorized } from './http-auth';
 import { isPaused } from './pause-flag';
 import { MCP_HTTP_PATH, readBearerToken } from './http-endpoint';
+import { httpProbeProof, PROBE_CHALLENGE, PROBE_PROOF } from './http-probe';
 import { handleMcpMessage } from './mcp-handlers';
 
 const sessions = new Map<string, string>();
@@ -127,6 +128,17 @@ export async function handleStreamableHttpRequest(
 
     const token = readBearerToken();
     if (!isAuthorized(req.headers.authorization, token)) {
+        // 本机窗口只能取得本次挑战的证明，MCP 请求仍需独立通过 Bearer 鉴权。
+        const challenge = req.headers[PROBE_CHALLENGE];
+        if (
+            req.method === 'HEAD' &&
+            req.socket.remoteAddress === '127.0.0.1' &&
+            token &&
+            typeof challenge === 'string' &&
+            /^[0-9a-f]{32}$/.test(challenge)
+        ) {
+            res.setHeader(PROBE_PROOF, httpProbeProof(token, challenge));
+        }
         res.writeHead(401, {
             'Content-Type': 'text/plain; charset=utf-8',
             'WWW-Authenticate': 'Bearer',
@@ -280,34 +292,36 @@ export function createStreamableHttpServer(log: StreamableHttpLog = () => undefi
     });
 }
 
-export function tryListen(
+/** 优先绑定端口；并发启动时允许调用方识别并复用已经开始监听的同配置服务。 */
+export async function tryListen(
     server: http.Server,
     port: number,
     host: string,
     maxAttempts: number,
     log: StreamableHttpLog = () => undefined,
+    canReuse?: (port: number) => Promise<boolean>,
 ): Promise<number> {
-    return new Promise((resolve, reject) => {
-        let attempt = 0;
-        const tryPort = (p: number) => {
-            const onError = (err: NodeJS.ErrnoException) => {
-                server.off('listening', onListening);
-                if (err.code === 'EADDRINUSE' && attempt < maxAttempts - 1) {
-                    attempt++;
-                    log(`端口 ${p} 占用,尝试 ${p + 1}`);
-                    tryPort(p + 1);
-                } else {
+    for (let candidate = port; ; candidate++) {
+        try {
+            await new Promise<void>((resolve, reject) => {
+                const onError = (err: Error) => {
+                    server.off('listening', onListening);
                     reject(err);
-                }
-            };
-            const onListening = () => {
-                server.off('error', onError);
-                resolve(p);
-            };
-            server.once('error', onError);
-            server.once('listening', onListening);
-            server.listen(p, host);
-        };
-        tryPort(port);
-    });
+                };
+                const onListening = () => {
+                    server.off('error', onError);
+                    resolve();
+                };
+                server.once('error', onError);
+                server.once('listening', onListening);
+                server.listen(candidate, host);
+            });
+            return candidate;
+        } catch (e: any) {
+            if (e?.code !== 'EADDRINUSE') throw e;
+            if (canReuse && (await canReuse(candidate))) return candidate;
+            if (candidate + 1 >= port + maxAttempts || candidate === 65535) throw e;
+            log(`端口 ${candidate} 占用,尝试 ${candidate + 1}`);
+        }
+    }
 }

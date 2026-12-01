@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.3.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.4.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -8,98 +8,82 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-Plugin settings are stored under `tabbyMcp` in Tabby's `config.yaml`; the default read limit is 200 lines per call.
+Connect Claude, Codex or Cursor to your Tabby terminals. An agent can find a tab, read its output and type a command for review. **You press Enter in Tabby to run it.** The clients can also share Markdown skills and transfer files through an existing SSH session.
 
-**Give Claude Desktop, Codex/ChatGPT, and Cursor a safe window into your Tabby terminals** — list tabs, read the screen, and type commands. **The model never presses Enter.** You do.
+![MCP Server showing the local pipe, HTTP endpoint and network settings](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/overview.png)
 
-![Plugin overview — local pipe + Streamable HTTP](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/01-overview.png)
+## Install and connect
 
-## Install
+1. In [Tabby](https://tabby.sh/), open **Settings → Plugins**, search for `tabby-mcp-jc`, and install it. Restart Tabby after installing or upgrading.
+2. Open **Settings → MCP Server → Clients**. Choose **Claude**, **Codex** or **Cursor** and click **Connect**. Tabby backs up the configuration file before writing and asks before replacing an existing `tabby-mcp-jc` entry.
+3. Restart Claude Desktop or refresh MCP in Codex or Cursor. Ask the agent to list your Tabby tabs to check the connection.
 
-1. Install [Tabby](https://tabby.sh/).
-2. Open **Settings → Plugins**, search for `tabby-mcp-jc`, and install.
-3. Or install from npm into a folder Tabby can load as a plugin (the Plugins UI is preferred once the package is indexed).
+A filled circle means the local client is configured. An empty circle means it can be connected. **Other** uses a diamond to show whether the HTTP endpoint is available. The count above the clients shows how many of the three local clients are configured.
 
-For local development: `pnpm build`, then start Tabby with `TABBY_PLUGINS` pointing at this repo. **Codex, Cursor, and HTTP do not need Node.** Claude Desktop's stdio shim and a local build need Node ≥ 20.
+![Codex selected with one local client configured and the HTTP endpoint available](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/clients.png)
 
-## Connect your AI client
+| Client | Connection |
+| --- | --- |
+| Claude Desktop | stdio through `node` and `dist/shim.js`. The shim reads the token from a local file. |
+| Codex | Streamable HTTP. **Connect** writes the URL and Bearer header to the Codex TOML configuration. |
+| Cursor | Streamable HTTP. **Connect** writes the URL and Bearer header to `~/.cursor/mcp.json`. |
+| Other clients | Open **Clients → Other**, select a local, LAN or existing HTTPS tunnel address, and use **Copy connection prompt**. The copied prompt includes the token. Share it only with the intended client. |
 
-In Tabby open **Settings → MCP Server → Clients**:
+The HTTP listener runs inside Tabby and binds to `127.0.0.1` by default. The usual URL is `http://127.0.0.1:18765/mcp`. Use the address shown in settings if the port is occupied. Windows using the same configuration share one listener. **Restart** restarts the current window’s MCP pipe and refreshes its HTTP service. Loading an upgraded plugin requires restarting Tabby itself.
 
-1. Pick **Claude Desktop**, **Codex**, or **Cursor**.
-2. Click the one-click **Import / Install** button (stdio for Claude; Streamable HTTP for Codex and Cursor).
-3. Turn on **Read the terminal** and **Wait for Enter before continuing** under **Config** if you want those tools.
+## MCP tools
 
-Client setup uses `tabby-mcp-jc` as the configuration name. If that name already exists, you will be asked to confirm overwriting it. The original file is backed up before writing.
+| Tool | What it does |
+| --- | --- |
+| `list_tabs` | Lists local and SSH terminal tabs and their IDs. |
+| `read_terminal` | Reads plain text. Pass the previous `cursor` to read new output. After a write, reading starts at the written line. |
+| `write_terminal` | Types the proposed command for you to review. Existing unsubmitted input is protected. |
+| `await_enter` | Waits up to about 30 seconds for your Enter key. Returns `submitted` or `timed_out`, with optional terminal output. |
+| `upload_file` | Uploads one local file through the selected SSH tab’s SFTP connection. Supports verified resume. |
+| `download_file` | Downloads a remote file to the computer running Tabby. |
+| `list_skills` | Lists shared Markdown files and folders. |
+| `read_skill` | Reads a Markdown file and its revision. |
+| `save_skill` | Proposes complete Markdown content and a change description for approval in Tabby. |
 
-That's it — whitelist and confirmation dialogs stay on for non-whitelisted commands.
+### Terminal and file permissions
 
-![Clients — Claude Desktop / Codex / Cursor](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/02-clients.png)
+Under **Settings → Model permissions**, enable terminal reading, waiting for Enter, uploads or downloads as needed. All four are off by default. The default read limit is 200 lines. Plugin settings are stored under `tabbyMcp` in Tabby’s `config.yaml`.
 
-## Screenshots
+![Model permissions for reading, waiting for Enter, uploading and downloading](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/permissions.png)
 
-| Overview (dual lanes)                                                                                               | Clients                                                                                                           | Config                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| ![Overview](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/01-overview.png) | ![Clients](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/02-clients.png) | ![Config](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/03-config.png) |
+After writing a command, the agent calls `await_enter` while you review the line. Agent instructions ask for one short command when possible and at most three per write. Each pipeline stage and each command inside an inline shell script counts separately.
 
-## Six tools
+For file transfers, provide `tab_id`, `local_path` and `remote_path` with the filenames and existing parent directories. Successful transfers replace the target. A failed or cancelled download preserves the previous local file. Tabby’s transfer list shows progress and speed and lets you cancel. To resume an interrupted upload, retry the same paths with `resume: true`. The plugin verifies the remote prefix before appending. `bytes_transferred` counts the bytes sent by that call.
 
-| Tool             | What it does                                                                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_tabs`      | Find local and SSH tabs                                                                                                                                                             |
-| `read_terminal`  | Read the screen as plain text. Optional incremental `cursor` (pass the previous value back). After `write_terminal`, reading starts at the written line; otherwise the last N lines |
-| `write_terminal` | Types text only. **Does not add a newline**                                                                                                                                         |
-| `await_enter`    | Waits for you to press Enter (about 30s per call). Returns `submitted` or `timed_out`. Optional `include_output`                                                                    |
-| `upload_file`    | Upload a single local file through the selected SSH session’s SFTP connection                                                                                                       |
-| `download_file`  | Download a single remote file to the computer running Tabby                                                                                                                         |
+### Shared skills
 
-Upload and download have separate switches under **Model permissions**, both off by default. Use `tab_id`, `local_path`, and `remote_path`; paths include the filename and their parent directories must exist. Transfers replace existing target files on success. Failed or cancelled downloads preserve the previous local target file.
+Open **Skill management** to browse, search, preview and edit Markdown. Select a folder and click **+** to create a file or subfolder. For a Markdown file, entering `Debian` creates `Debian.md` in that folder. Asking an agent to save a skill named `Debian` creates `Debian.md` at the root. Use an explicit path such as `Linux/Debian.md` to place it in a subfolder.
 
-Both tools appear in Tabby's native transfer list with progress and speed. Cancel a running transfer from that list; the tool returns `transfer_cancelled`.
+![Shared skill tree with Debian.md selected and its Markdown preview open](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/skills.png)
 
-Set `resume: true` on `upload_file` to upload directly to the remote target and retain partial data after an interruption. Retry with the same paths to verify the remote prefix and append the remaining data. `bytes_transferred` counts only the bytes uploaded by that call.
+On Windows, all connected agents share `%APPDATA%\tabby\tabby-mcp-jc\skills\`. The root `SKILL.md` contains the base guide. The tree supports renaming and deletion, and the divider adjusts its width.
 
-The usual sequence: `write_terminal` → you press Enter in Tabby → `await_enter` in the same turn. A timeout is not an error. The call is still waiting for you.
+For each agent-proposed save, Tabby shows the caller, relative path, change description and diff. Saving requires your approval. A rejected, cancelled or outdated proposal leaves the file intact. An upgrade automatically refreshes an unmodified base guide. If both your guide and the bundled template have changed, you can keep yours or use the new template.
 
-## Two transports
+### Command confirmation and audit
 
-| Client             | How it connects                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Claude Desktop** | **stdio** (`node` + `dist/shim.js`; the token is read from a file; restart Claude after a token reset)                                                             |
-| **Codex**          | **Streamable HTTP** (`url` + `Authorization: Bearer …`; a token reset rewrites only a TOML Bearer that already points at this service)                             |
-| **Cursor**         | **Streamable HTTP** (user-level `~/.cursor/mcp.json`: `url` + `Authorization: Bearer …`; a token reset rewrites only an entry that already points at this service) |
-| Cloud / remote     | The same HTTP endpoint, behind an HTTPS tunnel                                                                                                                     |
+By default, a command outside the whitelist opens a confirmation dialog. The 30-second countdown runs while the Tabby window is in the foreground. A timeout or client disconnect dismisses the request without typing the command. `write_terminal` strips newlines and returns `pending_input` if the line already contains unsubmitted text.
 
-The pipe and the HTTP listener are **always on** (there is no master switch). **Streamable HTTP listens inside the Tabby process** (Node's built-in `http`, no extra `node.exe`). It binds to `127.0.0.1` by default; the client page can switch that to LAN `0.0.0.0`. The usual URL is `http://127.0.0.1:18765/mcp`. Claude Desktop's **stdio shim still needs a local Node** (`node` + `dist/shim.js`).
+![Command whitelist with editable rules and line numbers](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/whitelist.png)
 
-Settings → **Clients** → Streamable HTTP:
-
-1. **Copy the connect prompt** (address, `Authorization: Bearer`, Streamable HTTP). You choose whether the copy includes the token.
-2. **Public access** (collapsed by default: bind address, public URL, Cloudflare / Tailscale examples).
-
-The toolbar button opens this plugin's settings. Its submenu can pause or resume the service for the current session; restarting Tabby turns it back on. Default shortcut: `Ctrl-Shift-M` toggles pause. The **Recent calls** tab shows the audit log.
-
-```bash
-cloudflared tunnel --url http://127.0.0.1:18765
-```
-
-## Safety
-
-- Never presses Enter. `write_terminal` strips newlines.
-- Text already sitting on the line returns `pending_input` and is left alone.
-- Commands outside the whitelist open a confirm dialog. The **30 second** countdown runs only while that Tabby window is in the foreground, then **refuses**. Nothing is written on timeout. If the client disconnects, the dialog closes.
-- `await_enter` is about 30s per call. It is separate from the confirm dialog.
-- Reading and waiting are off by default.
-- HTTP checks `Origin` (missing Origin, loopback, or the same site as `Host`). Bearer auth is always required. The bind address is configurable. Resetting the token in settings invalidates the old token immediately, and rewrites only client configs that already point at this service and still hold this service's token.
+The toolbar button opens MCP settings. Its submenu and the default `Ctrl-Shift-M` shortcut let you pause or resume the service. Open **Recent calls** to review the audit log. HTTP requests require Bearer authentication and an allowed Origin. Resetting the token invalidates the old one immediately. Tabby updates matching Codex and Cursor entries. Restart Claude Desktop and update remote clients after a reset.
 
 ## Development
 
-```bash
-pnpm install && pnpm test && pnpm build
+Use Node.js 24 and the pnpm version pinned in `package.json` to build the plugin. The Claude Desktop stdio shim also requires local Node.js. Codex and Cursor connect through Tabby’s built-in HTTP listener.
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
 ```
 
+Start Tabby with `TABBY_PLUGINS` pointing to this repository to load the local build. Runtime styles use Tabby and Bootstrap CSS variables. `src/styles/tabby-theme-vars.css` provides editor references.
+
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
-
-### UI colors
-
-`src/styles/tabby-theme-vars.css` is editor-only (not bundled). At runtime Tabby/Bootstrap supplies `--bs-*`. Prefer `var(--bs-primary)`, `var(--bs-body-color)`, etc. in component styles instead of hard-coded hex.

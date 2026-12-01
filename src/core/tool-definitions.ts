@@ -48,11 +48,9 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         description:
             '把一段文本输入到终端标签页里。**不会按回车,命令不会执行** —— 文本写入后光标停在行尾,' +
             '必须由用户自己按回车。所有换行符会被强制剥离。' +
-            ' 每次写入最多涉及三个目的，优先只做一个目的，不要凑满三个。' +
-            '调用前必须先向用户解释本次要做什么、为什么做；多个目的逐项说明，不能只填写 explanation 参数。' +
-            '不要一次拼接很多命令，或把整套排查/操作流程包装成一条长脚本；' +
-            '同一目的所需的简短管道可以保留，但不要靠分号、&&、|| 或脚本包装塞入大量操作。' +
-            '超过三个目的时分批处理，当前批次由用户按回车执行并确认结果后，再解释下一批并写入。' +
+            ' 每次写入最多 3 条命令，优先写 1 条短命令。同一目的下，管道每段、分号、&&、|| 连接的命令，以及 sh -c 等内联脚本、循环体、命令替换中的命令，都逐条计数。' +
+            '调用前必须先逐条向用户解释要做什么、为什么做，不能只填写 explanation 参数。' +
+            '一行难以读懂时，即使未满 3 条也要拆开。等用户按回车执行并确认本批结果后，再解释和写入下一批。' +
             ' 调用成功后应当告诉用户:命令已经打好了,去 Tabby 里按回车执行。' +
             ' 需要等用户按回车并拿结果时,在同一轮里立刻调用 await_enter。' +
             ' 白名单外的命令会先弹确认框:用户点拒绝则不写入,返回 user_declined;' +
@@ -69,12 +67,12 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                 text: {
                     type: 'string',
                     description:
-                        '简短、便于阅读的命令文本，最多涉及三个目的，不要拼接大量命令，不要带换行',
+                        '单行命令文本，最多 3 条命令，管道各段及内联脚本中的命令分别计数，优先只写 1 条',
                 },
                 explanation: {
                     type: 'string',
                     description:
-                        '概括本次最多三个目的及原因(例如"查看 8080 端口被哪个进程占用")；调用前还必须先向用户解释，不能用此参数代替。' +
+                        '简述本批每条命令的目的及原因(例如"查看 8080 端口被哪个进程占用")；调用前还必须先向用户解释，不能用此参数代替。' +
                         '会显示在确认框里给用户看,并记进审计日志。用用户的语言写,别复述命令本身。',
                 },
             },
@@ -147,6 +145,56 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                 },
             },
             required: ['tab_id', 'remote_path', 'local_path'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'list_skills',
+        description:
+            '列出 Tabby 共享技能目录中的 Markdown 文件和文件夹，不需要 tab_id。所有智能体共享同一份技能。先读取根目录的 SKILL.md，了解目录用途与使用规则，再按任务选择具体技能。',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+        name: 'read_skill',
+        description:
+            '读取共享技能目录中指定 Markdown 文件，返回正文及 revision。path 使用 list_skills 返回的相对路径。读取技能不执行其中命令；终端写入仍遵循用户回车与权限规则。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                path: {
+                    type: 'string',
+                    description:
+                        '技能目录下的相对 Markdown 文件路径，例如基础指南 SKILL.md 或用户技能 Debian.md',
+                },
+            },
+            required: ['path'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'save_skill',
+        description:
+            '请求新增或修改共享技能目录中的 Markdown 文件。新技能默认直接按名称保存到根目录；用户指定子目录时，确认后按指定路径创建缺失的父目录。每次都在 Tabby 展示路径、修改说明与前后差异，只有用户确认后才写入；拒绝或调用取消时不保存。不记录修改历史。description 必须说明为什么修改及修改了什么；content 为完整文件正文。可传 read_skill 返回的 expected_revision 防止覆盖其他修改。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                path: {
+                    type: 'string',
+                    description:
+                        '只给技能名称时直接用作根目录文件名，例如“创建 Debian”传 Debian.md（也可传 Debian）。用户指定子目录时传相对路径，例如 运维/Debian.md。更新时使用已有文件的原路径。',
+                },
+                content: { type: 'string', description: '确认后保存的完整 Markdown 正文' },
+                description: {
+                    type: 'string',
+                    description: '向用户说明为什么修改、修改了什么，使用用户的语言',
+                },
+                expected_revision: {
+                    type: 'string',
+                    description:
+                        '可选，read_skill 返回的 revision；当前文件变化时拒绝覆盖并要求重新读取',
+                },
+            },
+            required: ['path', 'content', 'description'],
             additionalProperties: false,
         },
     },

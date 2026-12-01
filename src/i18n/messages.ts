@@ -116,8 +116,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Unavailable',
     },
     'clients.copyPrompt': {
-        zh: '复制接入说明',
-        en: 'Copy setup note',
+        zh: '复制接入提示词',
+        en: 'Copy connection prompt',
     },
     'clients.previewPrompt': {
         zh: '预览',
@@ -150,14 +150,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'clients.credentials': {
         zh: '访问凭证',
         en: 'Credentials',
-    },
-    'clients.publicLink': {
-        zh: '公网 / 隧道',
-        en: 'Public / tunnel',
-    },
-    'clients.publicLinkHint': {
-        zh: '填写 Cloudflare / Tailscale 等隧道 URL',
-        en: 'Enter a Cloudflare / Tailscale tunnel URL',
     },
     'clients.httpError': {
         zh: 'HTTP 入口异常',
@@ -598,13 +590,9 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '刷新',
         en: 'Refresh',
     },
-    'card.manual': {
-        zh: '手动配置',
-        en: 'Configure manually',
-    },
     'clients.claudeName': {
-        zh: 'Claude Desktop',
-        en: 'Claude Desktop',
+        zh: 'Claude',
+        en: 'Claude',
     },
     'clients.codexName': {
         zh: 'Codex',
@@ -627,8 +615,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Streamable HTTP',
     },
     'clients.claudeTitle': {
-        zh: '接入 Claude Desktop',
-        en: 'Connect Claude Desktop',
+        zh: '接入 Claude',
+        en: 'Connect Claude',
     },
     'clients.codexTitle': {
         zh: '接入 Codex',
@@ -666,14 +654,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '配置里已有其它 mcpServers.{name} 条目，点击覆盖并确认后可替换。',
         en: 'Another mcpServers.{name} entry exists. Click Overwrite and confirm to replace it.',
     },
-    'clients.snippetMcp': {
-        zh: '把下面这段加进 {path} 的 mcpServers 里。',
-        en: 'Add the block below to mcpServers in {path}.',
-    },
-    'clients.snippetFile': {
-        zh: '把下面这段加进 {path}。',
-        en: 'Add the block below to {path}.',
-    },
     'clients.stale': {
         zh: '已接入,但记录的端点已过期',
         en: 'Connected, but the recorded endpoint is out of date',
@@ -695,8 +675,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Cancelled. The config file was not changed.',
     },
     'clients.claude.rewriteTitle': {
-        zh: '重新写入 Claude Desktop 配置',
-        en: 'Write the Claude Desktop config again',
+        zh: '重新写入 Claude 配置',
+        en: 'Write the Claude config again',
     },
     'clients.claude.installBody': {
         zh: '会修改 {path}\n在 mcpServers 里{verb} "{name}" 条目,指向:\n{shim}\n\n原文件会先备份。文件里其它的 MCP server 不受影响。',
@@ -727,16 +707,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Connect',
     },
     'clients.claude.connected': {
-        zh: '已接入 Claude Desktop',
-        en: 'Connected to Claude Desktop',
+        zh: '已接入 Claude',
+        en: 'Connected to Claude',
     },
     'clients.claude.failed': {
-        zh: '接入 Claude Desktop 失败',
-        en: 'Could not connect Claude Desktop',
+        zh: '接入 Claude 失败',
+        en: 'Could not connect Claude',
     },
     'clients.claude.removeTitle': {
-        zh: '从 Claude Desktop 移除',
-        en: 'Remove from Claude Desktop',
+        zh: '从 Claude 移除',
+        en: 'Remove from Claude',
     },
     'clients.claude.removeBody': {
         zh: '会从 {path} 的 mcpServers 里删除 "{name}" 条目。\n原文件会先备份,其它 MCP server 不受影响。',
@@ -747,8 +727,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Remove',
     },
     'clients.claude.removed': {
-        zh: '已从 Claude Desktop 移除',
-        en: 'Removed from Claude Desktop',
+        zh: '已从 Claude 移除',
+        en: 'Removed from Claude',
     },
     'clients.removeFailed': {
         zh: '移除失败',
@@ -915,20 +895,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'LAN ({url})',
     },
     'clients.addrPublic': {
-        zh: '公网（{url}）',
-        en: 'Public ({url})',
-    },
-    'clients.publicUnset': {
-        zh: '未设置 — 见下方「如何配置公网」',
-        en: 'not set — see “How to publish a public address” below',
-    },
-    'clients.howPublic': {
-        zh: '如何配置公网',
-        en: 'How to publish a public address',
-    },
-    'clients.howPublicBody': {
-        zh: '把本机 HTTP 入口暴露到局域网或公网后，上方地址下拉可选「公网」，复制提示词即可给远程 AI 使用。',
-        en: 'After the local HTTP endpoint is reachable on the LAN or the public internet, pick Public in the address menu above and copy the prompt for a remote AI.',
+        zh: '公网 / 隧道',
+        en: 'Public / tunnel',
     },
     'clients.publicUrlLabel': {
         zh: '公网 / 隧道地址',
@@ -937,22 +905,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'common.save': {
         zh: '保存',
         en: 'Save',
-    },
-    'clients.publicSaved': {
-        zh: '已保存：<code>{url}</code>',
-        en: 'Saved: <code>{url}</code>',
-    },
-    'clients.publicExpose': {
-        zh: '公网会把终端控制暴露到互联网，请确认隧道与防火墙只对可信来源开放，并保管好 token。',
-        en: 'A public address exposes terminal control to the internet. Make sure the tunnel and firewall only allow trusted sources, and keep the token private.',
-    },
-    'clients.cloudflareHelp': {
-        zh: '把输出的 <code>https://….trycloudflare.com</code> 加上路径 <code>/mcp</code> 填入上方公网地址并保存。',
-        en: 'Take the printed <code>https://….trycloudflare.com</code>, add <code>/mcp</code>, paste it above, and save.',
-    },
-    'clients.tailscaleHelp': {
-        zh: '用 Tailscale 给出的 HTTPS 地址（含 <code>/mcp</code>）保存为公网地址。',
-        en: 'Save the HTTPS address Tailscale gives you (including <code>/mcp</code>) as the public address.',
     },
     'clients.noTokenYet': {
         zh: '(尚未生成)',
@@ -1063,8 +1015,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Will update the Bearer in ~/.cursor/mcp.json (only if the token is still this service’s)',
     },
     'rotate.claudeFile': {
-        zh: 'token 文件自动生效（需重启 Claude Desktop）；不改 claude_desktop_config.json',
-        en: 'The token file takes effect on its own (restart Claude Desktop). claude_desktop_config.json is not edited.',
+        zh: 'token 文件自动生效（需重启 Claude）；不改 claude_desktop_config.json',
+        en: 'The token file takes effect on its own (restart Claude). claude_desktop_config.json is not edited.',
     },
     'common.remote': {
         zh: '远程',
@@ -1079,8 +1031,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'A reset is already running',
     },
     'rotate.claudeAuto': {
-        zh: '自动生效(需重启 Claude Desktop);未改 claude_desktop_config.json',
-        en: 'Takes effect on its own (restart Claude Desktop). claude_desktop_config.json was not edited.',
+        zh: '自动生效(需重启 Claude);未改 claude_desktop_config.json',
+        en: 'Takes effect on its own (restart Claude). claude_desktop_config.json was not edited.',
     },
     'rotate.notConnected': {
         zh: '未接入,不会修改配置文件',
@@ -1147,12 +1099,12 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'The original file was backed up at {path}.',
     },
     'install.claudeWrote': {
-        zh: '已写入 {path}。{backup}需要重启 Claude Desktop 才会生效。',
-        en: 'Wrote {path}. {backup}Restart Claude Desktop for it to take effect.',
+        zh: '已写入 {path}。{backup}需要重启 Claude 才会生效。',
+        en: 'Wrote {path}. {backup}Restart Claude for it to take effect.',
     },
     'install.claudeRemoved': {
-        zh: '已从 {path} 移除。{backup}需要重启 Claude Desktop 才会生效。',
-        en: 'Removed from {path}. {backup}Restart Claude Desktop for it to take effect.',
+        zh: '已从 {path} 移除。{backup}需要重启 Claude 才会生效。',
+        en: 'Removed from {path}. {backup}Restart Claude for it to take effect.',
     },
     'install.badJson': {
         zh: '配置文件不是合法 JSON,已中止,没有改动任何内容:{err}',
@@ -1295,20 +1247,36 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Could not write the Cursor config: {err}',
     },
     'clients.remotePrompt.intro': {
-        zh: '请把下面这个 MCP 服务器添加到你的 MCP 配置中（传输方式 Streamable HTTP），添加后重连并调用 list_tabs 验证。',
-        en: 'Add the MCP server below to your MCP configuration (transport: Streamable HTTP). Then reconnect and call list_tabs to verify.',
+        zh: '请将以下 Tabby MCP 服务器接入你当前使用的客户端，并验证连接是否成功。它用于访问 Tabby 终端、SFTP 文件传输和共享技能。',
+        en: 'Connect the following Tabby MCP server to your current client and verify the connection. It provides access to Tabby terminals, SFTP file transfers, and shared skills.',
+    },
+    'clients.remotePrompt.transport': {
+        zh: '传输方式: Streamable HTTP',
+        en: 'Transport: Streamable HTTP',
+    },
+    'clients.remotePrompt.configure': {
+        zh: '1. 找到当前客户端的 MCP 配置位置，按其支持的结构添加 tabby-mcp-jc，保留其他服务器和已有设置。已有相同配置时直接复用；同名配置不同时，先说明差异并确认覆盖。',
+        en: '1. Locate the current client’s MCP configuration and add tabby-mcp-jc using its supported schema, preserving other servers and settings. Reuse an identical entry; if an entry with the same name differs, explain the differences and confirm before replacing it.',
+    },
+    'clients.remotePrompt.verify': {
+        zh: '2. 写入后刷新或重连 MCP；若需要用户重启客户端，请说明。连接后获取工具列表，再调用 list_tabs 验证。返回空标签列表也表示调用成功；若失败，请报告实际错误和下一步排查方式。',
+        en: '2. Refresh or reconnect MCP after saving. If the user needs to restart the client, explain that step. Once connected, list the available tools and call list_tabs to verify. An empty tab list still counts as a successful call; on failure, report the actual error and the next diagnostic step.',
+    },
+    'clients.remotePrompt.credentials': {
+        zh: '请将下方 Token 用于 Authorization 请求头，不要在回复中回显完整 Token。',
+        en: 'Use the Token below in the Authorization header, and do not repeat the full Token in your response.',
     },
     'clients.remotePrompt.name': {
         zh: '名称: {name}',
         en: 'Name: {name}',
     },
     'clients.remotePrompt.jsonHeading': {
-        zh: '—— mcpServers JSON ——',
-        en: '—— mcpServers JSON ——',
+        zh: '通用 JSON 配置参考（请按当前客户端支持的格式转换）：',
+        en: 'Generic JSON configuration reference (adapt it to the format supported by your current client):',
     },
     'clients.remotePrompt.footer': {
-        zh: '若你无法修改自身配置，请把对应片段和配置文件位置告诉用户。',
-        en: 'If you cannot edit your own configuration, give the user this snippet and the config file location.',
+        zh: '若你无法修改自身配置，请把对应片段和配置文件位置告诉用户；无法确定位置时请明确说明。请报告实际完成的配置、重连和验证结果，不要将写入配置视为连接成功。',
+        en: 'If you cannot edit your own configuration, give the user the appropriate snippet and config file location; say when the location is unknown. Report the actual configuration, reconnection, and verification results. Saving a configuration alone does not prove the connection works.',
     },
     'toast.info': {
         zh: '提示',
@@ -1359,8 +1327,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Change in Config',
     },
     'clients.bindPromptNote': {
-        zh: '下方的「地址」只用于复制提示词，不会改变实际监听。',
-        en: 'The Address control below is only for the copyable prompt; it does not change the actual listen address.',
+        zh: '地址选择仅用于接入信息，不改变实际监听。',
+        en: 'The selected address is used for connection details only; it does not change the HTTP listener.',
     },
     'clients.bindSummaryLoopback': {
         zh: '仅本机 · 端口 {port}',
@@ -1410,4 +1378,108 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '已保存',
         en: 'Saved',
     },
+    'skills.title': { zh: '技能管理', en: 'Skill management' },
+    'skills.pendingCount': { zh: '{n} 个待确认', en: '{n} pending review' },
+    'skills.fileMissing': {
+        zh: '文件不存在，请刷新目录。',
+        en: 'File no longer exists. Refresh the tree.',
+    },
+    'skills.saveArgsRequired': {
+        zh: 'path、content 和非空 description 必填。',
+        en: 'path, content and a nonempty description are required.',
+    },
+    'skills.callCancelled': {
+        zh: '调用已取消，未保存技能。',
+        en: 'Skill request cancelled without saving.',
+    },
+    'skills.conflict': {
+        zh: '文件已变化，请重新读取后再保存。',
+        en: 'The file changed. Read it again before saving.',
+    },
+    'skills.unknownModel': { zh: '未知智能体', en: 'Unknown agent' },
+    'skills.saveDenied': { zh: '用户拒绝保存技能。', en: 'Skill save declined by the user.' },
+    'skills.upgradeSource': { zh: '插件升级', en: 'Plugin update' },
+    'skills.upgradeDescription': {
+        zh: '基础技能模板已更新，你的文件也有修改。请比较内容，选择保留当前或使用新版。',
+        en: 'The bundled base skill changed and your file has local changes. Compare them and keep the current file or use the new template.',
+    },
+    'skills.help': {
+        zh: '在专属目录中管理 Markdown 技能文件。SKILL.md 与其他 Markdown 文件均可编辑。',
+        en: 'Manage Markdown skill files in the dedicated directory. SKILL.md and other Markdown files are editable.',
+    },
+    'skills.files': { zh: '技能文件', en: 'Skill files' },
+    'skills.create': { zh: '新建', en: 'Create' },
+    'skills.parentDirectory': { zh: '父目录：', en: 'Parent directory:' },
+    'skills.createKind': { zh: '创建类型', en: 'Create type' },
+    'skills.markdownFile': { zh: 'Markdown 文件', en: 'Markdown file' },
+    'skills.folder': { zh: '文件夹', en: 'Folder' },
+    'skills.name': { zh: '名称', en: 'Name' },
+    'skills.originalName': { zh: '原名称：', en: 'Current name:' },
+    'skills.markdownNameRequired': {
+        zh: 'Markdown 文件名称需要以 .md 结尾。',
+        en: 'Markdown file names must end with .md.',
+    },
+    'skills.resizeTree': { zh: '调整文件树宽度', en: 'Resize file tree' },
+    'skills.rename': { zh: '重命名', en: 'Rename' },
+    'skills.moreActions': { zh: '更多操作', en: 'More actions' },
+    'skills.delete': { zh: '删除', en: 'Delete' },
+    'skills.refresh': { zh: '刷新文件树', en: 'Refresh files' },
+    'skills.search': { zh: '搜索文件或路径', en: 'Search files or paths' },
+    'skills.expandFolder': { zh: '展开文件夹', en: 'Expand folder' },
+    'skills.collapseFolder': { zh: '折叠文件夹', en: 'Collapse folder' },
+    'skills.empty': { zh: '目录中暂无文件。', en: 'This directory is empty.' },
+    'skills.noMatches': { zh: '没有匹配的文件或文件夹。', en: 'No matching files or folders.' },
+    'skills.loading': { zh: '正在读取技能目录…', en: 'Loading skill directory…' },
+    'skills.preview': { zh: '预览', en: 'Preview' },
+    'skills.edit': { zh: '编辑', en: 'Edit' },
+    'skills.save': { zh: '保存', en: 'Save' },
+    'skills.saved': { zh: '技能文件已保存。', en: 'Skill file saved.' },
+    'skills.cancel': { zh: '取消', en: 'Cancel' },
+    'skills.reload': { zh: '重新载入文件', en: 'Reload file' },
+    'skills.editor': { zh: 'Markdown 内容', en: 'Markdown content' },
+    'skills.selectFile': {
+        zh: '从左侧选择 Markdown 文件以预览或编辑。',
+        en: 'Select a Markdown file to preview or edit.',
+    },
+    'skills.rootDirectory': { zh: '技能根目录：', en: 'Skill root directory:' },
+    'skills.invalidName': {
+        zh: '请输入单个文件或文件夹名称，不要包含路径分隔符。',
+        en: 'Enter a single file or folder name without path separators.',
+    },
+    'skills.unsaved': { zh: '有未保存的修改', en: 'Unsaved changes' },
+    'skills.discardBody': {
+        zh: '此操作会丢弃当前文件的未保存修改，是否继续？',
+        en: 'This will discard unsaved changes to the current file. Continue?',
+    },
+    'skills.discard': { zh: '丢弃修改', en: 'Discard changes' },
+    'skills.deleteFileTitle': { zh: '删除技能文件', en: 'Delete skill file' },
+    'skills.deleteFolderTitle': { zh: '删除技能文件夹', en: 'Delete skill folder' },
+    'skills.deleteFileBody': {
+        zh: '确定删除文件“{path}”吗？',
+        en: 'Delete the file “{path}”?',
+    },
+    'skills.deleteFolderBody': {
+        zh: '确定删除文件夹“{path}”及其中的全部内容吗？',
+        en: 'Delete the folder “{path}” and all its contents?',
+    },
+    'skills.changedAgain': {
+        zh: '文件在保存后再次发生变化。草稿已保留，请重新载入文件后检查。',
+        en: 'The file changed again after saving. Your draft is preserved; reload the file to review it.',
+    },
+    'skills.dismissError': { zh: '关闭错误提示', en: 'Dismiss error' },
+    'skills.confirmTitle': { zh: '确认保存技能文件', en: 'Confirm skill file changes' },
+    'skills.upgradeTitle': { zh: '基础技能有可用更新', en: 'Base skill update available' },
+    'skills.source': { zh: '来源', en: 'Source' },
+    'skills.relativePath': { zh: '相对路径', en: 'Relative path' },
+    'skills.description': { zh: '修改说明', en: 'Description' },
+    'skills.currentContent': { zh: '当前内容（红色为移除）', en: 'Current content (red: removed)' },
+    'skills.proposedContent': { zh: '新内容（绿色为新增）', en: 'New content (green: added)' },
+    'skills.reviewHint': {
+        zh: '请检查两侧差异。确认后将按右侧内容保存。',
+        en: 'Review both sides. Confirming saves the content shown on the right.',
+    },
+    'skills.keepCurrent': { zh: '保留当前', en: 'Keep current' },
+    'skills.useUpdated': { zh: '使用新版', en: 'Use update' },
+    'skills.reject': { zh: '拒绝', en: 'Reject' },
+    'skills.confirmSave': { zh: '确认保存', en: 'Confirm save' },
 };

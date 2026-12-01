@@ -1,4 +1,11 @@
-import { Component, Injectable, NgZone, OnDestroy, ViewEncapsulation } from '@angular/core';
+import {
+    Component,
+    Injectable,
+    NgZone,
+    OnDestroy,
+    ViewChild,
+    ViewEncapsulation,
+} from '@angular/core';
 import { Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 import { ConfigService } from 'tabby-core';
@@ -16,8 +23,9 @@ import { readHttpPort } from '../../core/http-endpoint';
 import { VERSION } from '../../core/server-info';
 import { t } from '../../i18n/t';
 import { MCP_UI_STYLES } from '../shared-ui-styles';
+import { TabbyMcpSkillsTabComponent } from './skillsTab.component';
 
-type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
+type TabId = 'config' | 'clients' | 'skills' | 'whitelist' | 'audit';
 
 @Component({
     host: { class: 'mcp-settings' },
@@ -44,6 +52,15 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                 letter-spacing: 0.03em;
             }
 
+            .mcp-tab-count {
+                margin-inline-start: 3px;
+                color: color-mix(in srgb, var(--bs-body-color) 70%, transparent);
+                font-size: 0.75rem;
+                font-variant-numeric: tabular-nums;
+                font-weight: 400;
+                white-space: nowrap;
+            }
+
             .mcp-http-detail {
                 color: var(--bs-primary);
                 font-size: 1rem;
@@ -64,6 +81,7 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
 
             tabby-mcp-config-tab .text-muted,
             tabby-mcp-clients-tab .text-muted,
+            tabby-mcp-skills-tab .text-muted,
             tabby-mcp-whitelist-tab .text-muted,
             tabby-mcp-audit-tab .text-muted {
                 color: var(--bs-body-color) !important;
@@ -72,6 +90,7 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
 
             tabby-mcp-config-tab code,
             tabby-mcp-clients-tab code,
+            tabby-mcp-skills-tab code,
             tabby-mcp-whitelist-tab code,
             tabby-mcp-audit-tab code {
                 background: rgba(127, 127, 127, 0.2);
@@ -228,12 +247,21 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                     (click)="setTab('clients')"
                 >
                     {{ 'settings.clients' | mcpT }}
-                    <span
-                        class="badge ms-1"
-                        [class.bg-secondary]="!installedClients"
-                        [class.bg-success]="installedClients"
-                        >{{ installedClients }}/3</span
-                    >
+                    <span class="mcp-tab-count">{{ installedClients }} / 3</span>
+                </button>
+            </li>
+            <li class="nav-item" role="presentation">
+                <button
+                    class="nav-link"
+                    type="button"
+                    role="tab"
+                    id="mcp-tab-skills"
+                    [class.active]="tab === 'skills'"
+                    [attr.aria-selected]="tab === 'skills'"
+                    aria-controls="mcp-pane-skills"
+                    (click)="setTab('skills')"
+                >
+                    {{ 'skills.title' | mcpT }}
                 </button>
             </li>
             <li class="nav-item" role="presentation">
@@ -248,7 +276,7 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                     (click)="setTab('whitelist')"
                 >
                     {{ 'settings.whitelist' | mcpT }}
-                    <span class="badge bg-secondary ms-1">{{ whitelistCount }}</span>
+                    <span class="mcp-tab-count">{{ whitelistCount }}</span>
                 </button>
             </li>
             <li class="nav-item" role="presentation">
@@ -263,7 +291,7 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
                     (click)="setTab('audit')"
                 >
                     {{ 'settings.audit' | mcpT }}
-                    <span class="badge bg-secondary ms-1" *ngIf="auditCount">{{ auditCount }}</span>
+                    <span class="mcp-tab-count" *ngIf="auditCount">{{ auditCount }}</span>
                 </button>
             </li>
         </ul>
@@ -299,6 +327,15 @@ type TabId = 'config' | 'clients' | 'whitelist' | 'audit';
         </div>
 
         <div
+            id="mcp-pane-skills"
+            role="tabpanel"
+            aria-labelledby="mcp-tab-skills"
+            *ngIf="tab === 'skills'"
+        >
+            <tabby-mcp-skills-tab></tabby-mcp-skills-tab>
+        </div>
+
+        <div
             id="mcp-pane-audit"
             role="tabpanel"
             aria-labelledby="mcp-tab-audit"
@@ -319,6 +356,9 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     paused = false;
 
     private subs = new Subscription();
+    @ViewChild(TabbyMcpSkillsTabComponent) skillsTab?: TabbyMcpSkillsTabComponent;
+    private tabChangePending = false;
+    private destroyed = false;
 
     constructor(
         private config: ConfigService,
@@ -363,6 +403,7 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     }
 
     ngOnDestroy(): void {
+        this.destroyed = true;
         this.subs.unsubscribe();
     }
 
@@ -450,8 +491,17 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
         }
     }
 
-    setTab(t: TabId): void {
-        this.tab = t;
+    /** ngIf 销毁技能页前先保护草稿，确认期间忽略重复点击以免绕过检查。 */
+    async setTab(t: TabId): Promise<void> {
+        if (this.tabChangePending || this.tab === t || this.destroyed) return;
+        this.tabChangePending = true;
+        try {
+            if (this.tab === 'skills' && this.skillsTab && !(await this.skillsTab.confirmLeave()))
+                return;
+            if (!this.destroyed) this.tab = t;
+        } finally {
+            this.tabChangePending = false;
+        }
     }
 
     resume(): void {

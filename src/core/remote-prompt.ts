@@ -1,6 +1,7 @@
 import { normalizeUrl } from './config-io';
 import { t } from '../i18n/t';
 
+/** 接入提示词所需地址及凭证；预览可传入掩码，实际复制传入真实 Token。 */
 export interface RemotePromptInput {
     mcpUrl: string;
     token: string;
@@ -34,6 +35,7 @@ export function buildGenericMcpServersJson(mcpUrl: string, token: string): strin
     return JSON.stringify(obj, null, 2);
 }
 
+/** 生成可交给不同客户端执行的接入说明，包含配置合并、重连和只读验证。 */
 export function buildRemotePrompt(input: RemotePromptInput): string {
     const token = input.includeToken && input.token ? input.token : TOKEN_PLACEHOLDER;
     const url = normalizeMcpHttpUrl(input.mcpUrl);
@@ -43,11 +45,18 @@ export function buildRemotePrompt(input: RemotePromptInput): string {
         t('clients.remotePrompt.intro'),
         '',
         t('clients.remotePrompt.name', { name: 'tabby-mcp-jc' }),
+        t('clients.remotePrompt.transport'),
         `URL: ${url}`,
         `Header: Authorization: Bearer ${token}`,
         '',
+        t('clients.remotePrompt.configure'),
+        t('clients.remotePrompt.verify'),
+        t('clients.remotePrompt.credentials'),
+        '',
         t('clients.remotePrompt.jsonHeading'),
+        '```json',
         json,
+        '```',
         '',
         t('clients.remotePrompt.footer'),
     ].join('\n');

@@ -14,6 +14,8 @@ export class PipeError extends Error {
     constructor(
         public code: string,
         message: string,
+        /** false 仅表示本地确认请求尚未写入管道，可安全选择其它窗口。 */
+        public requestSent?: boolean,
     ) {
         super(message);
     }
@@ -141,13 +143,34 @@ export function callTool(
     caller?: string,
     signal?: AbortSignal,
 ): Promise<any> {
+    const params: any = { name, arguments: args };
+    if (caller) {
+        params.caller = caller;
+    }
+    return callRequest(conn, 'tools/call', params, timeoutMs, signal);
+}
+
+/** 复用认证管道发送协议请求；取消通知使用实际管道请求 ID。 */
+function callRequest(
+    conn: Conn,
+    method: string,
+    params: any,
+    timeoutMs?: number,
+    signal?: AbortSignal,
+): Promise<any> {
     return new Promise((resolve, reject) => {
         if (signal?.aborted) {
             reject(new PipeError('client_cancelled', '调用方已经断开'));
             return;
         }
         if (conn.sock.destroyed) {
-            reject(new PipeError('tabby_disconnected', 'Tabby 窗口已经断开,请重新调用 list_tabs'));
+            reject(
+                new PipeError(
+                    'tabby_disconnected',
+                    'Tabby 窗口已经断开,请重新调用 list_tabs',
+                    false,
+                ),
+            );
             return;
         }
         const id = ++conn.seq;
@@ -205,18 +228,15 @@ export function callTool(
         if (settled) {
             return;
         }
-        const params: any = { name, arguments: args };
-        if (caller) {
-            params.caller = caller;
+        try {
+            conn.sock.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+        } catch (e: any) {
+            finish(() =>
+                reject(
+                    new PipeError('tabby_disconnected', e?.message || '请求未能写入管道', false),
+                ),
+            );
         }
-        conn.sock.write(
-            JSON.stringify({
-                jsonrpc: '2.0',
-                id,
-                method: 'tools/call',
-                params,
-            }) + '\n',
-        );
     });
 }
 
@@ -304,6 +324,59 @@ export async function routeByTab(
     }
 }
 
+/** 技能库属于所有窗口共享的数据目录，不要求终端标签 ID。 */
+export function isSharedTool(name: string): boolean {
+    return name === 'list_skills' || name === 'read_skill' || name === 'save_skill';
+}
+
+/**
+ * 优先在当前 HTTP 所在窗口执行共享工具，再选择其它可用窗口。
+ * 只有只读 ping 探测失败或明确尚未发送时可以换窗；确认/写入开始后不得自动重放。
+ */
+export async function routeSharedTool(
+    name: string,
+    args: any,
+    caller?: string,
+    signal?: AbortSignal,
+): Promise<any> {
+    if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
+    const windows = listSocketPaths().sort((a, b) =>
+        a.pid === process.pid ? -1 : b.pid === process.pid ? 1 : 0,
+    );
+    if (!windows.length) return toolErrorBody('tabby_not_running', NOT_RUNNING);
+    for (const { pid } of windows) {
+        if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
+        let conn: Conn | null;
+        try {
+            conn = await connect(pid);
+            if (!conn) continue;
+            // 探测不是业务调用，可有短超时；真正的技能确认没有此时间限制。
+            await callRequest(conn, 'ping', {}, LIST_TABS_TIMEOUT_MS, signal);
+        } catch (e: any) {
+            if (signal?.aborted || e?.code === 'client_cancelled') {
+                return toolErrorBody('client_cancelled', '调用方已经断开');
+            }
+            continue;
+        }
+        try {
+            return await callTool(conn, name, args, undefined, caller, signal);
+        } catch (e: any) {
+            if (signal?.aborted || e?.code === 'client_cancelled') {
+                return toolErrorBody('client_cancelled', '调用方已经断开');
+            }
+            if (e instanceof PipeError && e.requestSent === false) continue;
+            return toolErrorBody(
+                e instanceof PipeError ? e.code : 'internal',
+                e?.message || String(e),
+            );
+        }
+    }
+    return toolErrorBody(
+        'windows_unavailable',
+        '找到 Tabby 窗口，但都无法响应，请检查 Tabby 后再试',
+    );
+}
+
 export async function dispatchToolCall(
     name: string,
     args: any,
@@ -318,6 +391,9 @@ export async function dispatchToolCall(
     }
     if (name === 'list_tabs') {
         return listTabsMerged(caller);
+    }
+    if (isSharedTool(name)) {
+        return routeSharedTool(name, args, caller, signal);
     }
     return routeByTab(name, args, caller, signal);
 }

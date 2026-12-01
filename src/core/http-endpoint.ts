@@ -22,6 +22,12 @@ export function getLocalMcpUrl(port: number = DEFAULT_HTTP_PORT): string {
     return `http://127.0.0.1:${port}${MCP_HTTP_PATH}`;
 }
 
+/** 新配置尚未记录实际端口时，启动和状态展示使用相同的首选值。 */
+export function preferredHttpPort(): number {
+    const port = Number(process.env.TABBY_MCP_HTTP_PORT);
+    return Number.isInteger(port) && port > 0 && port <= 65535 ? port : DEFAULT_HTTP_PORT;
+}
+
 export function readHttpPort(): number {
     try {
         const raw = fs.readFileSync(getHttpPortPath(), 'utf8').trim();
@@ -35,7 +41,7 @@ export function readHttpPort(): number {
         /* 尚未启动过 */
     }
 
-    return DEFAULT_HTTP_PORT;
+    return preferredHttpPort();
 }
 
 export function writeHttpPort(port: number): void {

@@ -15,6 +15,7 @@ import { ConfirmModalComponent } from '../components/confirmModal.component';
 import { mcpModalOptions } from '../components/modal-style';
 import { TabRegistryService } from './tab-registry.service';
 import { McpControlService } from './mcp-control.service';
+import { SkillService } from './skill.service';
 import { assertNoSubmit, sanitizeCommandText } from '../core/sanitize';
 import { describePending } from '../core/line-state';
 import { encodeCursor, resolveReadWithCursor } from '../core/read-slice';
@@ -65,6 +66,7 @@ export class ToolsService {
         private ngbModal: NgbModal,
         private control: McpControlService,
         private platform: PlatformService,
+        private skills: SkillService,
     ) {}
 
     private get settings(): TabbyMcpConfig {
@@ -156,8 +158,38 @@ export class ToolsService {
             case 'upload_file':
             case 'download_file':
                 return this.transferFile(name, args ?? {});
+            case 'list_skills':
+            case 'read_skill':
+            case 'save_skill':
+                return this.skillTool(name, args ?? {});
             default:
                 throw new ToolError('unknown_tool', `unknown tool: ${name}`);
+        }
+    }
+
+    /** 技能工具与终端标签无关，所有 MCP 客户端共享同一个本地技能目录。 */
+    private async skillTool(name: string, args: any): Promise<any> {
+        try {
+            if (name === 'list_skills') {
+                return {
+                    root: this.skills.rootDir,
+                    entrypoint: 'SKILL.md',
+                    entries: await this.skills.list(),
+                };
+            }
+            if (name === 'read_skill') {
+                if (typeof args.path !== 'string' || !args.path.trim()) {
+                    throw new ToolError('invalid_args', 'path 必须是技能目录下的相对文件路径');
+                }
+                const file = await this.skills.read(args.path);
+                return { path: args.path, content: file.content, revision: file.revision };
+            }
+            const context = toolCallCtx.getStore();
+            return await this.skills.saveFromModel(args, context?.caller, context?.signal);
+        } catch (error: any) {
+            throw error instanceof ToolError
+                ? error
+                : new ToolError(error?.code || 'skill_io_error', error?.message || String(error));
         }
     }
 

@@ -134,13 +134,12 @@ export function isCodexSectionOurs(body: string): boolean {
     return typeof url === 'string' && /127\.0\.0\.1:\d+\/mcp/.test(url);
 }
 
-export function renderCodexSection(url: string, token: string): string[] {
-    const tok = token || 'REPLACE_WITH_TOKEN';
+function renderCodexSection(url: string, token: string): string[] {
     return [
         `[mcp_servers.${CODEX_SERVER_KEY}]`,
         `# ${OWNERSHIP_MARKER}`,
         `url = ${quote(url)}`,
-        `http_headers = { Authorization = ${quote('Bearer ' + tok)} }`,
+        `http_headers = { Authorization = ${quote('Bearer ' + token)} }`,
     ];
 }
 

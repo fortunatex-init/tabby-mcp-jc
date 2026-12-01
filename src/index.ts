@@ -1,6 +1,7 @@
 import { ApplicationRef, Injector, NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { CdkTreeModule } from '@angular/cdk/tree';
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import { take } from 'rxjs/operators';
 import { ConfigProvider, ConfigService, HotkeyProvider, ToolbarButtonProvider } from 'tabby-core';
@@ -28,9 +29,13 @@ import {
 } from './components/settings/settingsTab.component';
 import { McpTPipe } from './i18n/mcp-t.pipe';
 import { McpI18nService } from './services/i18n.service';
+import { SkillService } from './services/skill.service';
+import { SkillConfirmModalComponent } from './components/skillConfirmModal.component';
+import { SkillCreateModalComponent } from './components/skillCreateModal.component';
+import { TabbyMcpSkillsTabComponent } from './components/settings/skillsTab.component';
 
 @NgModule({
-    imports: [CommonModule, FormsModule, NgbModule],
+    imports: [CommonModule, FormsModule, NgbModule, CdkTreeModule],
     providers: [
         { provide: ConfigProvider, useClass: TabbyMcpConfigProvider, multi: true },
         { provide: SettingsTabProvider, useClass: TabbyMcpSettingsTabProvider, multi: true },
@@ -49,6 +54,9 @@ import { McpI18nService } from './services/i18n.service';
         TabbyMcpWhitelistTabComponent,
         TabbyMcpAuditTabComponent,
         McpTPipe,
+        SkillConfirmModalComponent,
+        SkillCreateModalComponent,
+        TabbyMcpSkillsTabComponent,
     ],
 })
 export default class TabbyMcpModule {
@@ -60,10 +68,14 @@ export default class TabbyMcpModule {
         toastHost: ToastHostService,
         _appRef: ApplicationRef,
         _injector: Injector,
+        skills: SkillService,
     ) {
         toastHost.mount();
 
         config.ready$.pipe(take(1)).subscribe(() => {
+            void skills
+                .initialize()
+                .catch(error => console.error('[tabby-mcp-jc] 技能初始化失败', error));
             void server.start();
         });
 

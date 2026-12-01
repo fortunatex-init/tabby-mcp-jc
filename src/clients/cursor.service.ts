@@ -8,7 +8,6 @@ import { getLocalMcpUrl, readBearerToken, readHttpPort } from '../core/http-endp
 import { t } from '../i18n/t';
 import {
     CURSOR_SERVER_KEY,
-    buildCursorEntry,
     inspectCursorConfig,
     renderCursorInstall,
     renderCursorUninstall,
@@ -32,15 +31,6 @@ export class CursorService {
 
     get backupPath(): string {
         return this.configPath + BACKUP_SUFFIX;
-    }
-
-    get configSnippet(): string {
-        const token = this.bearerToken || 'REPLACE_WITH_TOKEN';
-        return JSON.stringify(
-            { [CURSOR_SERVER_KEY]: buildCursorEntry(this.mcpUrl, token) },
-            null,
-            2,
-        );
     }
 
     status(): ClientStatus {

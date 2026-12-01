@@ -1,6 +1,6 @@
 {
     "name": "tabby-mcp-jc",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Tabby plugin that exposes Tabby terminals to AI agents via MCP (Claude Desktop, Codex/ChatGPT, Cursor). Local pipe + Streamable HTTP, one-click client setup, whitelist and confirmation.",
     "keywords": [
         "tabby-plugin",
@@ -27,7 +27,7 @@
         "typecheck": "tsc --noEmit",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "test": "node --import ./test/register-ts.mjs --test test/sanitize.test.mts test/whitelist.test.mts test/protocol.test.mts test/tool-definitions.test.mts test/line-state.test.mts test/http-auth.test.mts test/http-bind.test.mts test/caller.test.mts test/read-slice.test.mts test/read-cursor.test.mts test/token-mask.test.mts test/codex-bearer.test.mts test/codex-service.test.mts test/cursor-mcp.test.mts test/pause-flag.test.mts test/remote-prompt.test.mts test/activity.test.mts test/focus-countdown.test.mts test/i18n.test.mts test/i18n-keys.test.mts test/confirm-non-whitelisted.test.mts test/http-process-changed.test.mts test/service-regressions.test.mts test/client-overwrite.test.mts test/sftp-transfer.test.mts test/sftp-edge-cases.test.mts test/line-state-race.test.mts test/native-transfer.test.mts test/native-transfer-service.test.mts",
+        "test": "node --import ./test/helpers/register-ts.mjs --test \"test/**/*.test.mts\"",
         "prepublishOnly": "npm run build"
     },
     "files": [
@@ -41,6 +41,7 @@
     "author": "JCSUN",
     "license": "CC-BY-NC-4.0",
     "devDependencies": {
+        "@angular/cdk": "15.2.9",
         "@angular/common": "^15.2.10",
         "@angular/core": "^15.2.10",
         "@angular/forms": "^15.2.10",
@@ -48,6 +49,7 @@
         "@types/lodash": "^4.17.27",
         "@types/node": "^20.11.0",
         "lodash": "4.18.1",
+        "marked": "15.0.12",
         "prettier": "^3.9.10",
         "rxjs": "^7.8.1",
         "tabby-core": "1.0.231-nightly.0",

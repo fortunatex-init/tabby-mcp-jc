@@ -1,6 +1,6 @@
 import { Component, EventEmitter, Input, Output, ViewEncapsulation } from '@angular/core';
 
-import { ClientStatus } from '../../clients/client-config';
+import { ClientStatus, clientStatusTone } from '../../clients/client-config';
 import { brandSvgDataUrl } from '../../assets/clients/brand-icons';
 import { MCP_UI_STYLES } from '../shared-ui-styles';
 
@@ -80,14 +80,6 @@ export type ClientBrand = 'claude' | 'codex' | 'cursor';
                     <i class="fas fa-rotate me-1"></i>{{ 'card.refresh' | mcpT }}
                 </button>
             </div>
-
-            <details class="mt-3">
-                <summary class="text-muted small mcp-details-summary" tabindex="0">
-                    {{ 'card.manual' | mcpT }}
-                </summary>
-                <p class="text-muted small mt-2">{{ snippetLead | mcpT }}</p>
-                <pre class="mcp-pre">{{ snippet }}</pre>
-            </details>
         </div>
     `,
 })
@@ -103,8 +95,6 @@ export class McpClientCardComponent {
     @Input() expected = '';
     @Input() parsePrefix = '';
     @Input() conflictText = '';
-    @Input() snippetLead = '';
-    @Input() snippet = '';
     @Input() busy = false;
 
     @Output() install = new EventEmitter<void>();
@@ -120,11 +110,6 @@ export class McpClientCardComponent {
     }
 
     get pillTone(): 'on' | 'off' | 'warn' | 'err' {
-        const s = this.status;
-        if (!s) return 'off';
-        if (s.parseError) return 'err';
-        if (s.conflict || (s.installed && s.stale)) return 'warn';
-        if (s.installed) return 'on';
-        return 'off';
+        return clientStatusTone(this.status);
     }
 }
