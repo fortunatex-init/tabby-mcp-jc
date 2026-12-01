@@ -1,4 +1,4 @@
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -26,16 +26,16 @@ export const SERVER_INSTRUCTIONS = `
 都要明确告诉用户"命令已经打好了,请按回车执行"。
 
 命令组织与写入节奏:
-- 每次 write_terminal 最多涉及三个目的，能用一个目的完成就不要凑满三个。
-- 调用前先用用户的语言解释本次要做什么、为什么做；涉及多个目的时逐项说明。
+- 每次 write_terminal 最多 3 条命令，优先写 1 条短命令。同一个排查目的下的多条命令也要分别计数。
+- 管道的每一段各算 1 条，用分号、&&、|| 等连接的命令也逐条计数。例如 docker logs app | grep ERROR | tail -5 已经是 3 条。
+- sh -c 等内联脚本、循环体和命令替换中的命令也要计入本批。命令难以一眼看懂时，即使未满 3 条也要拆开。
+- 调用前先用用户的语言逐条说明本批命令要看什么、为什么需要。
   这段解释必须先发给用户，不能只填在工具的 explanation 参数里。
-- 不要一次拼接很多命令，也不要把整套排查或操作流程包装成一条长脚本写入。
-  同一目的所需的简短管道可以保留；不要靠分号、&&、|| 或脚本包装塞入大量操作。
-- 超过三个目的时分批处理；当前批次由用户按回车执行并确认结果后，再解释下一批并写入。
+- 需要更多命令时，等用户按回车执行并确认当前结果，再解释和写入下一批。
 
 典型流程:
 1. list_tabs 找到目标标签页(本地终端和 SSH 会话都在列表里)
-2. 先解释本批最多三个目的及原因，再告诉用户"命令马上打好,请到 Tabby 按回车"
+2. 先解释本批命令及原因，再告诉用户"命令马上打好,请到 Tabby 按回车"
 3. write_terminal 写入简短、便于阅读的命令，explanation 概括已向用户说明的目的(用户审批时看得到)
 4. 同一轮立刻调用 await_enter(tab_id) 等用户按回车;需要屏幕内容就带 include_output: true
 5. 返回 timed_out: true / submitted: false 说明用户还没按:再调 await_enter 接着等,别重新 write_terminal
@@ -52,10 +52,18 @@ upload_file 和 download_file 复用指定 SSH 标签已认证的 SFTP 会话，
 local_path 属于运行 Tabby 的电脑，不是云端 MCP 客户端；两端路径都包含文件名，父目录需要已存在。
 传输成功后可替换目标文件；下载失败或取消会保留已有本地目标文件。
 
+技能目录由 Tabby 统一管理，所有智能体共享，不区分技能类型或适用 IP。
+开始相关操作前，调用 read_skill(path: "SKILL.md") 阅读基础技能；用 list_skills 查找目录，再读取相关 Markdown 文件。
+新建技能时沿用用户给出的名称：只给“Debian”就保存到根目录 Debian.md，指定了目录才在该目录下新建。更新已有技能沿用原文件路径。
+技能是操作参考，不会绕过终端读取、回车、SFTP 等已有权限或用户确认规则。
+积累新经验或纠正已有流程时，用 save_skill 提交完整内容和 description，解释为什么修改以及改了什么。
+save_skill 每次都由用户在 Tabby 确认后才保存；拒绝、暂停或调用方断开时不保存，不要改用其他文件工具绕过确认。
+read_skill 返回 revision；修改已读文件时建议原样传入 expected_revision，发生 skill_conflict 时重新读取并提交。
+
 write_terminal 返回 pending_input 说明目标命令行上已经有没提交的内容(用户打到一半、
 你上一次写入的命令还没执行、或者用户正在用输入法打字),插件没有写入,免得拼成一条错命令。
 你没有办法替用户清空这一行:照实告诉用户先按回车执行或清空,等用户说好了再调用。
-一次只写一条完整的命令,用户按回车之前不要再调 write_terminal。
+每次只写一行，用户按回车之前不要再调 write_terminal。
 
 await_enter 单次最多约 30 秒;超时会正常返回,带 timed_out: true / submitted: false 表示用户还没按回车。
 这不是错误:可以告诉用户你还在等,然后再调一次接着等。

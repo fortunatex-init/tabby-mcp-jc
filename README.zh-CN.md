@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.3.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.4.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -8,98 +8,82 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-插件设置保存在 Tabby `config.yaml` 的 `tabbyMcp` 节点中，单次读取行数默认上限为 200 行。
+将 Claude、Codex 或 Cursor 接入 Tabby 后，智能体可以查找标签页、读取终端输出，并把命令填入终端供你核对。**按下回车才会执行，回车由你来按。** 多个客户端还可以共用 Markdown 技能文件，通过已连接的 SSH 标签上传和下载文件。
 
-**给 Claude Desktop、Codex/ChatGPT、Cursor 开一扇安全的 Tabby 终端窗口** — 列标签、读屏幕、把命令打进终端。**回车永远由你来按，模型不会替你按。**
+![MCP Server 总览，显示本地管道、HTTP 入口和网络设置](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/overview.png)
 
-![插件总览 — 本地管道 + Streamable HTTP](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-01-overview.png)
+## 安装与接入
 
-## 安装
+1. 在 [Tabby](https://tabby.sh/) 的 **设置 → 插件** 搜索并安装 `tabby-mcp-jc`。安装或升级后重启 Tabby。
+2. 打开 **设置 → MCP Server → 客户端**，选择 **Claude**、**Codex** 或 **Cursor**，点击 **接入**。插件会在写入前备份配置文件，替换已有的 `tabby-mcp-jc` 同名配置时会请你确认。
+3. 重启 Claude 桌面客户端，或在 Codex、Cursor 中刷新 MCP。让智能体列出 Tabby 标签页即可验证连接。
 
-1. 安装 [Tabby](https://tabby.sh/)。
-2. 打开 **设置 → 插件**，搜索 `tabby-mcp-jc` 并安装。
-3. 也可从 npm 装到 Tabby 能加载的插件目录（插件库索引完成后，优先用设置里的插件页搜索安装）。
+实心圆表示本机客户端已配置，空心圆表示尚未接入。「其他」旁的菱形表示 HTTP 入口的可用状态。上方计数显示三个本机客户端中已有几个完成配置。
 
-开发时：`pnpm build` 后用环境变量 `TABBY_PLUGINS` 指向本仓库目录启动 Tabby。**Codex / Cursor / HTTP 接入不需要 Node。** Claude Desktop 的 stdio shim 与本地构建仍需 Node ≥ 20。
+![客户端页选中 Codex，显示一个本机客户端已接入，HTTP 入口可用](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/clients.png)
 
-## 接入你的 AI 客户端
+| 客户端 | 连接方式 |
+| --- | --- |
+| Claude 桌面客户端 | 通过 `node` 和 `dist/shim.js` 使用 stdio 连接。shim 从本地文件读取 Token。 |
+| Codex | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 Codex 的 TOML 配置。 |
+| Cursor | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 `~/.cursor/mcp.json`。 |
+| 其他客户端 | 在 **客户端 → 其他** 选择本机、局域网或已有的 HTTPS 隧道地址，再点 **复制接入提示词**。复制的内容包含 Token，只发给需要接入的客户端。 |
 
-在 Tabby 打开 **设置 → MCP Server → 客户端**：
+HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用设置页显示的实际地址。同一配置的多个窗口共用监听。页面上的 **重启** 会重启当前窗口的 MCP 管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
 
-1. 选择 **Claude Desktop**、**Codex** 或 **Cursor**。
-2. 点一键 **导入 / 安装**（Claude 走 stdio；Codex 与 Cursor 走 Streamable HTTP）。
-3. 若要用读屏或 `await_enter`，在 **配置** 中打开「读取终端」「等待回车后再继续」。
+## MCP 工具
 
-一键写入使用 `tabby-mcp-jc` 作为配置名称。同名配置已存在时，会提示确认覆盖，并在写入前备份原文件。
+| 工具 | 用途 |
+| --- | --- |
+| `list_tabs` | 列出本地与 SSH 终端标签页及其 ID。 |
+| `read_terminal` | 读取纯文本输出。传入上一次的 `cursor` 可增量读取，写入命令后从写入行开始读取。 |
+| `write_terminal` | 将命令填入终端供你核对，保护行上已有的待提交输入。 |
+| `await_enter` | 单次等待回车约 30 秒，返回 `submitted` 或 `timed_out`，可同时返回终端输出。 |
+| `upload_file` | 通过所选 SSH 标签的 SFTP 连接上传单个文件，支持校验后续传。 |
+| `download_file` | 将远端文件下载到运行 Tabby 的电脑。 |
+| `list_skills` | 列出共享 Markdown 文件和目录。 |
+| `read_skill` | 读取技能正文及当前修订标识。 |
+| `save_skill` | 提交完整 Markdown 正文和修改说明，由你在 Tabby 中确认保存。 |
 
-白名单外的命令仍会弹确认框，安全策略不变。
+### 终端与文件权限
 
-![客户端 — Claude Desktop / Codex / Cursor](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-02-clients.png)
+在 **配置 → 模型权限** 中按需开启读取终端、等待回车、上传文件或下载文件。四项默认均关闭。单次读取行数默认上限为 200。插件设置保存在 Tabby 的 `config.yaml` 中，节点为 `tabbyMcp`。
 
-## 截图
+![模型权限，包括读取终端、等待回车、上传文件和下载文件](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/permissions.png)
 
-| 总览（双通道）                                                                                                         | 客户端                                                                                                               | 命令白名单                                                                                                            |
-| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| ![Overview](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-01-overview.png) | ![Clients](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-02-clients.png) | ![白名单](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/zh-03-whitelist.png) |
+智能体写入命令后会调用 `await_enter`，等待你核对并按回车。智能体指引要求优先写一条短命令，每次最多三条。管道的每一段、内联脚本里的每一条命令都单独计数。
 
-## 六个工具
+文件传输使用 `tab_id`、`local_path` 和 `remote_path`，两端路径均需包含文件名，父目录须已存在。成功后替换目标文件，下载失败或取消时保留原有本地文件。Tabby 原生传输列表可查看速度、进度和取消传输。续传时用相同路径再次调用 `upload_file` 并设置 `resume: true`。插件先核对远端已写入的内容，再追加剩余部分。`bytes_transferred` 只统计本次上传的字节。
 
-| 工具             | 干什么                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------ |
-| `list_tabs`      | 找本地 / SSH 标签                                                                                      |
-| `read_terminal`  | 读屏（纯文本）；可选增量 `cursor`（下次原样传回）；有过 `write_terminal` 就从写入行起读，否则末尾 N 行 |
-| `write_terminal` | 只写入，**不加换行**                                                                                   |
-| `await_enter`    | 挂起等你按回车（单次约 30s）；返回 `submitted` / `timed_out`；可加 `include_output`                    |
-| `upload_file`    | 复用指定 SSH 会话的 SFTP，上传本机单个文件                                                             |
-| `download_file`  | 复用指定 SSH 会话的 SFTP，将远端单个文件下载到本机                                                     |
+### 共享技能
 
-“模型权限”中有独立的“上传文件”“下载文件”开关，默认均关闭。两个工具使用 `tab_id`、`local_path`、`remote_path`；本机指运行 Tabby 的电脑，两端路径包含文件名，父目录需已存在。传输成功后替换目标文件；下载失败或取消时保留原有本地目标文件。
+打开 **技能管理** 可以浏览、搜索、预览和编辑 Markdown。选中目录后点击 **＋**，即可新建文件或子目录。新建 Markdown 文件时输入 `Debian`，会在选中的目录生成 `Debian.md`。让智能体保存名为 `Debian` 的技能时，默认保存到根目录的 `Debian.md`。需要放进子目录时，可明确指定 `Linux/Debian.md`。
 
-上传和下载都会显示在 Tabby 原生传输列表中，展示进度和速度。可在列表中取消正在进行的传输，工具会返回 `transfer_cancelled`。
+![技能管理页选中 Debian.md，左侧为文件树，右侧为 Markdown 预览](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/skills.png)
 
-断点上传时，为 `upload_file` 设置 `resume: true`。该模式直接写入远端目标路径，中断后保留部分文件。用相同路径重试时，工具会读回并核对远端前缀，然后追加剩余数据；`bytes_transferred` 只统计本次上传的字节。
+Windows 上的技能目录为 `%APPDATA%\tabby\tabby-mcp-jc\skills\`，所有已接入的智能体共用。根目录的 `SKILL.md` 是基础指南。文件树支持重命名和删除，左右面板的分隔线可以拖动。
 
-固定套路：`write_terminal` → 你在 Tabby 按回车 → 同轮 `await_enter` 接着等。超时不是报错，是它还在等你。
+智能体每次请求保存时，Tabby 都会展示调用方、相对路径、修改说明和内容差异，确认后才写入。拒绝、取消或修订冲突都会保留原文件。升级时，未自行修改的基础指南会自动更新。如果本地内容和内置模板都有更新，你可以保留当前内容或采用新版模板。
 
-## 两条通道
+### 命令确认与审计
 
-| 客户端             | 怎么连                                                                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Claude Desktop** | **stdio**（`node` + `dist/shim.js`，token 读文件，重置 Token 后需重启 Claude）                                               |
-| **Codex**          | **Streamable HTTP**（`url` + `Authorization: Bearer …`；重置 Token 时仅改写已接入本服务的 TOML Bearer）                      |
-| **Cursor**         | **Streamable HTTP**（用户级 `~/.cursor/mcp.json`：`url` + `Authorization: Bearer …`；重置 Token 时仅改写已接入本服务的条目） |
-| 云端 / 远程        | 同一 HTTP；外面再套一条 HTTPS 隧道                                                                                           |
+默认情况下，写入白名单外的命令会弹出确认框。30 秒倒计时只在该 Tabby 窗口位于前台时累计。超时或客户端断开后，确认框关闭，命令不会写入。`write_terminal` 会剥掉换行，遇到行上已有待提交文本时返回 `pending_input`。
 
-管道和 HTTP 入口**始终启用**（无总闸）。**Streamable HTTP 在 Tabby 进程内直接监听**（Node 内置 `http`，不另起 `node.exe`；默认绑 `127.0.0.1`，客户端接入页可改局域网 `0.0.0.0`）。默认地址 `http://127.0.0.1:18765/mcp`。Claude Desktop 的 **stdio shim 仍需本机 Node**（`node` + `dist/shim.js`）。
+![命令白名单编辑器，显示规则内容和行号](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/whitelist.png)
 
-设置 → **客户端** → Streamable HTTP：
-
-1. **一键复制接入提示词**（地址 / `Authorization: Bearer` / 请求方式 Streamable HTTP；复制前可选含不含 token）
-2. **如何配置公网**（默认折叠：监听地址、公网 URL、Cloudflare / Tailscale 示例）
-
-工具栏按钮单击打开本插件设置页；子菜单可「全部断开并暂停 / 恢复服务」（仅本会话；重启 Tabby 自动恢复）。默认快捷键：`Ctrl-Shift-M` 切换暂停。设置页「最近调用」可查看审计日志。
-
-```bash
-cloudflared tunnel --url http://127.0.0.1:18765
-```
-
-## 安全
-
-- 永不代按回车；`write_terminal` 会剥掉换行
-- 行上已有未提交输入 → `pending_input`，不硬写
-- 白名单外弹确认：倒计时只在这个 Tabby 窗口处于前台时累计 **30 秒**，超时 **自动拒绝**（不会偷偷写入）。调用方断开时确认框会关闭
-- `await_enter` 单次约 30s；跟确认框是两回事
-- 读屏 / 等待默认关着
-- HTTP：Origin 校验（无 Origin / loopback / 与 Host 同站）、Bearer 始终必需、绑定可配；设置页可一键重置 Token（旧 token 立刻失效；仅改写已接入本服务且 Bearer 仍为本服务 token 的客户端配置）
+点击工具栏按钮可打开 MCP 设置，通过子菜单或默认快捷键 `Ctrl-Shift-M` 可以暂停或恢复服务。「最近调用」可查看审计记录。HTTP 请求需要通过 Bearer 和 Origin 校验。重置 Token 后旧凭证立即失效，插件会更新匹配的 Codex 和 Cursor 配置。Claude 桌面客户端需要重启，远程客户端需要更新凭证。
 
 ## 开发
 
-```bash
-pnpm install && pnpm test && pnpm build
+本地构建使用 Node.js 24，以及 `package.json` 锁定的 pnpm 版本。Claude 桌面客户端的 stdio shim 也需要本机 Node.js。Codex 和 Cursor 通过 Tabby 内置的 HTTP 服务连接。
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
 ```
 
+设置 `TABBY_PLUGINS` 指向本仓库后启动 Tabby，即可加载本地构建。界面使用 Tabby 和 Bootstrap 提供的 CSS 变量，`src/styles/tabby-theme-vars.css` 供编辑器参考。
+
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.zh)
-
-### 界面颜色
-
-`src/styles/tabby-theme-vars.css` 只给编辑器占位，不参与打包。运行时由 Tabby/Bootstrap 提供 `--bs-*`。组件样式请用 `var(--bs-primary)`、`var(--bs-body-color)` 等，不要写死十六进制色值。

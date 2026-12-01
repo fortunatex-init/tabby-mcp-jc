@@ -1,23 +1,21 @@
 import * as fs from 'fs';
 import * as http from 'http';
-import * as net from 'net';
 import * as path from 'path';
-import { execFile } from 'child_process';
 import { Injectable } from '@angular/core';
 import { ConfigService } from 'tabby-core';
 import { Observable, Subject } from 'rxjs';
 import { ToastService } from './toast.service';
 
-import { getStateDir, listSocketPaths } from '../core/paths';
+import { getStateDir } from '../core/paths';
 import {
-    DEFAULT_HTTP_PORT,
     getHttpPidPath,
     getLocalMcpUrl,
+    preferredHttpPort,
     readHttpPort,
     resolveHttpBindHost,
     writeHttpPort,
 } from '../core/http-endpoint';
-import { clearPauseOnStartup } from '../core/pause-flag';
+import { probeMcpHttpPort } from '../core/http-probe';
 import { t } from '../i18n/t';
 import { clearHttpSessions, createStreamableHttpServer, tryListen } from '../core/streamable-http';
 
@@ -60,75 +58,11 @@ function clearPidFile(): void {
     } catch {}
 }
 
-export function probeLocalPort(port: number, timeoutMs = 400): Promise<boolean> {
-    return new Promise(resolve => {
-        const sock = net.connect({ host: '127.0.0.1', port });
-        let done = false;
-        const finish = (ok: boolean) => {
-            if (done) {
-                return;
-            }
-            done = true;
-            try {
-                sock.destroy();
-            } catch {}
-            resolve(ok);
-        };
-        sock.once('connect', () => finish(true));
-        sock.once('error', () => finish(false));
-        sock.setTimeout(timeoutMs, () => finish(false));
-    });
-}
-
 function logHttp(msg: string): void {
     try {
         // eslint-disable-next-line no-console
         console.log(`tabby-mcp-jc http: ${msg}`);
     } catch {}
-}
-
-function killLegacyHttpServerChildren(): Promise<number> {
-    return new Promise(resolve => {
-        if (process.platform === 'win32') {
-            const ps = [
-                '$n=0',
-                'Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |',
-                '  Where-Object {',
-                "    $_.Name -match '^(node|node\\.exe)$' -and",
-                '    $_.CommandLine -and',
-                "    $_.CommandLine -match 'http-server\\.js' -and",
-                "    $_.CommandLine -match 'tabby-mcp-jc'",
-                '  } | ForEach-Object {',
-                '    try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop; $n++ } catch {}',
-                '  }',
-                'Write-Output $n',
-            ].join(' ');
-            execFile(
-                'powershell.exe',
-                ['-NoProfile', '-NonInteractive', '-Command', ps],
-                { windowsHide: true, timeout: 15000 },
-                (err, stdout) => {
-                    if (err) {
-                        logHttp(`清理旧 http-server 子进程失败: ${err.message}`);
-                        resolve(0);
-                        return;
-                    }
-                    const n = Number(String(stdout).trim()) || 0;
-                    if (n > 0) {
-                        logHttp(`已结束 ${n} 个旧版 node http-server.js 进程`);
-                    }
-                    resolve(n);
-                },
-            );
-            return;
-        }
-        execFile(
-            'sh',
-            ['-c', "pkill -f 'tabby-mcp-jc.*http-server\\.js' 2>/dev/null; true"],
-            { timeout: 5000 },
-            () => resolve(0),
-        );
-    });
 }
 
 @Injectable({ providedIn: 'root' })
@@ -145,6 +79,8 @@ export class HttpProcessService {
     private starting: Promise<void> | null = null;
     private takeoverTimer: ReturnType<typeof setInterval> | null = null;
     private closed = false;
+    /** 连续重启或关闭窗口时，只有最新的一次重启可以重新开放监听。 */
+    private lifecycle = 0;
 
     constructor(
         private config: ConfigService,
@@ -179,6 +115,7 @@ export class HttpProcessService {
     }
 
     private setStatus(status: HttpProcessStatus, message = ''): void {
+        if (this.status === status && this.statusMessage === message) return;
         this.status = status;
         this.statusMessage = message;
         this.notify();
@@ -188,15 +125,10 @@ export class HttpProcessService {
         if (this.closed) {
             return;
         }
-        if (this.owning && this.server) {
+        if (this.server?.listening) {
             this.setStatus('running', '');
             return;
         }
-        if (await this.isServing()) {
-            this.setStatus('running', this.owning ? '' : t('settings.hostedElsewhere'));
-            return;
-        }
-
         if (this.starting) {
             return this.starting;
         }
@@ -207,101 +139,72 @@ export class HttpProcessService {
         return this.starting;
     }
 
+    /** 重启仅回收本窗口持有的监听，共享端口仍由其所属窗口管理。 */
     async restartServing(): Promise<void> {
+        const stopping = this.stop();
+        const lifecycle = this.lifecycle;
+        await stopping;
+        if (lifecycle !== this.lifecycle) return;
         this.closed = false;
-        this.setStatus('stopped', '');
-        await this.closeOwnedServer();
-        await killLegacyHttpServerChildren();
-        await new Promise<void>(r => setTimeout(r, 400));
-        this.setStatus('starting', '');
+        this.startTakeoverWatch();
         await this.ensureRunning();
     }
 
-    stop(opts: { force?: boolean; excludePid?: number } = {}): void {
+    /** 等待在途的绑定结束，避免关闭后误留下仍在监听的服务。 */
+    async stop(): Promise<void> {
+        this.lifecycle++;
         this.closed = true;
         this.stopTakeoverWatch();
-
-        if (!opts.force) {
-            const others = listSocketPaths().filter(p => p.pid !== opts.excludePid);
-            if (others.length > 0) {
-                void this.closeOwnedServer();
-                this.setStatus('stopped', '');
-                return;
-            }
-        }
-
-        void this.closeOwnedServer();
-        void killLegacyHttpServerChildren();
         this.setStatus('stopped', '');
+        await Promise.all([this.closeOwnedServer(), this.starting]);
     }
 
-    async isServing(): Promise<boolean> {
-        const port = readHttpPort();
-        if (await probeLocalPort(port)) {
-            return true;
-        }
-        return port !== DEFAULT_HTTP_PORT && (await probeLocalPort(DEFAULT_HTTP_PORT));
+    /** 只检查当前配置对客户端公布的端口。 */
+    isServing(): Promise<boolean> {
+        return probeMcpHttpPort(readHttpPort());
     }
 
     private async startOwner(): Promise<void> {
-        this.setStatus('starting', '');
-        clearPauseOnStartup();
-
-        const killed = await killLegacyHttpServerChildren();
-        if (killed > 0) {
-            await new Promise<void>(r => setTimeout(r, 500));
-        }
-        this.reapStalePid();
-
-        if (await this.isServing()) {
-            this.setStatus('running', t('settings.hostedElsewhere'));
-            return;
-        }
-
-        const bindHost = resolveHttpBindHost(
-            process.env.TABBY_MCP_HTTP_HOST,
-            this.config.store?.tabbyMcp?.httpBindHost,
-        );
-        const preferred = Number(process.env.TABBY_MCP_HTTP_PORT) || DEFAULT_HTTP_PORT;
-
         try {
+            const serving = await this.isServing();
+            if (this.closed) return;
+            if (serving) {
+                this.setStatus('running', t('settings.hostedElsewhere'));
+                return;
+            }
+
+            this.setStatus('starting', '');
+            this.reapStalePid();
+            const bindHost = resolveHttpBindHost(
+                process.env.TABBY_MCP_HTTP_HOST,
+                this.config.store?.tabbyMcp?.httpBindHost,
+            );
+            const preferred = preferredHttpPort();
             const server = createStreamableHttpServer(logHttp);
-            let port: number;
-            try {
-                port = await tryListen(server, preferred, bindHost, 20, logHttp);
-            } catch (e: any) {
-                if (e?.code === 'EADDRINUSE') {
-                    await killLegacyHttpServerChildren();
-                    await new Promise<void>(r => setTimeout(r, 500));
-                    if (await this.isServing()) {
-                        try {
-                            server.close();
-                        } catch {}
-                        this.setStatus('running', t('settings.hostedElsewhere'));
-                        return;
-                    }
-                    port = await tryListen(server, preferred, bindHost, 5, logHttp);
-                } else if (await this.isServing()) {
-                    this.setStatus('running', t('settings.hostedElsewhere'));
-                    return;
-                } else {
-                    this.setStatus('error', e?.message ?? String(e));
-                    logHttp(`启动失败: ${this.statusMessage}`);
-                    return;
-                }
+            const port = await tryListen(
+                server,
+                preferred,
+                bindHost,
+                20,
+                logHttp,
+                probeMcpHttpPort,
+            );
+            if (this.closed) {
+                if (server.listening)
+                    await new Promise<void>(resolve => server.close(() => resolve()));
+                return;
+            }
+            if (!server.listening) {
+                // 调整过端口或旧记录失效时，客户端地址也要指向刚验证的共享服务。
+                if (readHttpPort() !== port) writeHttpPort(port);
+                this.setStatus('running', t('settings.hostedElsewhere'));
+                return;
             }
 
             this.server = server;
             this.boundPort = port;
             this.owning = true;
-            writePidFile(process.pid);
-            try {
-                writeHttpPort(port);
-            } catch (e: any) {
-                logHttp(`写入端口文件失败: ${e?.message ?? e}`);
-            }
-
-            server.on('close', () => {
+            server.once('close', () => {
                 if (this.server === server) {
                     this.server = null;
                     this.owning = false;
@@ -310,24 +213,29 @@ export class HttpProcessService {
                 }
             });
 
+            try {
+                writeHttpPort(port);
+                writePidFile(process.pid);
+            } catch (e) {
+                await this.closeOwnedServer();
+                throw e;
+            }
             logHttp(`listening in-process on ${bindHost}:${port} (pid ${process.pid})`);
             if (port !== preferred) {
                 this.toast.notice(t('settings.portFallback', { old: preferred, new: port }));
             }
             this.setStatus('running', '');
         } catch (e: any) {
-            if (await this.isServing()) {
-                this.setStatus('running', t('settings.hostedElsewhere'));
-                return;
-            }
+            if (this.closed) return;
             this.setStatus('error', e?.message ?? String(e));
             logHttp(`启动失败: ${this.statusMessage}`);
         }
     }
 
     private async closeOwnedServer(): Promise<void> {
-        clearHttpSessions();
         const server = this.server;
+        if (!server) return;
+        clearHttpSessions();
         this.server = null;
         this.owning = false;
         this.boundPort = null;
@@ -335,9 +243,6 @@ export class HttpProcessService {
         const pid = readPidFile();
         if (pid === process.pid) {
             clearPidFile();
-        }
-        if (!server) {
-            return;
         }
         await new Promise<void>(resolve => {
             let done = false;
@@ -370,11 +275,7 @@ export class HttpProcessService {
             if (this.closed || this.owning || this.starting) {
                 return;
             }
-            void this.isServing().then(ok => {
-                if (!ok && !this.closed && !this.owning) {
-                    void this.ensureRunning();
-                }
-            });
+            void this.ensureRunning();
         }, 2000);
         try {
             (this.takeoverTimer as any).unref?.();

@@ -27,6 +27,13 @@ export interface ClientStatus {
     recordedShimPath?: string;
 }
 
+/** 供客户端导航和详情共用，解析错误及需要处理的配置优先于已接入状态。 */
+export function clientStatusTone(status?: ClientStatus): 'on' | 'off' | 'warn' | 'err' {
+    if (status?.parseError) return 'err';
+    if (status?.conflict || (status?.installed && status.stale)) return 'warn';
+    return status?.installed ? 'on' : 'off';
+}
+
 export interface ActionResult {
     ok: boolean;
     message: string;

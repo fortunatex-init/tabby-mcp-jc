@@ -7,8 +7,13 @@ import { SERVER_INFO, SERVER_INSTRUCTIONS } from './core/server-info';
 import { TOOL_DEFINITIONS } from './core/tool-definitions';
 import { callerLabel } from './core/caller';
 import { onLines } from './core/stream-lines';
+import { isSharedTool, routeSharedTool } from './core/pipe-client';
 
 let shimCaller = '未知';
+
+/** 共享技能调用可能等待用户确认，必须在客户端取消或关闭时终止。 */
+const sharedInflight = new Map<any, AbortController>();
+let stdioClosed = false;
 
 const NOT_RUNNING =
     'Tabby 没在运行,或者 tabby-mcp-jc 插件没启用 —— 请用户先打开 Tabby,打开后直接重试即可';
@@ -317,6 +322,11 @@ function handle(line: string): void {
         return reply({});
     }
 
+    if (msg.method === 'notifications/cancelled') {
+        sharedInflight.get(msg.params?.requestId)?.abort();
+        return;
+    }
+
     if (msg.id === undefined || msg.method.startsWith('notifications/')) {
         return;
     }
@@ -331,6 +341,24 @@ function handle(line: string): void {
         if (!TOOL_DEFINITIONS.some(d => d.name === name)) {
             return replyToolError(msg.id, 'unknown_tool', `unknown tool: ${name}`);
         }
+        if (isSharedTool(name)) {
+            const ac = new AbortController();
+            sharedInflight.set(id, ac);
+            // 沿用工具结果的封装，不再额外包装 content，保持 HTTP/stdio 的返回结构相同。
+            routeSharedTool(name, args, shimCaller, ac.signal)
+                .then(result => {
+                    if (!stdioClosed && !ac.signal.aborted)
+                        writeOut({ jsonrpc: '2.0', id, result });
+                })
+                .catch(e => {
+                    if (!stdioClosed && !ac.signal.aborted)
+                        replyToolError(id, e?.code || 'internal', e?.message || String(e));
+                })
+                .finally(() => {
+                    if (sharedInflight.get(id) === ac) sharedInflight.delete(id);
+                });
+            return;
+        }
         const task = name === 'list_tabs' ? listTabs(msg.id) : routeByTab(msg.id, name, args);
         task.catch(e => replyToolError(msg.id, 'internal', e?.message ?? String(e)));
         return;
@@ -341,8 +369,18 @@ function handle(line: string): void {
 
 onLines(process.stdin, handle, () => log('stdin 单行超过上限,已丢弃'));
 
-process.stdin.on('end', () => process.exit(0));
+/** 先发送取消再退出；管道关闭也会让 Tabby 撤销仍在等待的确认。 */
+function closeStdio(exitCode: number): void {
+    if (stdioClosed) return;
+    stdioClosed = true;
+    for (const ac of sharedInflight.values()) ac.abort();
+    sharedInflight.clear();
+    // 给管道取消通知一个事件循环机会，避免 stdin EOF 直接吞掉待发送的数据。
+    setImmediate(() => process.exit(exitCode));
+}
+
+process.stdin.on('end', () => closeStdio(0));
 process.stdin.on('error', e => {
-    log(`stdin 出错: ${e.message}`);
-    process.exit(1);
+    log('stdin 出错: ' + e.message);
+    closeStdio(1);
 });

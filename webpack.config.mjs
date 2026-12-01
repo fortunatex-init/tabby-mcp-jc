@@ -48,7 +48,8 @@ const plugin = {
         'zone.js',
         'ngx-toastr',
         '@ng-bootstrap/ng-bootstrap',
-        /^@angular\//,
+        // CDK Tree 由本插件打包；Angular 框架仍复用宿主，保持类型与注入器身份一致。
+        /^@angular\/(?!cdk(?:\/|$))/,
         /^rxjs/,
         /^tabby-/,
         { electron: 'commonjs electron' },

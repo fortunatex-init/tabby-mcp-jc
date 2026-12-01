@@ -316,18 +316,6 @@ export const MCP_UI_STYLES = `
         font-size: 11px;
         letter-spacing: 0.02em;
     }
-    .mcp-pill-avatar.other {
-        display: inline-grid;
-        place-items: center;
-        width: 1.25rem;
-        height: 1.25rem;
-        border-radius: 4px;
-        background: var(--bs-primary);
-        color: #fff;
-        font-size: 7px;
-        font-weight: 800;
-        line-height: 1;
-    }
     .mcp-client-name {
         font-size: 1.05rem;
         font-weight: 700;
@@ -834,26 +822,6 @@ export const MCP_UI_STYLES = `
     .mcp-kv .ico:disabled {
         opacity: 0.45;
         cursor: not-allowed;
-    }
-    .mcp-link-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-        font-size: 12.5px;
-        margin-top: 12px;
-    }
-    .mcp-link-row .btn-link {
-        color: var(--bs-link-color, #9ec5fe);
-        text-decoration: none;
-        padding: 0;
-    }
-    .mcp-public-panel {
-        margin-top: 10px;
-        padding: 12px 14px;
-        border-radius: 10px;
-        border: 1px solid rgba(127, 127, 127, 0.28);
-        background: rgba(127, 127, 127, 0.06);
     }
     .mcp-token-band {
         margin-top: 12px;

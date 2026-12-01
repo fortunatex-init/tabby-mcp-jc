@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { Subscription } from 'rxjs';
 
-import { ActionResult, ClientStatus } from '../../clients/client-config';
+import { ActionResult, ClientStatus, clientStatusTone } from '../../clients/client-config';
 
 import { ClaudeDesktopService, MCP_SERVER_KEY } from '../../clients/claude-desktop.service';
 
@@ -37,34 +37,132 @@ import uniqBy from 'lodash/uniqBy';
 
 type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
 
+/** 客户端导航的选项，状态文字同时提供给悬停提示和屏幕阅读器。 */
+interface ClientOption {
+    id: ClientPill;
+    nameKey: string;
+    tone: ReturnType<typeof clientStatusTone> | 'ready' | 'unavailable';
+    label: string;
+}
+
 @Component({
     selector: 'tabby-mcp-clients-tab',
     encapsulation: ViewEncapsulation.None,
     styles: [
         MCP_UI_STYLES,
         `
-            .mcp-public-url-group {
-                max-width: 420px;
-                width: 100%;
+            .mcp-address-source {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                margin-bottom: 12px;
+            }
+            .mcp-address-source label {
+                flex: 0 0 56px;
+                white-space: nowrap;
             }
             .mcp-addr-select {
-                width: auto;
-                max-width: 360px;
-                min-width: 12rem;
+                flex: 1;
+                min-width: 0;
+                max-width: 440px;
+            }
+            .mcp-address-editor {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                min-width: 0;
+            }
+            .mcp-address-editor .form-control {
+                min-width: 0;
+                font-family: 'Source Code Pro', ui-monospace, monospace;
+                font-size: 12.5px;
+            }
+            .mcp-address-editor .btn {
+                flex-shrink: 0;
             }
             .mcp-client-pills {
                 display: flex;
-                flex-wrap: nowrap;
+                flex-wrap: wrap;
                 gap: 4px;
-                overflow-x: auto;
+            }
+            .mcp-client-pills .nav-item,
+            .mcp-client-pills .nav-link {
+                max-width: 100%;
             }
             .mcp-client-pills .nav-link {
+                display: inline-flex;
+                align-items: center;
+                gap: 7px;
+                border: 1px solid transparent;
+                border-radius: 5px;
+                color: color-mix(in srgb, var(--bs-body-color) 76%, transparent);
+                background: transparent;
                 white-space: nowrap;
-                padding: 0.3rem 0.65rem;
+                padding: 5px 11px;
                 font-size: 13px;
             }
-            .mcp-client-pills .badge {
-                font-size: 10px;
+            .mcp-client-pills .nav-link:hover {
+                color: var(--bs-body-color);
+                background: color-mix(in srgb, var(--bs-body-color) 6%, transparent);
+            }
+            .mcp-client-pills .nav-link.active {
+                color: var(--bs-body-color);
+                border-color: color-mix(in srgb, var(--bs-primary) 32%, transparent);
+                background: color-mix(in srgb, var(--bs-primary) 10%, transparent);
+            }
+            .mcp-client-pills .nav-link small {
+                white-space: normal;
+                text-align: start;
+            }
+            .mcp-client-signal {
+                flex: none;
+                width: 8px;
+                height: 8px;
+                box-sizing: border-box;
+                border: 1px solid currentColor;
+                border-radius: 50%;
+                color: color-mix(in srgb, var(--bs-body-color) 62%, transparent);
+            }
+            .mcp-client-signal.on {
+                color: color-mix(in srgb, #65a889 78%, var(--bs-body-color));
+                background: currentColor;
+            }
+            .mcp-client-signal.ready,
+            .mcp-client-signal.unavailable {
+                border-radius: 1px;
+                transform: rotate(45deg);
+            }
+            .mcp-client-signal.ready {
+                color: color-mix(in srgb, #69a9e7 78%, var(--bs-body-color));
+            }
+            .mcp-client-signal.unavailable {
+                border-style: dashed;
+            }
+            .mcp-client-signal.warn {
+                border: 0;
+                border-radius: 0;
+                background: var(--bs-warning);
+                clip-path: polygon(50% 0, 100% 100%, 0 100%);
+            }
+            .mcp-client-signal.err {
+                border: 0;
+                border-radius: 1px;
+                background: var(--bs-danger);
+            }
+            .mcp-client-legend {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px 17px;
+                margin: 10px 0 16px;
+                padding-top: 9px;
+                border-top: 1px solid color-mix(in srgb, var(--bs-body-color) 14%, transparent);
+                color: color-mix(in srgb, var(--bs-body-color) 72%, transparent);
+                font-size: 12px;
+            }
+            .mcp-client-legend > span {
+                display: inline-flex;
+                align-items: center;
+                gap: 7px;
             }
             .btn.btn-primary:disabled,
             .btn.btn-outline-secondary:disabled {
@@ -76,98 +174,47 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
     ],
 
     template: `
-        <ul class="nav nav-pills mcp-client-pills mb-3">
-            <li class="nav-item">
+        <ul class="nav nav-pills mcp-client-pills">
+            <li class="nav-item" *ngFor="let client of clientOptions; trackBy: trackClient">
                 <button
                     type="button"
                     class="nav-link"
-                    [class.active]="clientPill === 'claude'"
-                    (click)="clientPill = 'claude'"
+                    [class.active]="clientPill === client.id"
+                    [attr.aria-pressed]="clientPill === client.id"
+                    [attr.aria-label]="(client.nameKey | mcpT) + ' · ' + client.label"
+                    [title]="client.label"
+                    (click)="clientPill = client.id"
                 >
-                    Claude Desktop
                     <span
-                        class="badge ms-1"
-                        [class.bg-success]="
-                            claude.installed &&
-                            !claude.stale &&
-                            !claude.parseError &&
-                            !claude.conflict
-                        "
-                        [class.bg-warning]="claude.installed && (claude.stale || claude.conflict)"
-                        [class.bg-danger]="!!claude.parseError"
-                        [class.bg-secondary]="!claude.installed && !claude.parseError"
-                        >{{ claudePillBadge }}</span
-                    >
-                </button>
-            </li>
-            <li class="nav-item">
-                <button
-                    type="button"
-                    class="nav-link"
-                    [class.active]="clientPill === 'codex'"
-                    (click)="clientPill = 'codex'"
-                >
-                    Codex
-                    <span
-                        class="badge ms-1"
-                        [class.bg-success]="
-                            codexStatus.installed &&
-                            !codexStatus.stale &&
-                            !codexStatus.parseError &&
-                            !codexStatus.conflict
-                        "
-                        [class.bg-warning]="
-                            codexStatus.installed && (codexStatus.stale || codexStatus.conflict)
-                        "
-                        [class.bg-danger]="!!codexStatus.parseError"
-                        [class.bg-secondary]="!codexStatus.installed && !codexStatus.parseError"
-                        >{{ codexPillBadge }}</span
-                    >
-                </button>
-            </li>
-            <li class="nav-item">
-                <button
-                    type="button"
-                    class="nav-link"
-                    [class.active]="clientPill === 'cursor'"
-                    (click)="clientPill = 'cursor'"
-                >
-                    Cursor
-                    <span
-                        class="badge ms-1"
-                        [class.bg-success]="
-                            cursorStatus.installed &&
-                            !cursorStatus.stale &&
-                            !cursorStatus.parseError &&
-                            !cursorStatus.conflict
-                        "
-                        [class.bg-warning]="
-                            cursorStatus.installed && (cursorStatus.stale || cursorStatus.conflict)
-                        "
-                        [class.bg-danger]="!!cursorStatus.parseError"
-                        [class.bg-secondary]="!cursorStatus.installed && !cursorStatus.parseError"
-                        >{{ cursorPillBadge }}</span
-                    >
-                </button>
-            </li>
-            <li class="nav-item">
-                <button
-                    type="button"
-                    class="nav-link d-inline-flex align-items-center gap-1"
-                    [class.active]="clientPill === 'other'"
-                    (click)="clientPill = 'other'"
-                >
-                    <span class="mcp-pill-avatar other" aria-hidden="true">MCP</span>
-                    {{ 'clients.otherPill' | mcpT }}
-                    <span
-                        class="badge ms-1"
-                        [class.bg-success]="otherAvailable"
-                        [class.bg-secondary]="!otherAvailable"
-                        >{{ otherPillBadge }}</span
-                    >
+                        class="mcp-client-signal"
+                        [ngClass]="client.tone"
+                        aria-hidden="true"
+                    ></span>
+                    {{ client.nameKey | mcpT }}
+                    <small *ngIf="client.tone === 'warn' || client.tone === 'err'">{{
+                        client.label
+                    }}</small>
                 </button>
             </li>
         </ul>
+        <div class="mcp-client-legend">
+            <span>
+                <i class="mcp-client-signal on" aria-hidden="true"></i>
+                {{ 'clients.connected' | mcpT }}
+            </span>
+            <span>
+                <i class="mcp-client-signal off" aria-hidden="true"></i>
+                {{ 'clients.notConnected' | mcpT }}
+            </span>
+            <span>
+                <i
+                    class="mcp-client-signal"
+                    [ngClass]="otherAvailable ? 'ready' : 'unavailable'"
+                    aria-hidden="true"
+                ></i>
+                {{ otherStatusLabel }}
+            </span>
+        </div>
 
         <mcp-client-card
             *ngIf="clientPill === 'claude'"
@@ -181,8 +228,6 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
             [expected]="shimPath"
             parsePrefix="card.parsePrefix"
             [conflictText]="claudeConflict"
-            [snippetLead]="claudeSnippetLead"
-            [snippet]="claudeSnippet"
             [busy]="busyClaude"
             (install)="installClaude()"
             (remove)="uninstallClaude()"
@@ -201,8 +246,6 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
             [recorded]="codexStatus.recordedEndpoint || codexStatus.recordedShimPath || ''"
             [expected]="httpMcpUrl"
             [conflictText]="codexConflict"
-            [snippetLead]="codexSnippetLead"
-            [snippet]="codexSnippet"
             [busy]="busyCodex"
             (install)="installCodex()"
             (remove)="uninstallCodex()"
@@ -221,8 +264,6 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
             [recorded]="cursorStatus.recordedEndpoint || cursorStatus.recordedShimPath || ''"
             [expected]="httpMcpUrl"
             [conflictText]="cursorConflict"
-            [snippetLead]="cursorSnippetLead"
-            [snippet]="cursorSnippet"
             [busy]="busyCursor"
             (install)="installCursor()"
             (remove)="uninstallCursor()"
@@ -252,10 +293,46 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
                 {{ 'clients.publicWarning' | mcpT }}
             </div>
 
+            <div class="mcp-address-source">
+                <label class="form-label small mb-0" for="mcp-prompt-address">{{
+                    'clients.promptAddress' | mcpT
+                }}</label>
+                <select
+                    id="mcp-prompt-address"
+                    class="form-select form-select-sm mcp-addr-select"
+                    [(ngModel)]="addressKind"
+                >
+                    <option value="loopback">
+                        {{ 'clients.addrLoopback' | mcpT: { url: loopbackUrl } }}
+                    </option>
+                    <option *ngFor="let lan of lanOptions" [value]="'lan:' + lan.url">
+                        {{ 'clients.addrLan' | mcpT: { url: lan.url } }}
+                    </option>
+                    <option value="public">{{ 'clients.addrPublic' | mcpT }}</option>
+                </select>
+            </div>
+
             <div class="mcp-kv">
                 <div class="k">{{ 'clients.kvAddress' | mcpT }}</div>
-                <div class="v mono" [title]="selectedMcpUrl || ''">
+                <div class="v mono" *ngIf="addressKind !== 'public'" [title]="selectedMcpUrl || ''">
                     {{ selectedMcpUrl || ('clients.noAddress' | mcpT) }}
+                </div>
+                <div class="mcp-address-editor" *ngIf="addressKind === 'public'">
+                    <input
+                        id="mcp-public-url"
+                        class="form-control form-control-sm"
+                        [attr.aria-label]="'clients.publicUrlLabel' | mcpT"
+                        placeholder="https://your-tunnel.example/mcp"
+                        [(ngModel)]="publicUrlDraft"
+                        (keydown.enter)="savePublicUrl()"
+                    />
+                    <button
+                        class="btn btn-outline-secondary btn-sm"
+                        type="button"
+                        (click)="savePublicUrl()"
+                    >
+                        {{ 'common.save' | mcpT }}
+                    </button>
                 </div>
                 <button
                     type="button"
@@ -281,6 +358,8 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
                 </button>
             </div>
 
+            <p class="small mcp-dim mb-3">{{ 'clients.bindPromptNote' | mcpT }}</p>
+
             <div class="mcp-client-actions">
                 <button
                     class="btn btn-primary btn-sm"
@@ -302,91 +381,6 @@ type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
             <pre class="mcp-pre mcp-prompt-preview small mt-2 mb-0" *ngIf="promptPreviewOpen">{{
                 remotePreview
             }}</pre>
-
-            <div class="mcp-link-row">
-                <i class="fas fa-globe" aria-hidden="true"></i>
-                <button
-                    type="button"
-                    class="btn btn-link btn-sm p-0"
-                    (click)="publicPanelOpen = !publicPanelOpen"
-                >
-                    {{ 'clients.publicLink' | mcpT }}
-                </button>
-                <span class="small mcp-dim">{{ 'clients.publicLinkHint' | mcpT }}</span>
-            </div>
-
-            <div class="mcp-public-panel" *ngIf="publicPanelOpen">
-                <div class="mb-2 d-flex align-items-center flex-wrap gap-2">
-                    <label class="form-label small mb-0" for="mcp-prompt-address">{{
-                        'clients.promptAddress' | mcpT
-                    }}</label>
-                    <select
-                        id="mcp-prompt-address"
-                        class="form-select form-select-sm mcp-addr-select"
-                        [(ngModel)]="addressKind"
-                        (ngModelChange)="onAddressKindChange()"
-                    >
-                        <option value="loopback">
-                            {{ 'clients.addrLoopback' | mcpT: { url: loopbackUrl } }}
-                        </option>
-                        <option *ngFor="let lan of lanOptions" [value]="'lan:' + lan.url">
-                            {{ 'clients.addrLan' | mcpT: { url: lan.url } }}
-                        </option>
-                        <option value="public" [disabled]="!publicUrlSaved">
-                            {{
-                                'clients.addrPublic'
-                                    | mcpT
-                                        : {
-                                              url:
-                                                  publicUrlForDisplay ||
-                                                  ('clients.publicUnset' | mcpT),
-                                          }
-                            }}
-                        </option>
-                    </select>
-                </div>
-                <div class="small mcp-dim mb-2">{{ 'clients.bindPromptNote' | mcpT }}</div>
-                <label class="form-label small mb-1">{{ 'clients.publicUrlLabel' | mcpT }}</label>
-                <div class="input-group input-group-sm mcp-public-url-group mb-2">
-                    <input
-                        class="form-control"
-                        placeholder="https://your-tunnel.example/mcp"
-                        [(ngModel)]="publicUrlDraft"
-                    />
-                    <button
-                        class="btn btn-outline-secondary"
-                        type="button"
-                        (click)="savePublicUrl()"
-                    >
-                        {{ 'common.save' | mcpT }}
-                    </button>
-                </div>
-                <div
-                    class="small mcp-dim mb-2"
-                    *ngIf="publicUrlSaved"
-                    [innerHTML]="'clients.publicSaved' | mcpT: { url: publicUrlForDisplay }"
-                ></div>
-                <details class="mb-0">
-                    <summary class="mcp-details-summary small" tabindex="0">
-                        {{ 'clients.howPublic' | mcpT }}
-                    </summary>
-                    <div class="ps-1 mt-2">
-                        <p class="small mcp-dim">{{ 'clients.howPublicBody' | mcpT }}</p>
-                        <p class="small mcp-dim mb-2">{{ 'clients.publicExpose' | mcpT }}</p>
-                        <h6 class="small">Cloudflare Tunnel</h6>
-                        <pre class="mcp-pre small mb-2">
-cloudflared tunnel --url http://127.0.0.1:{{ httpPort }}</pre>
-                        <p class="small mcp-dim" [innerHTML]="'clients.cloudflareHelp' | mcpT"></p>
-                        <h6 class="small">Tailscale</h6>
-                        <pre class="mcp-pre small mb-2">
-tailscale serve --bg http://127.0.0.1:{{ httpPort }}</pre>
-                        <p
-                            class="small mcp-dim mb-0"
-                            [innerHTML]="'clients.tailscaleHelp' | mcpT"
-                        ></p>
-                    </div>
-                </details>
-            </div>
         </div>
 
         <div class="mcp-token-band mt-3">
@@ -504,7 +498,6 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     publicUrlDraft = '';
     lanOptions: Array<{ ip: string; url: string }> = [];
     promptPreviewOpen = false;
-    publicPanelOpen = false;
 
     busyClaude = false;
     busyCodex = false;
@@ -552,23 +545,6 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         return this.claudeDesktop.shimPath;
     }
 
-    get claudeSnippet(): string {
-        return JSON.stringify(
-            { [MCP_SERVER_KEY]: { command: 'node', args: [this.shimPath] } },
-
-            null,
-            2,
-        );
-    }
-
-    get codexSnippet(): string {
-        return this.codex.configSnippet;
-    }
-
-    get cursorSnippet(): string {
-        return this.cursorClient.configSnippet;
-    }
-
     get claudeLabel(): string {
         return this.labelOf(this.claude, {
             parseError: t('clients.parseError'),
@@ -592,16 +568,24 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         });
     }
 
-    get claudePillBadge(): string {
-        return this.pillBadge(this.claude);
+    /** 本机客户端按配置判断是否接入，“其他”单独反映 HTTP 入口是否可用。 */
+    get clientOptions(): ClientOption[] {
+        return [
+            this.localClientOption('claude', 'clients.claudeName', this.claude),
+            this.localClientOption('codex', 'clients.codexName', this.codexStatus),
+            this.localClientOption('cursor', 'clients.cursorName', this.cursorStatus),
+            {
+                id: 'other',
+                nameKey: 'clients.otherPill',
+                tone: this.otherAvailable ? 'ready' : 'unavailable',
+                label: this.otherStatusLabel,
+            },
+        ];
     }
 
-    get codexPillBadge(): string {
-        return this.pillBadge(this.codexStatus);
-    }
-
-    get cursorPillBadge(): string {
-        return this.pillBadge(this.cursorStatus);
+    /** 更新指示灯时复用原按钮，保留键盘焦点。 */
+    trackClient(_index: number, client: ClientOption): ClientPill {
+        return client.id;
     }
 
     get claudeConflict(): string {
@@ -622,27 +606,13 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         });
     }
 
-    get claudeSnippetLead(): string {
-        return t('clients.snippetMcp', { path: this.claude.configPath });
-    }
-
-    get codexSnippetLead(): string {
-        return t('clients.snippetFile', { path: this.codexStatus.configPath });
-    }
-
-    get cursorSnippetLead(): string {
-        return t('clients.snippetMcp', {
-            path: this.cursorStatus.configPath,
-        });
-    }
-
     refreshClaude(notify = false): void {
         this.claude = this.claudeDesktop.status();
 
         this.changed.emit();
 
         if (notify) {
-            this.toast.notice(`Claude Desktop:${this.claudeLabel}`);
+            this.toast.notice(`${t('clients.claudeName')}:${this.claudeLabel}`);
         }
     }
 
@@ -890,39 +860,26 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         return this.loopbackUrl;
     }
 
-    get publicUrlSaved(): string {
-        return (this.config.store.tabbyMcp?.publicMcpUrl || '').trim();
-    }
-
     get selectedMcpUrl(): string {
         let raw: string;
         if (this.addressKind === 'loopback') raw = this.loopbackUrl;
-        else if (this.addressKind === 'public')
-            raw = this.publicUrlSaved || this.publicUrlDraft.trim();
+        // 复制地址和提示词均使用输入框当前值，避免编辑后仍复制旧的已保存地址。
+        else if (this.addressKind === 'public') raw = this.publicUrlDraft.trim();
         else if (this.addressKind.startsWith('lan:')) raw = this.addressKind.slice(4);
         else raw = this.loopbackUrl;
         return normalizeMcpHttpUrl(raw);
     }
 
-    get publicUrlForDisplay(): string {
-        const raw = this.publicUrlSaved;
-        return raw ? normalizeMcpHttpUrl(raw) : '';
-    }
-
     get copyRemoteDisabled(): boolean {
-        return this.control.paused || this.httpProcess.status !== 'running';
+        return this.control.paused || this.httpProcess.status !== 'running' || !this.selectedMcpUrl;
     }
 
     get otherAvailable(): boolean {
         return !this.control.paused && this.httpProcess.status === 'running';
     }
 
-    get otherPillBadge(): string {
-        return this.otherAvailable ? t('clients.otherAvailable') : t('clients.otherUnavailable');
-    }
-
     get otherStatusLabel(): string {
-        return this.otherPillBadge;
+        return this.otherAvailable ? t('clients.otherAvailable') : t('clients.otherUnavailable');
     }
 
     get authPreview(): string {
@@ -950,7 +907,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         const tok = this.tokenPlain || '<YOUR_TOKEN>';
         const shown = this.tokenRevealed ? tok : maskToken(tok);
         return buildRemotePrompt({
-            mcpUrl: this.selectedMcpUrl || t('clients.noAddress'),
+            mcpUrl: this.selectedMcpUrl || '<MCP_URL>',
             token: shown,
             includeToken: true,
         });
@@ -985,10 +942,10 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         return `${base} — ${t(msg)}`;
     }
 
-    onAddressKindChange(): void {}
-
+    /** 保存公网接入地址并统一 /mcp 路径，不修改 HTTP 监听配置。 */
     savePublicUrl(): void {
-        const u = this.publicUrlDraft.trim();
+        const u = normalizeMcpHttpUrl(this.publicUrlDraft);
+        this.publicUrlDraft = u;
         this.config.store.tabbyMcp.publicMcpUrl = u;
         void this.config.save();
         if (u) {
@@ -1140,12 +1097,20 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         }
     }
 
-    private pillBadge(s: ClientStatus): string {
-        if (s.parseError) return t('clients.parseError');
-        if (s.conflict) return t('clients.pillConflict');
-        if (s.installed && s.stale) return t('clients.stale');
-        if (s.installed) return t('clients.connected');
-        return t('clients.notConnected');
+    /** 使用与详情卡一致的错误优先级，区分配置冲突和端点过期。 */
+    private localClientOption(
+        id: Exclude<ClientPill, 'other'>,
+        nameKey: string,
+        status: ClientStatus,
+    ): ClientOption {
+        const tone = clientStatusTone(status);
+        const labels = {
+            on: 'clients.connected',
+            off: 'clients.notConnected',
+            err: 'clients.parseError',
+            warn: status.conflict ? 'clients.pillConflict' : 'clients.stale',
+        };
+        return { id, nameKey, tone, label: t(labels[tone]) };
     }
 
     private labelOf(s: ClientStatus, text: { parseError: string; conflict: string }): string {

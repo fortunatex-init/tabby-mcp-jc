@@ -8,7 +8,6 @@ import {
     CODEX_SERVER_KEY,
     inspectCodexConfig,
     renderCodexInstall,
-    renderCodexSection,
     renderCodexUninstall,
 } from '../core/codex-config';
 import { getLocalMcpUrl, readBearerToken, readHttpPort } from '../core/http-endpoint';
@@ -160,9 +159,5 @@ export class CodexService {
                     : '',
             }),
         };
-    }
-
-    get configSnippet(): string {
-        return renderCodexSection(this.mcpUrl, this.bearerToken).join('\n');
     }
 }

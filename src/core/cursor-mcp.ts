@@ -119,7 +119,7 @@ function shapeError(json: any): string | null {
     return null;
 }
 
-export function buildCursorEntry(
+function buildCursorEntry(
     url: string,
     token: string,
 ): {

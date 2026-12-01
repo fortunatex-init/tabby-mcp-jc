@@ -1,6 +1,6 @@
 import {
-    DEFAULT_HTTP_PORT,
     getLocalMcpUrl,
+    preferredHttpPort,
     readBearerToken,
     resolveHttpBindHost,
     writeHttpPort,
@@ -16,7 +16,7 @@ function log(msg: string): void {
 async function main(): Promise<void> {
     clearPauseOnStartup();
 
-    const preferred = Number(process.env.TABBY_MCP_HTTP_PORT) || DEFAULT_HTTP_PORT;
+    const preferred = preferredHttpPort();
     const bindHost = resolveHttpBindHost(process.env.TABBY_MCP_HTTP_HOST);
     const server = createStreamableHttpServer(log);
 

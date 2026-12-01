@@ -120,11 +120,7 @@ export class McpServerService {
         }
 
         this.setStatus('stopped', '');
-        this.httpProcess.stop({ excludePid: process.pid });
-
-        if (!closed.length) {
-            return Promise.resolve();
-        }
+        closed.push(this.httpProcess.stop());
         return Promise.race([
             Promise.all(closed).then(() => undefined),
             new Promise<void>(resolve => {
