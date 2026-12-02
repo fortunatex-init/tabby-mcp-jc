@@ -1,7 +1,8 @@
 import { ApplicationRef, Injector, NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { CdkTreeModule } from '@angular/cdk/tree';
+import { DragDropModule } from '@angular/cdk/drag-drop';
+import { CdkMenuModule } from '@angular/cdk/menu';
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import { take } from 'rxjs/operators';
 import { ConfigProvider, ConfigService, HotkeyProvider, ToolbarButtonProvider } from 'tabby-core';
@@ -35,7 +36,7 @@ import { SkillCreateModalComponent } from './components/skillCreateModal.compone
 import { TabbyMcpSkillsTabComponent } from './components/settings/skillsTab.component';
 
 @NgModule({
-    imports: [CommonModule, FormsModule, NgbModule, CdkTreeModule],
+    imports: [CommonModule, FormsModule, NgbModule, DragDropModule, CdkMenuModule],
     providers: [
         { provide: ConfigProvider, useClass: TabbyMcpConfigProvider, multi: true },
         { provide: SettingsTabProvider, useClass: TabbyMcpSettingsTabProvider, multi: true },

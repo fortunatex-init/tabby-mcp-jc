@@ -1,4 +1,11 @@
-import { Component, EventEmitter, NgZone, OnDestroy, Output, ViewEncapsulation } from '@angular/core';
+import {
+    Component,
+    EventEmitter,
+    NgZone,
+    OnDestroy,
+    Output,
+    ViewEncapsulation,
+} from '@angular/core';
 import { Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
@@ -71,7 +78,6 @@ type AuditRow = AuditEntry & { ts?: string };
 
         <div class="mcp-table-wrap" *ngIf="!loading && filteredEntries.length">
             <table class="table table-sm table-striped table-bordered align-middle mb-0">
-
                 <thead>
                     <tr class="text-nowrap text-center">
                         <th>{{ 'audit.time' | mcpT }}</th>
@@ -85,10 +91,7 @@ type AuditRow = AuditEntry & { ts?: string };
                 </thead>
                 <tbody>
                     <tr *ngFor="let e of filteredEntries">
-                        <td
-                            class="text-nowrap text-center small"
-                            [attr.title]="absoluteTime(e)"
-                        >
+                        <td class="text-nowrap text-center small" [attr.title]="absoluteTime(e)">
                             {{ relativeTime(e) }}
                         </td>
                         <td class="text-nowrap text-center small">{{ e.caller || '-' }}</td>
@@ -169,7 +172,8 @@ export class TabbyMcpAuditTabComponent implements OnDestroy {
             if (this.filterResult && e.result !== this.filterResult) return false;
             if (this.filterCaller && (e.caller || '') !== this.filterCaller) return false;
             if (q) {
-                const hay = `${e.text || ''} ${e.explanation || ''} ${e.tool || ''} ${e.caller || ''} ${e.tabTitle || ''}`.toLowerCase();
+                const hay =
+                    `${e.text || ''} ${e.explanation || ''} ${e.tool || ''} ${e.caller || ''} ${e.tabTitle || ''}`.toLowerCase();
                 if (!hay.includes(q)) return false;
             }
             return true;

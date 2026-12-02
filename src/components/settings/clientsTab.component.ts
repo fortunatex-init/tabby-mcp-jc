@@ -84,6 +84,7 @@ interface ClientOption {
                 display: flex;
                 flex-wrap: wrap;
                 gap: 4px;
+                margin-bottom: 16px;
             }
             .mcp-client-pills .nav-item,
             .mcp-client-pills .nav-link {
@@ -149,21 +150,6 @@ interface ClientOption {
                 border-radius: 1px;
                 background: var(--bs-danger);
             }
-            .mcp-client-legend {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 4px 17px;
-                margin: 10px 0 16px;
-                padding-top: 9px;
-                border-top: 1px solid color-mix(in srgb, var(--bs-body-color) 14%, transparent);
-                color: color-mix(in srgb, var(--bs-body-color) 72%, transparent);
-                font-size: 12px;
-            }
-            .mcp-client-legend > span {
-                display: inline-flex;
-                align-items: center;
-                gap: 7px;
-            }
             .btn.btn-primary:disabled,
             .btn.btn-outline-secondary:disabled {
                 opacity: 0.45;
@@ -197,24 +183,6 @@ interface ClientOption {
                 </button>
             </li>
         </ul>
-        <div class="mcp-client-legend">
-            <span>
-                <i class="mcp-client-signal on" aria-hidden="true"></i>
-                {{ 'clients.connected' | mcpT }}
-            </span>
-            <span>
-                <i class="mcp-client-signal off" aria-hidden="true"></i>
-                {{ 'clients.notConnected' | mcpT }}
-            </span>
-            <span>
-                <i
-                    class="mcp-client-signal"
-                    [ngClass]="otherAvailable ? 'ready' : 'unavailable'"
-                    aria-hidden="true"
-                ></i>
-                {{ otherStatusLabel }}
-            </span>
-        </div>
 
         <mcp-client-card
             *ngIf="clientPill === 'claude'"
@@ -762,11 +730,12 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         }
     }
 
+    /** 重新读取兼容配置，并使用客户端当前名称提示状态。 */
     refreshCursor(notify = false): void {
         this.cursorStatus = this.cursorClient.status();
         this.changed.emit();
         if (notify) {
-            this.toast.notice(`Cursor:${this.cursorLabel}`);
+            this.toast.notice(`${t('clients.cursorName')}:${this.cursorLabel}`);
         }
     }
 

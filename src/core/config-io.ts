@@ -51,8 +51,7 @@ export function writeAtomic(p: string, text: string): void {
     } catch (e) {
         try {
             fs.unlinkSync(tmp);
-        } catch {
-        }
+        } catch {}
         throw e;
     }
 }

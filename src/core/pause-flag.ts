@@ -37,8 +37,7 @@ export function setPaused(paused: boolean): void {
     } else {
         try {
             fs.unlinkSync(p);
-        } catch {
-        }
+        } catch {}
     }
 }
 

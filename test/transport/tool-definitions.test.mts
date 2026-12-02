@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { TOOL_DEFINITIONS } from '../../src/core/tool-definitions.ts';
+import { SERVER_INSTRUCTIONS } from '../../src/core/server-info.ts';
 
 const byName = (name: string) => TOOL_DEFINITIONS.find(d => d.name === name);
 
@@ -31,6 +32,17 @@ test('共享技能工具不要求终端标签，保存要求修改说明且每�
     assert.match(byName('save_skill').description, /不记录修改历史/);
     assert.equal(byName('read_skill').inputSchema.properties.path.type, 'string');
     assert.equal(byName('save_skill').inputSchema.properties.expected_revision.type, 'string');
+});
+
+test('模型可从初始化说明和工具描述找到 MCP使用指南的兼容路径', () => {
+    assert.match(SERVER_INSTRUCTIONS, /read_skill\(path: "SKILL\.md"\).*MCP使用指南/);
+    for (const description of [
+        byName('list_skills').description,
+        byName('read_skill').inputSchema.properties.path.description,
+    ]) {
+        assert.ok(description.includes('MCP使用指南'));
+        assert.ok(description.includes('SKILL.md'));
+    }
 });
 
 test('两个传输工具要求标签和两端路径，并描述独立的默认关闭权限', () => {

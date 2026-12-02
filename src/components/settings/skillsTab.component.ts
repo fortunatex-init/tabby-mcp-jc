@@ -10,11 +10,12 @@ import {
 } from '@angular/core';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { NestedTreeControl } from '@angular/cdk/tree';
-import { ArrayDataSource } from '@angular/cdk/collections';
+import { CdkDrag, CdkDragDrop, CdkDropList } from '@angular/cdk/drag-drop';
 import { marked } from 'marked';
 import { Subscription } from 'rxjs';
 
 import { SkillService } from '../../services/skill.service';
+import { BASE_SKILL_NAME, BASE_SKILL_PATH } from '../../core/base-skill';
 import { ConfirmService } from '../../services/confirm.service';
 import { ToastService } from '../../services/toast.service';
 import { t } from '../../i18n/t';
@@ -69,8 +70,26 @@ interface SkillTreeNode {
             .mcp-skills-tree-search {
                 padding: 10px 10px 0;
             }
-            .mcp-skills-more.dropdown-toggle::after {
-                display: none;
+            /* Tabby 没有加载 CDK Overlay 样式。菜单需脱离可滚动的技能树，按视口定位。 */
+            .cdk-overlay-container:has(.mcp-skills-context-menu) {
+                position: fixed;
+                inset: 0;
+                z-index: 1000;
+                pointer-events: none;
+            }
+            .cdk-overlay-connected-position-bounding-box:has(.mcp-skills-context-menu) {
+                position: absolute;
+                display: flex;
+                flex-direction: column;
+            }
+            .cdk-overlay-pane:has(> .mcp-skills-context-menu) {
+                position: absolute;
+                display: flex;
+                pointer-events: auto;
+            }
+            .mcp-skills-context-menu {
+                position: static;
+                margin: 0;
             }
             .mcp-skills-tree {
                 display: block;
@@ -79,10 +98,6 @@ interface SkillTreeNode {
                 min-height: 0;
                 overflow: auto;
                 background: transparent;
-            }
-            .mcp-skills-tree cdk-tree-node,
-            .mcp-skills-tree cdk-nested-tree-node {
-                display: block;
             }
             .mcp-skills-tree-row {
                 display: flex;
@@ -94,9 +109,6 @@ interface SkillTreeNode {
             .mcp-skills-tree-row.selected {
                 background: rgba(13, 110, 253, 0.16);
                 border-left-color: var(--bs-primary);
-            }
-            .mcp-skills-tree-row:hover:not(.selected) {
-                background: rgba(127, 127, 127, 0.12);
             }
             .mcp-skills-tree-row > .btn {
                 background: transparent !important;
@@ -116,6 +128,26 @@ interface SkillTreeNode {
                 text-align: left;
                 white-space: nowrap;
                 padding: 5px;
+            }
+            .mcp-skills-drag-handle {
+                flex: 0 0 22px;
+                padding: 5px 3px;
+                cursor: grab;
+                opacity: 0.5;
+            }
+            .mcp-skills-drag-handle:active {
+                cursor: grabbing;
+            }
+            .mcp-skills-drag-preview {
+                padding: 7px 12px;
+                border: 1px solid var(--bs-border-color, #777);
+                border-radius: 5px;
+                background: var(--bs-body-bg, #252525);
+                color: var(--bs-body-color, #eee);
+                box-shadow: 0 3px 10px #0004;
+            }
+            .mcp-skills-tree .cdk-drag-placeholder {
+                opacity: 0.3;
             }
             .mcp-skills-tree-children {
                 margin-left: 16px;
@@ -249,50 +281,6 @@ interface SkillTreeNode {
                     >
                         <i class="fas fa-rotate"></i>
                     </button>
-                    <button
-                        class="btn btn-sm btn-ghost"
-                        *ngIf="selectedNode?.kind === 'directory'"
-                        [disabled]="!canCreate"
-                        (click)="create()"
-                        [title]="'skills.create' | mcpT"
-                        [attr.aria-label]="'skills.create' | mcpT"
-                    >
-                        <i class="fas fa-plus"></i>
-                    </button>
-                    <div ngbDropdown placement="bottom-end" *ngIf="selectedNode?.path">
-                        <button
-                            class="btn btn-sm btn-ghost mcp-skills-more"
-                            ngbDropdownToggle
-                            [disabled]="busy || !selectedNode"
-                            [title]="'skills.moreActions' | mcpT"
-                            [attr.aria-label]="'skills.moreActions' | mcpT"
-                        >
-                            <i class="fas fa-ellipsis"></i>
-                        </button>
-                        <div ngbDropdownMenu>
-                            <div
-                                class="dropdown-header small"
-                                style="max-width: 240px; overflow-wrap: anywhere; white-space: normal;"
-                            >
-                                {{ selectedNode?.name }}
-                            </div>
-                            <button
-                                ngbDropdownItem
-                                [disabled]="!canModifySelected"
-                                (click)="beginRename()"
-                            >
-                                <i class="fas fa-pen me-2"></i>{{ 'skills.rename' | mcpT }}
-                            </button>
-                            <button
-                                ngbDropdownItem
-                                class="text-danger"
-                                [disabled]="!canModifySelected"
-                                (click)="removeSelected()"
-                            >
-                                <i class="fas fa-trash me-2"></i>{{ 'skills.delete' | mcpT }}
-                            </button>
-                        </div>
-                    </div>
                 </div>
                 <div class="mcp-skills-tree-search">
                     <input
@@ -304,77 +292,183 @@ interface SkillTreeNode {
                         [attr.aria-label]="'skills.search' | mcpT"
                     />
                 </div>
-                <cdk-tree
+                <div
                     class="mcp-skills-tree"
-                    [dataSource]="dataSource"
-                    [treeControl]="treeControl"
+                    role="tree"
                     [attr.aria-label]="'skills.files' | mcpT"
+                    [cdkContextMenuTriggerFor]="treeBackgroundMenu"
+                    [cdkContextMenuDisabled]="busy"
                 >
-                    <cdk-tree-node
-                        *cdkTreeNodeDef="let node"
-                        role="treeitem"
-                        [attr.aria-selected]="isSelected(node)"
-                        [attr.aria-current]="isSelected(node) ? 'true' : null"
+                    <ng-container
+                        *ngTemplateOutlet="skillNodes; context: { $implicit: visibleNodes }"
+                    ></ng-container>
+                </div>
+                <ng-template #treeBackgroundMenu>
+                    <div
+                        cdkMenu
+                        class="dropdown-menu show mcp-skills-context-menu"
+                        [attr.aria-label]="'skills.files' | mcpT"
                     >
-                        <div class="mcp-skills-tree-row" [class.selected]="isSelected(node)">
-                            <span class="mcp-skills-tree-spacer"></span>
-                            <button
-                                class="btn btn-sm btn-ghost mcp-skills-tree-name"
-                                [disabled]="busy"
-                                (click)="select(node)"
-                                [title]="node.path"
-                            >
-                                <i class="fas fa-file-lines me-2"></i>{{ node.name }}
-                            </button>
-                        </div>
-                    </cdk-tree-node>
-                    <cdk-nested-tree-node
-                        *cdkTreeNodeDef="let node; when: hasChildren"
-                        role="treeitem"
-                        [attr.aria-selected]="isSelected(node)"
-                        [attr.aria-current]="isSelected(node) ? 'true' : null"
-                    >
-                        <div class="mcp-skills-tree-row" [class.selected]="isSelected(node)">
-                            <button
-                                class="btn btn-sm btn-ghost mcp-skills-tree-toggle"
-                                cdkTreeNodeToggle
-                                [attr.aria-expanded]="treeControl.isExpanded(node)"
-                                [attr.aria-label]="
-                                    (treeControl.isExpanded(node)
-                                        ? 'skills.collapseFolder'
-                                        : 'skills.expandFolder'
-                                    ) | mcpT
-                                "
-                            >
-                                <i
-                                    class="fas"
-                                    [class.fa-chevron-right]="!treeControl.isExpanded(node)"
-                                    [class.fa-chevron-down]="treeControl.isExpanded(node)"
-                                ></i>
-                            </button>
-                            <button
-                                class="btn btn-sm btn-ghost mcp-skills-tree-name"
-                                [disabled]="busy"
-                                (click)="select(node)"
-                                [title]="node.path"
-                            >
-                                <i
-                                    class="fas me-2"
-                                    [class.fa-folder]="!treeControl.isExpanded(node)"
-                                    [class.fa-folder-open]="treeControl.isExpanded(node)"
-                                ></i
-                                >{{ node.name }}
-                            </button>
-                        </div>
-                        <div
-                            class="mcp-skills-tree-children"
-                            role="group"
-                            [class.mcp-skills-tree-hidden]="!treeControl.isExpanded(node)"
+                        <button
+                            type="button"
+                            cdkMenuItem
+                            class="dropdown-item"
+                            (cdkMenuItemTriggered)="create('')"
                         >
-                            <ng-container cdkTreeNodeOutlet></ng-container>
+                            <i class="fas fa-plus me-2"></i>{{ 'skills.create' | mcpT }}
+                        </button>
+                    </div>
+                </ng-template>
+                <ng-template #nodeMenu let-node="node">
+                    <div
+                        cdkMenu
+                        class="dropdown-menu show mcp-skills-context-menu"
+                        [attr.aria-label]="node.name"
+                    >
+                        <button
+                            *ngIf="node.path === guidePath; else commonNodeActions"
+                            type="button"
+                            cdkMenuItem
+                            class="dropdown-item"
+                            (cdkMenuItemTriggered)="restoreGuide()"
+                        >
+                            <i class="fas fa-rotate-left me-2"></i
+                            >{{ 'skills.restoreGuide' | mcpT }}
+                        </button>
+                        <ng-template #commonNodeActions>
+                            <button
+                                *ngIf="node.kind === 'directory'"
+                                type="button"
+                                cdkMenuItem
+                                class="dropdown-item"
+                                (cdkMenuItemTriggered)="create(node.path)"
+                            >
+                                <i class="fas fa-plus me-2"></i>{{ 'skills.create' | mcpT }}
+                            </button>
+                            <button
+                                type="button"
+                                cdkMenuItem
+                                class="dropdown-item"
+                                (cdkMenuItemTriggered)="beginEdit(node)"
+                            >
+                                <i class="fas fa-pen me-2"></i>{{ 'skills.edit' | mcpT }}
+                            </button>
+                            <button
+                                type="button"
+                                cdkMenuItem
+                                class="dropdown-item text-danger"
+                                (cdkMenuItemTriggered)="removeNode(node)"
+                            >
+                                <i class="fas fa-trash me-2"></i>{{ 'skills.delete' | mcpT }}
+                            </button>
+                        </ng-template>
+                    </div>
+                </ng-template>
+                <ng-template #skillNodes let-nodes>
+                    <div
+                        cdkDropList
+                        [cdkDropListData]="nodes"
+                        [cdkDropListDisabled]="busy"
+                        [cdkDropListSortPredicate]="canSortAt"
+                        (cdkDropListDropped)="reorder($event)"
+                        role="group"
+                    >
+                        <div
+                            *ngFor="let node of nodes"
+                            class="mcp-skills-tree-node"
+                            cdkDrag
+                            [cdkDragData]="node"
+                            [cdkDragDisabled]="node.path === guidePath"
+                            role="treeitem"
+                            [attr.aria-selected]="node.kind === 'file' ? isSelected(node) : null"
+                            [attr.aria-current]="isSelected(node) ? 'true' : null"
+                            [attr.aria-expanded]="
+                                node.kind === 'directory' ? treeControl.isExpanded(node) : null
+                            "
+                        >
+                            <div
+                                class="mcp-skills-tree-row"
+                                [class.selected]="isSelected(node)"
+                                [cdkContextMenuTriggerFor]="nodeMenu"
+                                [cdkContextMenuTriggerData]="{ node: node }"
+                                [cdkContextMenuDisabled]="busy"
+                            >
+                                <button
+                                    *ngIf="node.kind === 'directory'"
+                                    type="button"
+                                    class="btn btn-sm btn-ghost mcp-skills-tree-toggle"
+                                    (click)="treeControl.toggle(node)"
+                                    [attr.aria-expanded]="treeControl.isExpanded(node)"
+                                    [attr.aria-label]="
+                                        (treeControl.isExpanded(node)
+                                            ? 'skills.collapseFolder'
+                                            : 'skills.expandFolder'
+                                        ) | mcpT
+                                    "
+                                >
+                                    <i
+                                        class="fas"
+                                        [class.fa-chevron-right]="!treeControl.isExpanded(node)"
+                                        [class.fa-chevron-down]="treeControl.isExpanded(node)"
+                                    ></i>
+                                </button>
+                                <span
+                                    *ngIf="node.kind === 'file'"
+                                    class="mcp-skills-tree-spacer"
+                                ></span>
+                                <button
+                                    type="button"
+                                    class="btn btn-sm btn-ghost mcp-skills-tree-name"
+                                    [disabled]="busy"
+                                    (click)="select(node)"
+                                    [title]="node.path"
+                                >
+                                    <i
+                                        class="fas me-2"
+                                        [class.fa-file-lines]="node.kind === 'file'"
+                                        [class.fa-folder]="
+                                            node.kind === 'directory' &&
+                                            !treeControl.isExpanded(node)
+                                        "
+                                        [class.fa-folder-open]="
+                                            node.kind === 'directory' &&
+                                            treeControl.isExpanded(node)
+                                        "
+                                    ></i
+                                    >{{ node.name }}
+                                </button>
+                                <button
+                                    *ngIf="node.path !== guidePath"
+                                    type="button"
+                                    class="btn btn-sm btn-ghost mcp-skills-drag-handle"
+                                    cdkDragHandle
+                                    [disabled]="busy"
+                                    [title]="'skills.dragSort' | mcpT"
+                                    [attr.aria-label]="'skills.dragSort' | mcpT"
+                                >
+                                    <i class="fas fa-grip-vertical"></i>
+                                </button>
+                            </div>
+                            <ng-template cdkDragPreview
+                                ><div class="mcp-skills-drag-preview">
+                                    {{ node.name }}
+                                </div></ng-template
+                            >
+                            <div
+                                *ngIf="node.kind === 'directory'"
+                                class="mcp-skills-tree-children"
+                                [class.mcp-skills-tree-hidden]="!treeControl.isExpanded(node)"
+                            >
+                                <ng-container
+                                    *ngTemplateOutlet="
+                                        skillNodes;
+                                        context: { $implicit: node.children || [] }
+                                    "
+                                ></ng-container>
+                            </div>
                         </div>
-                    </cdk-nested-tree-node>
-                </cdk-tree>
+                    </div>
+                </ng-template>
                 <p class="small text-muted px-3" *ngIf="!loading && !visibleNodes.length">
                     {{ (search ? 'skills.noMatches' : 'skills.empty') | mcpT }}
                 </p>
@@ -392,8 +486,8 @@ interface SkillTreeNode {
             ></div>
             <section class="mcp-skills-document">
                 <div class="mcp-skills-document-toolbar" *ngIf="openPath">
-                    <span class="mcp-skills-path mcp-mono small"
-                        >{{ openPath
+                    <span class="mcp-skills-path mcp-mono small" [title]="openPath"
+                        >{{ openPath === guidePath ? guideName : openPath
                         }}<span
                             class="text-warning ms-1"
                             *ngIf="dirty"
@@ -469,10 +563,10 @@ interface SkillTreeNode {
     `,
 })
 export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDestroy {
+    readonly guidePath = BASE_SKILL_PATH;
+    readonly guideName = BASE_SKILL_NAME;
     readonly treeControl = new NestedTreeControl<SkillTreeNode>(node => node.children || []);
-    dataSource = new ArrayDataSource<SkillTreeNode>([]);
     visibleNodes: SkillTreeNode[] = [];
-    selectedNode: SkillTreeNode | null = null;
     search = '';
     openPath = '';
     draft = '';
@@ -487,7 +581,6 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
     private subscription?: Subscription;
     private refreshId = 0;
     private destroyed = false;
-    private treeInitialized = false;
     treeWidth = 260;
     @ViewChild('layout') layoutRef?: ElementRef<HTMLElement>;
     private resizeObserver?: ResizeObserver;
@@ -538,30 +631,30 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
     get dirty(): boolean {
         return this.draft !== this.original;
     }
-    get canCreate(): boolean {
-        return !this.busy && this.selectedNode?.kind === 'directory';
-    }
-    get canModifySelected(): boolean {
-        return !this.busy && !!this.selectedNode?.path;
-    }
     get columns(): string {
         return `${this.treeWidth}px 5px minmax(0, 1fr)`;
     }
-    hasChildren = (_: number, node: SkillTreeNode): boolean => node.kind === 'directory';
 
-    /** 选中状态只匹配节点自身路径，不随祖先目录的选中状态传播。 */
+    /** 高亮当前打开的文件。文件夹只有展开和收起状态。 */
     isSelected(node: SkillTreeNode): boolean {
-        return this.selectedNode?.path === node.path;
+        return node.kind === 'file' && this.openPath === node.path;
     }
 
-    /** 树刷新不读取编辑区，来自模型的变更不能悄悄替换用户草稿。 */
+    /** 指南的结构受保护。 */
+    private canModify(node: SkillTreeNode): boolean {
+        return !this.busy && !!node.path && node.path !== this.guidePath;
+    }
+
+    /** 直接展示技能根目录的子节点；刷新不读取编辑区或替换用户草稿。 */
     async refreshTree(): Promise<void> {
         const request = ++this.refreshId;
         this.loading = true;
         try {
             const nodes = await this.skills.list();
             if (this.destroyed || request !== this.refreshId) return;
-            this.nodes = [{ name: 'skills', path: '', kind: 'directory', children: nodes }];
+            this.nodes = nodes.map(node =>
+                node.path === this.guidePath ? { ...node, name: this.guideName } : node,
+            );
             this.applyFilter();
         } catch (error) {
             if (request === this.refreshId) this.showError(error);
@@ -570,52 +663,102 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
         }
     }
 
-    /** 过滤时保留祖先目录，并按相对路径恢复克隆节点的展开状态。 */
+    /** 过滤时保留祖先目录，递归模板为每级创建独立拖动列表，并恢复节点展开状态。 */
     applyFilter(): void {
         const expanded = new Set(this.treeControl.expansionModel.selected.map(node => node.path));
         const query = this.search.trim().toLocaleLowerCase();
         const filter = (nodes: SkillTreeNode[]): SkillTreeNode[] =>
             nodes.flatMap(node => {
                 const children = node.children ? filter(node.children) : undefined;
-                if (query && !node.path.toLocaleLowerCase().includes(query) && !children?.length)
+                if (
+                    query &&
+                    !node.path.toLocaleLowerCase().includes(query) &&
+                    !node.name.toLocaleLowerCase().includes(query) &&
+                    !children?.length
+                )
                     return [];
                 return [{ ...node, children }];
             });
         this.visibleNodes = filter(this.nodes);
         this.treeControl.collapseAll();
         this.treeControl.dataNodes = this.visibleNodes;
-        this.dataSource = new ArrayDataSource(this.visibleNodes);
         const visit = (nodes: SkillTreeNode[]) =>
             nodes.forEach(node => {
-                if (query || expanded.has(node.path) || (!this.treeInitialized && node.path === ''))
-                    this.treeControl.expand(node);
+                if (query || expanded.has(node.path)) this.treeControl.expand(node);
                 if (node.children) visit(node.children);
             });
         visit(this.visibleNodes);
-        if (this.nodes.length) this.treeInitialized = true;
-        if (this.selectedNode) this.selectedNode = this.find(this.nodes, this.selectedNode.path);
     }
 
-    /** 用户明确同意丢弃草稿后才切换文件；busy 同时串行化异步读取。 */
+    /** 在拖动预览和最终落点均保留根指南的位置。 */
+    readonly canSortAt = (
+        index: number,
+        drag: CdkDrag<SkillTreeNode>,
+        list: CdkDropList<SkillTreeNode[]>,
+    ): boolean => drag.data?.path !== this.guidePath && list.data[index]?.path !== this.guidePath;
+
+    /** 仅重排同一列表；搜索时把可见项的新顺序放回原有槽位，隐藏项保持原位。 */
+    async reorder(event: CdkDragDrop<SkillTreeNode[]>): Promise<void> {
+        if (
+            this.busy ||
+            !event.isPointerOverContainer ||
+            event.previousContainer !== event.container ||
+            event.previousIndex === event.currentIndex
+        )
+            return;
+        const visible = event.container.data;
+        const source = visible[event.previousIndex];
+        if (
+            !source ||
+            source.path !== event.item.data?.path ||
+            event.currentIndex < 0 ||
+            event.currentIndex >= visible.length ||
+            !this.canSortAt(event.currentIndex, event.item, event.container)
+        )
+            return;
+        const parent = this.parentOf(source.path);
+        const siblings = parent ? this.find(this.nodes, parent)?.children : this.nodes;
+        if (!siblings || visible.some(node => this.parentOf(node.path) !== parent)) return;
+        const paths = visible.map(node => node.path);
+        const visibleSet = new Set(paths);
+        if (siblings.filter(node => visibleSet.has(node.path)).length !== paths.length) return;
+        paths.splice(event.currentIndex, 0, paths.splice(event.previousIndex, 1)[0]);
+        let index = 0;
+        const orderedPaths = siblings.map(node =>
+            visibleSet.has(node.path) ? paths[index++] : node.path,
+        );
+        this.busy = true;
+        try {
+            await this.skills.reorder(parent, orderedPaths);
+            await this.refreshTree();
+            this.error = '';
+        } catch (error) {
+            this.showError(error);
+            await this.refreshTree();
+        } finally {
+            this.busy = false;
+        }
+    }
+
+    /** 点击文件夹名称时切换展开状态，切换文件前先保护未保存的草稿。 */
     async select(node: SkillTreeNode): Promise<void> {
         if (this.busy) return;
         if (node.kind === 'directory') {
-            this.selectedNode = node;
+            this.treeControl.toggle(node);
             return;
         }
-        if (node.path === this.openPath) {
-            this.selectedNode = node;
-            return;
-        }
+        if (node.path === this.openPath) return;
         this.busy = true;
         try {
             if (!(await this.allowDiscard())) return;
             await this.loadFile(node.path);
-            this.selectedNode = node;
         } catch (error) {
             this.showError(error);
         } finally {
-            this.busy = false;
+            // 原生 async 文件读取完成后显式回到 Angular，立即显示选中状态和预览。
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
@@ -673,14 +816,49 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
         }
     }
 
-    /** 只有显式选中的文件夹可创建；弹窗取消和拒绝丢稿都不会写文件。 */
-    async create(): Promise<void> {
-        if (!this.canCreate) return;
-        const parent = this.selectedNode!.path;
+    /** 通过右键恢复固定指南，只有当前打开指南时才回填编辑区。 */
+    async restoreGuide(): Promise<void> {
+        if (this.busy) return;
+        const guideIsOpen = this.openPath === this.guidePath;
+        this.busy = true;
+        try {
+            const expectedRevision = guideIsOpen
+                ? this.revision
+                : (await this.skills.read(this.guidePath)).revision;
+            const ok = await this.confirm.ask(
+                'skills.restoreGuideTitle',
+                t(
+                    guideIsOpen && this.dirty
+                        ? 'skills.restoreGuideDraftBody'
+                        : 'skills.restoreGuideBody',
+                ),
+                'skills.restoreGuide',
+                true,
+            );
+            if (!ok) return;
+            await this.skills.restoreGuide(expectedRevision);
+            if (guideIsOpen) await this.loadFile(this.guidePath);
+            this.error = '';
+            this.toast.success('skills.guideRestored');
+        } catch (error) {
+            this.showError(error);
+            await this.refreshTree();
+        } finally {
+            this.zone.run(() => {
+                this.busy = false;
+            });
+        }
+    }
+
+    /** 默认使用右键点到的文件夹，树空白区域传空路径表示根目录。 */
+    async create(defaultParent: string): Promise<void> {
+        if (this.busy) return;
+        const parentDirectories = this.parentDirectories();
+        if (!parentDirectories.includes(defaultParent)) return;
         this.busy = true;
         try {
             const ref = this.modal.open(SkillCreateModalComponent, mcpModalOptions('primary'));
-            ref.componentInstance.parentPath = parent;
+            Object.assign(ref.componentInstance, { parentPath: defaultParent, parentDirectories });
             let request: SkillCreateRequest;
             try {
                 request = await ref.result;
@@ -693,6 +871,11 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
                 this.error = t('skills.invalidName');
                 return;
             }
+            const parent = request.parentPath;
+            if (!parentDirectories.includes(parent)) {
+                this.error = t('skills.invalidParentDirectory');
+                return;
+            }
             if (request.kind === 'file' && !(await this.allowDiscard())) return;
             const newPath = [parent, name].filter(Boolean).join('/');
             if (request.kind === 'file') {
@@ -702,28 +885,31 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
             } else await this.skills.createDirectory(newPath);
             await this.refreshTree();
             this.expandDirectoryPath(parent);
-            this.selectedNode = this.find(this.nodes, newPath) || this.find(this.nodes, parent);
             this.error = '';
         } catch (error) {
             this.showError(error);
             await this.refreshTree();
         } finally {
-            this.busy = false;
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
-    /** 弹窗确认前固定路径与版本，取消或拒绝丢稿不会发起重命名。 */
-    async beginRename(): Promise<void> {
-        if (!this.canModifySelected) return;
-        const target = { ...this.selectedNode! };
+    /** 固定原节点类型及版本，确认名称与上级文件夹后统一移动，保留草稿保护。 */
+    async beginEdit(node: SkillTreeNode): Promise<void> {
+        if (!this.canModify(node)) return;
+        const target = { ...node };
         const parent = this.parentOf(target.path);
+        const parentDirectories = this.parentDirectories(target);
         this.busy = true;
         try {
             const ref = this.modal.open(SkillCreateModalComponent, mcpModalOptions('primary'));
             Object.assign(ref.componentInstance, {
-                mode: 'rename',
+                mode: 'edit',
                 parentPath: parent,
-                name: target.name,
+                parentDirectories,
+                name: target.kind === 'file' ? target.name.replace(/\.md$/i, '') : target.name,
                 originalName: target.name,
                 kind: target.kind,
             });
@@ -733,34 +919,40 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
             } catch {
                 return;
             }
-            const name = request?.name?.trim();
+            if (!request || request.kind !== target.kind) return;
+            const name = request.name?.trim();
             if (!name || name === '.' || name === '..' || /[\\/]/.test(name)) {
                 this.error = t('skills.invalidName');
                 return;
             }
-            if (name === target.name) return;
-            const newPath = [parent, name].filter(Boolean).join('/');
+            const newParent = request.parentPath;
+            if (!parentDirectories.includes(newParent)) {
+                this.error = t('skills.invalidParentDirectory');
+                return;
+            }
+            const newPath = [newParent, name].filter(Boolean).join('/');
+            if (newPath === target.path) return;
             const affectsOpen = this.containsOpen(target.path);
             if (affectsOpen && !(await this.allowDiscard())) return;
             await this.skills.rename(target.path, newPath, target.revision);
             if (affectsOpen) await this.loadFile(newPath + this.openPath.slice(target.path.length));
             await this.refreshTree();
-            this.expandDirectoryPath(parent);
-            const node = this.find(this.nodes, newPath);
-            this.selectedNode = node;
+            this.expandDirectoryPath(newParent);
             this.error = '';
         } catch (error) {
             this.showError(error);
             await this.refreshTree();
         } finally {
-            this.busy = false;
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
     /** 删除影响当前文件或其祖先时，另外保护尚未保存的编辑内容。 */
-    async removeSelected(): Promise<void> {
-        if (!this.canModifySelected) return;
-        const target = { ...this.selectedNode! };
+    async removeNode(node: SkillTreeNode): Promise<void> {
+        if (!this.canModify(node)) return;
+        const target = { ...node };
         this.busy = true;
         try {
             const ok = await this.confirm.ask(
@@ -784,14 +976,15 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
                 this.previewHtml = '';
                 this.editing = false;
             }
-            this.selectedNode = null;
             await this.refreshTree();
             this.error = '';
         } catch (error) {
             this.showError(error);
             await this.refreshTree();
         } finally {
-            this.busy = false;
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
@@ -894,6 +1087,27 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
         visit(this.visibleNodes);
     }
 
+    /** 从完整树生成目录选项，编辑文件夹时排除自身及后代。 */
+    private parentDirectories(target?: SkillTreeNode): string[] {
+        const directories = new Set<string>(['']);
+        const visit = (nodes: SkillTreeNode[]) => {
+            for (const node of nodes) {
+                if (node.kind !== 'directory') continue;
+                if (
+                    target?.kind === 'directory' &&
+                    (node.path === target.path || node.path.startsWith(target.path + '/'))
+                )
+                    continue;
+                directories.add(node.path);
+                visit(node.children || []);
+            }
+        };
+        visit(this.nodes);
+        if (target) directories.add(this.parentOf(target.path));
+        return [...directories];
+    }
+
+    /** 获取节点在技能根目录内的父路径，根目录用空字符串表示。 */
     private parentOf(relativePath: string): string {
         return relativePath.includes('/')
             ? relativePath.slice(0, relativePath.lastIndexOf('/'))

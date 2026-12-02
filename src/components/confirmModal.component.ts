@@ -11,7 +11,6 @@ import { t } from '../i18n/t';
         MCP_MODAL_STYLES,
         MCP_UI_STYLES,
         `
-
             .mcp-countdown-bar {
                 height: 3px;
                 margin: 0 18px 10px;
@@ -30,7 +29,6 @@ import { t } from '../i18n/t';
         `,
     ],
     template: `
-
         <div
             class="alert alert-warning rounded-0 border-0 mb-0 py-2 px-3 small d-flex align-items-center"
             *ngIf="reasonText"
@@ -41,13 +39,15 @@ import { t } from '../i18n/t';
 
         <div class="modal-header py-2">
             <h5 class="modal-title fs-6">
-                <i class="fas fa-fw mcp-modal-title-icon fa-exclamation-triangle" aria-hidden="true"></i>
+                <i
+                    class="fas fa-fw mcp-modal-title-icon fa-exclamation-triangle"
+                    aria-hidden="true"
+                ></i>
                 {{ 'confirm.title' | mcpT }}
             </h5>
         </div>
 
         <div class="modal-body">
-
             <div class="small mb-2">
                 {{ 'confirm.target' | mcpT }} <strong>{{ tabTitle }}</strong>
                 <span class="badge bg-secondary ms-1">{{ tabType }}</span>

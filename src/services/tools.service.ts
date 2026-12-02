@@ -8,6 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BaseTerminalTabComponent } from 'tabby-terminal';
 
 import { McpToolDefinition, TOOL_DEFINITIONS } from '../core/tool-definitions';
+import { BASE_SKILL_PATH } from '../core/base-skill';
 
 import { AuditEntry, AuditService } from './audit.service';
 import { TabbyMcpConfig, isConfirmNonWhitelisted } from './config';
@@ -173,7 +174,7 @@ export class ToolsService {
             if (name === 'list_skills') {
                 return {
                     root: this.skills.rootDir,
-                    entrypoint: 'SKILL.md',
+                    entrypoint: BASE_SKILL_PATH,
                     entries: await this.skills.list(),
                 };
             }

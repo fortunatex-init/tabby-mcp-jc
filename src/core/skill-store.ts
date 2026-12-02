@@ -2,9 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { getStateDir } from './paths';
-import { BASE_SKILL_CONTENT } from './base-skill';
+import { BASE_SKILL_CONTENT, BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 
 const io = fs.promises;
+
+/** 每个父目录分别记录直接子节点名称；根目录的键为空字符串。 */
+type SkillOrders = Record<string, string[]>;
 
 /** 稳定错误码供 UI 与 MCP 使用同一错误映射。 */
 export class SkillStoreError extends Error {
@@ -30,7 +33,7 @@ export interface SkillDocument {
     hash: string;
 }
 export interface BaseSkillConflict {
-    path: 'SKILL.md';
+    path: typeof BASE_SKILL_PATH;
     currentHash: string | null;
     currentContent: string | null;
     templateHash: string;
@@ -38,7 +41,11 @@ export interface BaseSkillConflict {
     previousTemplateHash: string | null;
 }
 export type BaseSkillSyncResult =
-    | { status: 'created' | 'updated' | 'unchanged'; path: 'SKILL.md'; hash: string | null }
+    | {
+          status: 'created' | 'updated' | 'unchanged';
+          path: typeof BASE_SKILL_PATH;
+          hash: string | null;
+      }
     | { status: 'conflict'; conflict: BaseSkillConflict };
 export interface SkillStoreOptions {
     stateDir?: string;
@@ -60,6 +67,8 @@ function fail(code: string, message: string): never {
 /** 技能文件的统一存储入口；修改操作跨窗口共用排他锁。 */
 export class SkillStore {
     readonly rootPath: string;
+    /** 排序状态位于技能目录之外，不影响 Markdown 内容或目录版本摘要。 */
+    readonly orderPath: string;
     private readonly stateDir: string;
     private readonly template: string;
     private readonly baselinePath: string;
@@ -70,44 +79,45 @@ export class SkillStore {
         this.rootPath = path.resolve(options.rootDir ?? path.join(this.stateDir, 'skills'));
         this.template = options.baseSkill ?? BASE_SKILL_CONTENT;
         this.baselinePath = path.join(this.stateDir, 'base-skill.json');
+        this.orderPath = path.join(this.stateDir, 'skills-order.json');
         this.lockPath = path.join(
             this.stateDir,
             `skills-${digest(this.rootPath).slice(0, 16)}.lock`,
         );
-        if (this.inside(this.rootPath, this.baselinePath)) {
+        if ([this.baselinePath, this.orderPath].some(file => this.inside(this.rootPath, file))) {
             fail('invalid_path', '技能状态文件必须位于技能目录之外');
         }
     }
 
-    /** 首次分发基础技能，或根据上次分发摘要执行无损模板升级。 */
+    /** 补齐首次使用或旧版已移除的指南，并按分发摘要升级仍在原位的内容。 */
     async initialize(): Promise<BaseSkillSyncResult> {
         return this.mutate(async () => {
             const previous = await this.baseline();
-            const current = await this.optionalDocument('SKILL.md');
+            const current = await this.optionalDocument(BASE_SKILL_PATH);
             const next = digest(this.template);
-            if (!current && previous === null) {
-                await this.atomicSkill('SKILL.md', this.template, null);
+            if (!current) {
+                await this.atomicSkill(BASE_SKILL_PATH, this.template, null);
                 await this.writeBaseline(next);
-                return { status: 'created', path: 'SKILL.md', hash: next };
+                return { status: 'created', path: BASE_SKILL_PATH, hash: next };
             }
-            if (current?.hash === next) {
+            if (current.hash === next) {
                 await this.writeBaseline(next);
-                return { status: 'unchanged', path: 'SKILL.md', hash: next };
+                return { status: 'unchanged', path: BASE_SKILL_PATH, hash: next };
             }
             if (previous === next) {
-                return { status: 'unchanged', path: 'SKILL.md', hash: current?.hash ?? null };
+                return { status: 'unchanged', path: BASE_SKILL_PATH, hash: current.hash };
             }
-            if (current && current.hash === previous) {
-                await this.atomicSkill('SKILL.md', this.template, current.hash);
+            if (current.hash === previous) {
+                await this.atomicSkill(BASE_SKILL_PATH, this.template, current.hash);
                 await this.writeBaseline(next);
-                return { status: 'updated', path: 'SKILL.md', hash: next };
+                return { status: 'updated', path: BASE_SKILL_PATH, hash: next };
             }
             return {
                 status: 'conflict',
                 conflict: {
-                    path: 'SKILL.md',
-                    currentHash: current?.hash ?? null,
-                    currentContent: current?.content ?? null,
+                    path: BASE_SKILL_PATH,
+                    currentHash: current.hash,
+                    currentContent: current.content,
                     templateHash: next,
                     templateContent: this.template,
                     previousTemplateHash: previous,
@@ -124,34 +134,68 @@ export class SkillStore {
         return this.mutate(async () => {
             if (choice !== 'use_new' && choice !== 'keep_current')
                 fail('invalid_args', '无效的模板处理方式');
-            const current = await this.optionalDocument('SKILL.md');
+            const current = await this.optionalDocument(BASE_SKILL_PATH);
             if (
-                conflict.path !== 'SKILL.md' ||
+                conflict.path !== BASE_SKILL_PATH ||
                 conflict.templateHash !== digest(this.template) ||
                 conflict.previousTemplateHash !== (await this.baseline()) ||
                 conflict.currentHash !== (current?.hash ?? null)
             ) {
-                fail('skill_conflict', '基础技能已变化，请重新读取后确认');
+                fail('skill_conflict', `${BASE_SKILL_NAME}已变化，请重新读取后确认`);
             }
             if (choice === 'use_new')
-                await this.atomicSkill('SKILL.md', this.template, conflict.currentHash);
+                await this.atomicSkill(BASE_SKILL_PATH, this.template, conflict.currentHash);
             await this.writeBaseline(digest(this.template));
             return {
                 status: choice === 'use_new' ? 'updated' : 'unchanged',
-                path: 'SKILL.md',
+                path: BASE_SKILL_PATH,
                 hash: choice === 'use_new' ? digest(this.template) : (current?.hash ?? null),
             };
         });
     }
 
-    /** 列出可编辑的 Markdown 目录树，链接不进入树也不跟随。 */
+    /** 用本版分发模板恢复唯一的根指南，确认期间被修改的内容需要重新确认。 */
+    async restoreGuide(expectedHash: string): Promise<void> {
+        if (typeof expectedHash !== 'string') fail('invalid_args', '恢复指南需要当前版本');
+        await this.mutate(async () => {
+            await this.atomicSkill(BASE_SKILL_PATH, this.template, expectedHash);
+            await this.writeBaseline(digest(this.template));
+        });
+    }
+
+    /** 按已保存的同级顺序列出目录树，指南始终排在根目录首位。 */
     async list(relative = ''): Promise<SkillEntry[]> {
         return this.checked(async () => {
             const rel = this.normalize(relative, true);
             const target = await this.guard(rel);
             if (!target) return [];
             if (!target.isDirectory()) fail('invalid_path', '路径不是目录');
-            return (await this.entry(rel)).children ?? [];
+            const children = (await this.entry(rel)).children ?? [];
+            return this.applyOrder(children, rel, await this.readOrders());
+        });
+    }
+
+    /** 仅接受当前目录全部直接子节点的排列，拒绝跨层移动或过期的节点集合。 */
+    async reorder(relative: string, orderedPaths: string[]): Promise<void> {
+        const parent = this.normalize(relative, true);
+        if (!Array.isArray(orderedPaths)) fail('invalid_args', '排序必须提供同级节点列表');
+        const paths = orderedPaths.map(item => this.normalize(item));
+        if (
+            new Set(paths).size !== paths.length ||
+            paths.some(item => this.parentOf(item) !== parent)
+        )
+            fail('invalid_args', '只能调整同级节点顺序');
+        return this.mutate(async () => {
+            if (!(await this.guard(parent))?.isDirectory()) fail('not_found', '排序的父目录不存在');
+            const current = await this.list(parent);
+            const expected = new Set(current.map(entry => entry.path));
+            if (paths.length !== expected.size || paths.some(item => !expected.has(item)))
+                fail('skill_conflict', '技能节点已变化，请刷新后重新排序');
+            if (expected.has(BASE_SKILL_PATH) && paths[0] !== BASE_SKILL_PATH)
+                fail('invalid_args', `${BASE_SKILL_NAME}固定在首位`);
+            const orders = await this.readOrders();
+            orders[parent] = paths.map(item => path.posix.basename(item));
+            await this.writeOrders(orders);
         });
     }
 
@@ -202,7 +246,9 @@ export class SkillStore {
         this.markdown(rel);
         return this.mutate(async () => {
             assertActive?.();
+            const created = await this.missingNodes(rel);
             await this.atomicSkill(rel, content, expectedHash, assertActive);
+            await this.appendNodes(created);
             return { path: rel, content, hash: digest(content) };
         }, assertActive);
     }
@@ -212,8 +258,10 @@ export class SkillStore {
         const rel = this.normalize(relative);
         return this.mutate(async () => {
             if (await this.guard(rel)) fail('already_exists', '同名路径已存在');
+            const created = await this.missingNodes(rel);
             await this.parents(rel);
             await io.mkdir(this.absolute(rel));
+            await this.appendNodes(created);
             return this.entry(rel);
         });
     }
@@ -228,6 +276,8 @@ export class SkillStore {
         const source = this.normalize(from);
         const destination = this.normalize(to);
         return this.mutate(async () => {
+            if ((await this.isGuide(source)) || (await this.isGuide(destination)))
+                fail('invalid_path', `${BASE_SKILL_NAME}的名称和位置固定`);
             const original = await this.stat(source);
             if (!original) fail('not_found', '源路径不存在');
             if (original.type === 'file') this.markdown(destination);
@@ -244,7 +294,10 @@ export class SkillStore {
             if (!parentInfo?.isDirectory()) fail('not_found', '目标父目录不存在');
             await this.expect(source, expectedHash);
             await this.expect(destination, expectedDestinationHash);
+            const orders = await this.readOrders();
             await io.rename(this.absolute(source), this.absolute(destination));
+            if (Object.keys(orders).length)
+                await this.writeOrders(this.relocateOrder(orders, source, destination));
             return this.entry(destination);
         });
     }
@@ -253,9 +306,124 @@ export class SkillStore {
     async delete(relative: string, expectedHash: string): Promise<void> {
         const rel = this.normalize(relative);
         return this.mutate(async () => {
+            if (await this.isGuide(rel)) fail('invalid_path', `${BASE_SKILL_NAME}不能删除`);
             await this.expect(rel, expectedHash);
+            const orders = await this.readOrders();
             await this.remove(this.absolute(rel));
+            if (Object.keys(orders).length) await this.writeOrders(this.relocateOrder(orders, rel));
         });
+    }
+
+    /** 忽略损坏的排序记录并恢复名称顺序，正常 IO 错误仍交给统一错误映射。 */
+    private async readOrders(): Promise<SkillOrders> {
+        const orders: SkillOrders = Object.create(null);
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(await io.readFile(this.orderPath, 'utf8'));
+        } catch (error) {
+            if (missing(error) || error instanceof SyntaxError) return orders;
+            throw error;
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return orders;
+        for (const [parent, names] of Object.entries(parsed)) {
+            if (Array.isArray(names) && names.every(name => typeof name === 'string'))
+                orders[parent] = [...new Set(names)];
+        }
+        return orders;
+    }
+
+    /** 写入前记录缺失节点，包含保存嵌套技能时自动创建的祖先文件夹。 */
+    private async missingNodes(relative: string): Promise<string[]> {
+        const created: string[] = [];
+        let current = '';
+        let absent = false;
+        for (const name of relative.split('/')) {
+            current = current ? `${current}/${name}` : name;
+            absent = absent || !(await this.guard(current));
+            if (absent) created.push(current);
+        }
+        return created;
+    }
+
+    /** 新节点追加到所在同级末尾；首次创建前已有的节点保留当前名称顺序。 */
+    private async appendNodes(created: string[]): Promise<void> {
+        if (!created.length) return;
+        const orders = await this.readOrders();
+        for (const relative of created) {
+            const parent = this.parentOf(relative);
+            const entries = this.applyOrder(
+                (await this.entry(parent)).children ?? [],
+                parent,
+                orders,
+            );
+            orders[parent] = entries
+                .filter(entry => entry.path !== relative)
+                .map(entry => entry.name);
+            orders[parent].push(path.posix.basename(relative));
+        }
+        await this.writeOrders(orders);
+    }
+
+    /** 在技能状态目录内原子替换排序记录，写入失败时清理临时文件。 */
+    private async writeOrders(orders: SkillOrders): Promise<void> {
+        const temporary = this.orderPath + '.' + randomUUID() + '.tmp';
+        try {
+            await io.writeFile(temporary, JSON.stringify(orders, null, 2) + '\n', {
+                flag: 'wx',
+                mode: 0o600,
+            });
+            await io.rename(temporary, this.orderPath);
+        } finally {
+            await io.rm(temporary, { force: true });
+        }
+    }
+
+    /** 各级独立应用排序；未记录的节点保持原本的名称顺序并排在已记录项之后。 */
+    private applyOrder(entries: SkillEntry[], parent: string, orders: SkillOrders): SkillEntry[] {
+        const ranks = new Map((orders[parent] || []).map((name, index) => [name, index]));
+        if (!parent) ranks.set(BASE_SKILL_PATH, -1);
+        entries.sort(
+            (a, b) => (ranks.get(a.name) ?? ranks.size) - (ranks.get(b.name) ?? ranks.size),
+        );
+        for (const entry of entries)
+            if (entry.children) this.applyOrder(entry.children, entry.path, orders);
+        return entries;
+    }
+
+    /** 改名保留原位置，跨目录移动追加到目标末尾，并迁移或删除整个子树的排序记录。 */
+    private relocateOrder(orders: SkillOrders, source: string, destination?: string): SkillOrders {
+        const sourceParent = this.parentOf(source);
+        const targetParent = destination === undefined ? undefined : this.parentOf(destination);
+        const sourceName = path.posix.basename(source);
+        const targetName = destination === undefined ? undefined : path.posix.basename(destination);
+        const next: SkillOrders = Object.create(null);
+        for (const [parent, names] of Object.entries(orders)) {
+            if (parent === source || parent.startsWith(source + '/')) {
+                if (destination !== undefined)
+                    next[destination + parent.slice(source.length)] = names;
+            } else if (
+                destination === undefined ||
+                (parent !== destination && !parent.startsWith(destination + '/'))
+            )
+                next[parent] = [...names];
+        }
+        if (next[sourceParent]) {
+            next[sourceParent] = next[sourceParent].flatMap(name => {
+                if (name === sourceName) return sourceParent === targetParent ? [targetName!] : [];
+                return sourceParent === targetParent && name === targetName ? [] : [name];
+            });
+        }
+        if (targetParent !== undefined && sourceParent !== targetParent && next[targetParent]) {
+            next[targetParent] = next[targetParent].filter(name => name !== targetName);
+            next[targetParent].push(targetName!);
+        }
+        return next;
+    }
+
+    /** 排序与移动共用根目录为空字符串的父路径表示。 */
+    private parentOf(relative: string): string {
+        const parent = path.posix.dirname(relative);
+        return parent === '.' ? '' : parent;
     }
 
     /** 把系统 IO 异常转换为稳定错误，同时保留调用方主动中止异常。 */
@@ -368,6 +536,15 @@ export class SkillStore {
     private markdown(relative: string): void {
         if (!/\.md$/i.test(relative)) fail('unsupported_file', '只支持 Markdown (.md) 文件');
     }
+
+    /** 在大小写不敏感的卷上识别同一入口，同时保留其他卷上实际独立的小写文件。 */
+    private async isGuide(relative: string): Promise<boolean> {
+        if (relative === BASE_SKILL_PATH) return true;
+        if (relative.toLowerCase() !== BASE_SKILL_PATH.toLowerCase()) return false;
+        if (!(await this.guard(BASE_SKILL_PATH)) || !(await this.guard(relative))) return false;
+        const names = await io.readdir(this.rootPath);
+        return !(names.includes(BASE_SKILL_PATH) && names.includes(relative));
+    }
     private absolute(relative: string): string {
         return path.join(this.rootPath, ...relative.split('/'));
     }
@@ -441,6 +618,7 @@ export class SkillStore {
         if (!info) fail('not_found', '路径不存在');
         if (info.isFile()) {
             this.markdown(relative);
+            if (await this.isGuide(relative)) relative = BASE_SKILL_PATH;
             return {
                 path: relative,
                 name: path.posix.basename(relative),
@@ -537,7 +715,7 @@ export class SkillStore {
             return data.templateHash;
         } catch (error) {
             if (missing(error)) return null;
-            fail('skill_io_error', '基础技能状态文件无法读取');
+            fail('skill_io_error', `${BASE_SKILL_NAME}的状态文件无法读取`);
         }
     }
     private async writeBaseline(hash: string): Promise<void> {

@@ -21,13 +21,7 @@ import { MCP_MODAL_STYLES } from './modal-style';
             <div class="small" style="white-space: pre-wrap;">{{ message }}</div>
         </div>
         <div class="modal-footer">
-
-            <button
-                *ngIf="danger"
-                class="btn btn-ghost"
-                (click)="modal.dismiss()"
-                ngbAutofocus
-            >
+            <button *ngIf="danger" class="btn btn-ghost" (click)="modal.dismiss()" ngbAutofocus>
                 {{ 'common.cancel' | mcpT }}
             </button>
             <button *ngIf="!danger" class="btn btn-ghost" (click)="modal.dismiss()">
