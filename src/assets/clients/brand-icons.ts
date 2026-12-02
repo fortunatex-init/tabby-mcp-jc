@@ -17,5 +17,5 @@ export const CLIENT_BRAND_SVG: Record<ClientBrandIcon, string> = {
 export function brandSvgDataUrl(brand: string): string | null {
     const svg = CLIENT_BRAND_SVG[brand as ClientBrandIcon];
     if (!svg) return null;
-    return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }

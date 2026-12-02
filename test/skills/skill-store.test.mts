@@ -53,6 +53,140 @@ test('新建嵌套 Markdown、读取、树、改名与删除使用真实文件�
     await assert.rejects(store.createFolder('empty'), errorCode('already_exists'));
 });
 
+test('同级顺序跨 Store 保留，各级独立排序且不改技能内容和目录摘要', async t => {
+    const { store, stateDir, root } = await fixture(t);
+    const a = await store.save('a.md', 'A', null);
+    await store.save('b.md', 'B', null);
+    await store.save('folder/x.md', 'X', null);
+    await store.save('folder/y.md', 'Y', null);
+    const before = (await store.stat('folder'))!.hash;
+    await store.reorder('', ['b.md', 'folder', 'a.md']);
+    await store.reorder('folder', ['folder/y.md', 'folder/x.md']);
+    const reopened = new SkillStore({ stateDir });
+    const tree = await reopened.list();
+    assert.deepEqual(
+        tree.map(entry => entry.path),
+        ['b.md', 'folder', 'a.md'],
+    );
+    assert.deepEqual(
+        tree[1].children?.map(entry => entry.name),
+        ['y.md', 'x.md'],
+    );
+    assert.equal((await reopened.read('a.md')).hash, a.hash);
+    assert.equal((await reopened.stat('folder'))!.hash, before);
+    assert.equal(path.dirname(store.orderPath), stateDir);
+    assert.deepEqual((await fs.readdir(root)).sort(), ['a.md', 'b.md', 'folder']);
+    await reopened.save('0.md', 'new', null);
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['b.md', 'folder', 'a.md', '0.md'],
+    );
+});
+
+test('首次拖动前新节点也追加到末尾，自动创建的祖先目录不打乱已有节点', async t => {
+    const { store } = await fixture(t);
+    await store.save('z.md', 'Z', null);
+    await store.save('a.md', 'A', null);
+    await store.save('0-folder/deep/note.md', 'N', null);
+    await store.createFolder('0-empty');
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['z.md', 'a.md', '0-folder', '0-empty'],
+    );
+    const document = await store.read('z.md');
+    await store.save('z.md', 'changed', document.hash);
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['z.md', 'a.md', '0-folder', '0-empty'],
+    );
+});
+
+test('排序拒绝跨层、重复、遗漏及过期节点列表，错误不覆盖已有顺序', async t => {
+    const { store } = await fixture(t);
+    await store.save('a.md', 'A', null);
+    await store.save('b.md', 'B', null);
+    await store.save('folder/x.md', 'X', null);
+    await store.reorder('', ['b.md', 'folder', 'a.md']);
+    for (const invalid of [
+        ['a.md', 'folder/x.md'],
+        ['a.md', 'a.md'],
+    ])
+        await assert.rejects(store.reorder('', invalid), errorCode('invalid_args'));
+    for (const stale of [['a.md'], ['a.md', 'b.md', 'missing']])
+        await assert.rejects(store.reorder('', stale), errorCode('skill_conflict'));
+    await assert.rejects(store.reorder('missing', []), errorCode('not_found'));
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['b.md', 'folder', 'a.md'],
+    );
+});
+
+test('改名保留位置，移动目录迁移子级顺序，删除后同名新节点追加末尾', async t => {
+    const { store } = await fixture(t);
+    const a = await store.save('a.md', 'A', null);
+    await store.save('b.md', 'B', null);
+    await store.save('folder/x.md', 'X', null);
+    await store.save('folder/y.md', 'Y', null);
+    await store.createFolder('destination');
+    await store.reorder('', ['b.md', 'folder', 'a.md', 'destination']);
+    await store.reorder('folder', ['folder/y.md', 'folder/x.md']);
+    await store.rename('a.md', 'renamed.md', a.hash);
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['b.md', 'folder', 'renamed.md', 'destination'],
+    );
+    const directory = (await store.stat('folder'))!;
+    await store.rename('folder', 'destination/moved', directory.hash);
+    assert.deepEqual(
+        (await store.list('destination/moved')).map(entry => entry.name),
+        ['y.md', 'x.md'],
+    );
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['b.md', 'renamed.md', 'destination'],
+    );
+    await store.delete('b.md', (await store.read('b.md')).hash);
+    await store.save('b.md', 'new B', null);
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.name),
+        ['renamed.md', 'destination', 'b.md'],
+    );
+    await store.delete('destination', (await store.stat('destination'))!.hash);
+    const orders = JSON.parse(await fs.readFile(store.orderPath, 'utf8'));
+    assert.equal(
+        Object.keys(orders).some(key => key.startsWith('destination')),
+        false,
+    );
+});
+
+test('并发排序不同父目录不会丢失对方记录，损坏记录回退名称顺序后可重新保存', async t => {
+    const { store, stateDir } = await fixture(t);
+    for (const directory of ['one', 'two']) {
+        await store.save(directory + '/a.md', 'A', null);
+        await store.save(directory + '/b.md', 'B', null);
+    }
+    const other = new SkillStore({ stateDir });
+    await Promise.all([
+        store.reorder('one', ['one/b.md', 'one/a.md']),
+        other.reorder('two', ['two/b.md', 'two/a.md']),
+    ]);
+    for (const directory of ['one', 'two'])
+        assert.deepEqual(
+            (await other.list(directory)).map(entry => entry.name),
+            ['b.md', 'a.md'],
+        );
+    await fs.writeFile(store.orderPath, '{broken');
+    assert.deepEqual(
+        (await store.list('one')).map(entry => entry.name),
+        ['a.md', 'b.md'],
+    );
+    await store.reorder('one', ['one/b.md', 'one/a.md']);
+    assert.deepEqual(
+        (await other.list('one')).map(entry => entry.name),
+        ['b.md', 'a.md'],
+    );
+});
+
 test('拒绝绝对路径、父级跳转、根目录修改和非 Markdown 文件操作', async t => {
     const { store } = await fixture(t);
     for (const candidate of [
@@ -279,19 +413,77 @@ test('接受新版原子替换；确认窗口期间修改则拒绝过期决定',
     assert.equal((await upgraded.initialize()).status, 'unchanged');
 });
 
-test('已有自定义基础技能无基线时保留并要求确认，删除后重启不复活', async t => {
+test('已有自定义指南无基线时保留并要求确认，旧版已移走的指南在下次启动时补齐', async t => {
     const { store, root, next } = await fixture(t, 'v1');
     await fs.mkdir(root);
     await fs.writeFile(path.join(root, 'SKILL.md'), 'preexisting');
     const conflict = await store.initialize();
     if (conflict.status !== 'conflict') return assert.fail('expected conflict');
     await store.resolveBaseSkill('keep_current', conflict.conflict);
-    await store.delete('SKILL.md', hash('preexisting'));
-    assert.equal((await store.initialize()).status, 'unchanged');
-    assert.equal(await store.stat('SKILL.md'), null);
-    const newer = await next('v2').initialize();
-    if (newer.status !== 'conflict') return assert.fail('expected conflict');
-    assert.equal(newer.conflict.currentHash, null);
+    assert.equal((await store.read('SKILL.md')).content, 'preexisting');
+    await fs.rename(path.join(root, 'SKILL.md'), path.join(root, 'MCP使用指南.md'));
+    assert.equal((await store.initialize()).status, 'created');
+    assert.equal((await store.read('SKILL.md')).content, 'v1');
+    assert.equal((await store.read('MCP使用指南.md')).content, 'preexisting');
+    await fs.unlink(path.join(root, 'SKILL.md'));
+    assert.equal((await next('v2').initialize()).status, 'created');
+    assert.equal((await store.read('SKILL.md')).content, 'v2');
+});
+
+test('根指南优先于旧顺序并禁止删除、移动、覆盖改名，子目录同名文件可管理', async t => {
+    const { store } = await fixture(t);
+    await store.initialize();
+    const guide = await store.read('SKILL.md');
+    const own = await store.save('MCP使用指南.md', 'other', null);
+    const nested = await store.save('folder/SKILL.md', 'nested', null);
+    await fs.writeFile(store.orderPath, JSON.stringify({ '': [own.path, 'folder', guide.path] }));
+    assert.deepEqual(
+        (await store.list()).map(entry => entry.path),
+        [guide.path, own.path, 'folder'],
+    );
+    await assert.rejects(
+        store.reorder('', [own.path, guide.path, 'folder']),
+        errorCode('invalid_args'),
+    );
+    await assert.rejects(
+        store.rename(guide.path, 'folder/moved.md', guide.hash),
+        errorCode('invalid_path'),
+    );
+    await assert.rejects(
+        store.rename(own.path, guide.path, own.hash, guide.hash),
+        errorCode('invalid_path'),
+    );
+    await assert.rejects(store.delete('./SKILL.md', guide.hash), errorCode('invalid_path'));
+    await store.delete(nested.path, nested.hash);
+    assert.equal((await store.read(guide.path)).content, guide.content);
+    assert.equal((await store.read(own.path)).content, own.content);
+});
+
+test('按实际卷是否区分大小写保护指南，独立的小写文件允许正常删除', async t => {
+    const { store, root } = await fixture(t);
+    await fs.mkdir(root);
+    await fs.writeFile(path.join(root, 'skill.md'), 'existing');
+    const alias = Boolean(await store.stat('SKILL.md'));
+    await store.initialize();
+    if (alias) {
+        assert.deepEqual(
+            (await store.list()).map(entry => entry.path),
+            ['SKILL.md'],
+        );
+        await assert.rejects(store.delete('skill.md', hash('existing')), errorCode('invalid_path'));
+        await assert.rejects(
+            store.rename('sKiLL.mD', 'other.md', hash('existing')),
+            errorCode('invalid_path'),
+        );
+        assert.equal((await store.read('SKILL.md')).content, 'existing');
+    } else {
+        assert.deepEqual(
+            (await store.list()).map(entry => entry.path),
+            ['SKILL.md', 'skill.md'],
+        );
+        await store.delete('skill.md', hash('existing'));
+        assert.equal((await store.read('SKILL.md')).content, 'template v1');
+    }
 });
 
 test('退出进程遗留锁自动回收，保存不会永久等待', async t => {

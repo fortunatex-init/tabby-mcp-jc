@@ -4,6 +4,7 @@ import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { Subject } from 'rxjs';
 
 import { BaseSkillConflict, SkillEntry, SkillStore } from '../core/skill-store';
+import { BASE_SKILL_PATH } from '../core/base-skill';
 import { SkillConfirmModalComponent } from '../components/skillConfirmModal.component';
 import { mcpModalOptions } from '../components/modal-style';
 import { McpControlService } from './mcp-control.service';
@@ -31,6 +32,9 @@ export class SkillService implements OnDestroy {
     private confirmationQueue: Promise<void> = Promise.resolve();
     private watcher: fs.FSWatcher | undefined;
     private watchTimer: ReturnType<typeof setTimeout> | undefined;
+    /** 独立监听排序文件，其他窗口拖动后也能更新节点树。 */
+    private orderWatching = false;
+    private readonly orderChanged = () => this.notify();
     private modals = new Set<NgbModalRef>();
     private activeCalls = new Set<AbortController>();
     private destroyed = false;
@@ -89,6 +93,13 @@ export class SkillService implements OnDestroy {
         this.notify();
     }
 
+    /** 恢复本版默认指南，使用界面确认的版本检测其他窗口的修改。 */
+    async restoreGuide(expectedRevision: string): Promise<void> {
+        await this.initialize();
+        await this.store.restoreGuide(expectedRevision);
+        this.notify();
+    }
+
     async createFile(path: string, content = ''): Promise<void> {
         await this.initialize();
         await this.store.save(path, content, null);
@@ -106,6 +117,13 @@ export class SkillService implements OnDestroy {
         const entry = await this.store.stat(path);
         if (!entry) throw this.error('not_found', t('skills.fileMissing'));
         await this.store.rename(path, newPath, expectedRevision ?? entry.hash);
+        this.notify();
+    }
+
+    /** 仅保存同级节点顺序，既不修改文件内容，也不要求丢弃当前草稿。 */
+    async reorder(parentPath: string, orderedPaths: string[]): Promise<void> {
+        await this.initialize();
+        await this.store.reorder(parentPath, orderedPaths);
         this.notify();
     }
 
@@ -190,7 +208,7 @@ export class SkillService implements OnDestroy {
     private async confirmBaseUpgrade(conflict: BaseSkillConflict): Promise<void> {
         const accepted = await this.confirm({
             source: t('skills.upgradeSource'),
-            relativePath: 'SKILL.md',
+            relativePath: BASE_SKILL_PATH,
             description: t('skills.upgradeDescription'),
             currentContent: conflict.currentContent,
             proposedContent: conflict.templateContent,
@@ -267,6 +285,14 @@ export class SkillService implements OnDestroy {
 
     /** 文件监视让其他窗口、智能体和外部编辑器保存后，当前文件树也能及时刷新。 */
     private watch(): void {
+        if (!this.orderWatching && !this.destroyed) {
+            fs.watchFile(
+                this.store.orderPath,
+                { persistent: false, interval: 250 },
+                this.orderChanged,
+            );
+            this.orderWatching = true;
+        }
         if (this.watcher || this.destroyed) return;
         try {
             this.watcher = fs.watch(this.rootDir, { recursive: true, persistent: false }, () => {
@@ -294,6 +320,7 @@ export class SkillService implements OnDestroy {
         this.destroyed = true;
         for (const controller of this.activeCalls) controller.abort();
         this.watcher?.close();
+        if (this.orderWatching) fs.unwatchFile(this.store.orderPath, this.orderChanged);
         clearTimeout(this.watchTimer);
         for (const modal of this.modals) modal.dismiss('destroyed');
         this.changed$.complete();

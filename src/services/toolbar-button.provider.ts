@@ -64,8 +64,7 @@ export class TabbyMcpToolbarButtonProvider extends ToolbarButtonProvider {
 
     private openSettings(): void {
         const existing = this.app.tabs.find(t => t instanceof SettingsTabComponent) as
-            | SettingsTabComponent
-            | undefined;
+            SettingsTabComponent | undefined;
         if (existing) {
             existing.activeTab = SETTINGS_TAB_ID;
             this.app.selectTab(existing);

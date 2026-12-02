@@ -1,3 +1,5 @@
+import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
+
 export interface McpToolDefinition {
     name: string;
     description: string;
@@ -150,8 +152,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
     {
         name: 'list_skills',
-        description:
-            '列出 Tabby 共享技能目录中的 Markdown 文件和文件夹，不需要 tab_id。所有智能体共享同一份技能。先读取根目录的 SKILL.md，了解目录用途与使用规则，再按任务选择具体技能。',
+        description: `列出 Tabby 共享技能目录中的 Markdown 文件和文件夹，不需要 tab_id。先读取「${BASE_SKILL_NAME}」（${BASE_SKILL_PATH}）了解目录用途与使用规则，再按任务选择具体技能。`,
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
@@ -163,8 +164,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
             properties: {
                 path: {
                     type: 'string',
-                    description:
-                        '技能目录下的相对 Markdown 文件路径，例如基础指南 SKILL.md 或用户技能 Debian.md',
+                    description: `技能目录下的相对 Markdown 文件路径，例如「${BASE_SKILL_NAME}」的 ${BASE_SKILL_PATH} 或用户技能 Debian.md`,
                 },
             },
             required: ['path'],

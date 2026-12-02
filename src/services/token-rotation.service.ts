@@ -127,8 +127,7 @@ export class TokenRotationService {
             fs.writeFileSync(tokenPath, newToken, { encoding: 'utf8', mode: 0o600 });
             try {
                 if (process.platform !== 'win32') fs.chmodSync(tokenPath, 0o600);
-            } catch {
-            }
+            } catch {}
 
             this.mcp.applyRotatedToken(newToken);
 
@@ -176,9 +175,7 @@ export class TokenRotationService {
                     result: 'ok',
                     command: `fingerprint=${fp}`,
                 } as any);
-            } catch {
-
-            }
+            } catch {}
 
             this.control.record('rotate_token', `已重置 Token (${fp})`);
 

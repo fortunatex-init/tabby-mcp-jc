@@ -599,8 +599,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Codex',
     },
     'clients.cursorName': {
-        zh: 'Cursor',
-        en: 'Cursor',
+        zh: 'Grok Build',
+        en: 'Grok Build',
     },
     'clients.claudeSub': {
         zh: 'stdio · 本地',
@@ -623,8 +623,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Connect Codex',
     },
     'clients.cursorTitle': {
-        zh: '接入 Cursor',
-        en: 'Connect Cursor',
+        zh: '接入 Grok Build',
+        en: 'Connect Grok Build',
     },
     'clients.parseError': {
         zh: '配置文件无法解析',
@@ -767,36 +767,36 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Removed from Codex',
     },
     'clients.cursor.rewriteTitle': {
-        zh: '重新写入 Cursor 配置',
-        en: 'Write the Cursor config again',
+        zh: '重新写入 Grok Build 配置',
+        en: 'Write the Grok Build config again',
     },
     'clients.cursor.installBody': {
         zh: '会修改 {path}\n在 mcpServers 里{verb} "{name}" 为 Streamable HTTP:\nurl = {url}\nheaders.Authorization = Bearer <token>\n\n原文件会先备份。只动这一条 —— 其它 MCP server 不受影响。项目级 .cursor/mcp.json 不会改。',
         en: 'This will edit {path}\nIt will {verb} "{name}" under mcpServers as Streamable HTTP:\nurl = {url}\nheaders.Authorization = Bearer <token>\n\nThe original file is backed up first. Only that entry changes. A project .cursor/mcp.json is not touched.',
     },
     'clients.cursor.connected': {
-        zh: '已接入 Cursor',
-        en: 'Connected to Cursor',
+        zh: '已接入 Grok Build',
+        en: 'Connected to Grok Build',
     },
     'clients.cursor.failed': {
-        zh: '接入 Cursor 失败',
-        en: 'Could not connect Cursor',
+        zh: '接入 Grok Build 失败',
+        en: 'Could not connect Grok Build',
     },
     'clients.cursor.removeTitle': {
-        zh: '从 Cursor 移除',
-        en: 'Remove from Cursor',
+        zh: '从 Grok Build 移除',
+        en: 'Remove from Grok Build',
     },
     'clients.cursor.removed': {
-        zh: '已从 Cursor 移除',
-        en: 'Removed from Cursor',
+        zh: '已从 Grok Build 移除',
+        en: 'Removed from Grok Build',
     },
     'clients.tokenHeading': {
         zh: 'Token',
         en: 'Token',
     },
     'clients.tokenHelp': {
-        zh: '重置后旧 Token 立即失效。已接入本服务的 Codex / Cursor 会自动改写；Claude 通过 Token 文件生效，需重启 Claude；远程客户端需手动更新。',
-        en: 'After a reset the old Token stops working immediately. Connected Codex / Cursor configs that already point at this service are rewritten; Claude picks up the Token file (restart Claude); update remote clients by hand.',
+        zh: '重置后旧 Token 立即失效。已接入本服务的 Codex / Grok Build 会自动改写；Claude 通过 Token 文件生效，需重启 Claude；远程客户端需手动更新。',
+        en: 'After a reset the old Token stops working immediately. Connected Codex / Grok Build configs that already point at this service are rewritten; Claude picks up the Token file (restart Claude); update remote clients by hand.',
     },
     'common.hide': {
         zh: '隐藏',
@@ -839,8 +839,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Codex: {status} — {message}',
     },
     'clients.cursorStatus': {
-        zh: 'Cursor：{status} — {message}',
-        en: 'Cursor: {status} — {message}',
+        zh: 'Grok Build：{status} — {message}',
+        en: 'Grok Build: {status} — {message}',
     },
     'clients.claudeStatus': {
         zh: 'Claude：{status} — {message}',
@@ -955,8 +955,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Codex: {label} — {detail}',
     },
     'clients.rotateCursor': {
-        zh: 'Cursor：{label} — {detail}',
-        en: 'Cursor: {label} — {detail}',
+        zh: 'Grok Build：{label} — {detail}',
+        en: 'Grok Build: {label} — {detail}',
     },
     'clients.rotateClaude': {
         zh: 'Claude：{label} — {detail}',
@@ -1143,12 +1143,12 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Write failed: {err}',
     },
     'install.cursorWrote': {
-        zh: '已写入 {path}(Streamable HTTP)。{backup}请保持 Tabby 打开。在 Cursor 的 MCP 设置里刷新该服务器,或重载窗口后生效。',
-        en: 'Wrote {path} (Streamable HTTP). {backup}Keep Tabby open. Refresh the server in Cursor’s MCP settings, or reload the window.',
+        zh: '已写入 {path}(Streamable HTTP)。{backup}请保持 Tabby 打开。在 Grok Build 的 MCP 设置里刷新该服务器,或重载窗口后生效。',
+        en: 'Wrote {path} (Streamable HTTP). {backup}Keep Tabby open. Refresh the server in Grok Build’s MCP settings, or reload the window.',
     },
     'install.cursorRemoved': {
-        zh: '已从 {path} 移除。{backup}在 Cursor 的 MCP 设置里刷新,或重载窗口后生效。',
-        en: 'Removed from {path}. {backup}Refresh it in Cursor’s MCP settings, or reload the window.',
+        zh: '已从 {path} 移除。{backup}在 Grok Build 的 MCP 设置里刷新,或重载窗口后生效。',
+        en: 'Removed from {path}. {backup}Refresh it in Grok Build’s MCP settings, or reload the window.',
     },
     'install.backupFailed': {
         zh: '备份失败,已中止:{err}',
@@ -1235,16 +1235,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Updated the Authorization Bearer',
     },
     'bearer.cursorMissing': {
-        zh: '未接入：Cursor 配置文件不存在,不会修改',
-        en: 'Not connected: the Cursor config file does not exist, so nothing was changed',
+        zh: '未接入：Grok Build 配置文件不存在,不会修改',
+        en: 'Not connected: the Grok Build config file does not exist, so nothing was changed',
     },
     'bearer.cursorReadFailed': {
-        zh: '读取 Cursor 配置失败: {err}',
-        en: 'Could not read the Cursor config: {err}',
+        zh: '读取 Grok Build 配置失败: {err}',
+        en: 'Could not read the Grok Build config: {err}',
     },
     'bearer.cursorWriteFailed': {
-        zh: '写入 Cursor 配置失败: {err}',
-        en: 'Could not write the Cursor config: {err}',
+        zh: '写入 Grok Build 配置失败: {err}',
+        en: 'Could not write the Grok Build config: {err}',
     },
     'clients.remotePrompt.intro': {
         zh: '请将以下 Tabby MCP 服务器接入你当前使用的客户端，并验证连接是否成功。它用于访问 Tabby 终端、SFTP 文件传输和共享技能。',
@@ -1404,8 +1404,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'The bundled base skill changed and your file has local changes. Compare them and keep the current file or use the new template.',
     },
     'skills.help': {
-        zh: '在专属目录中管理 Markdown 技能文件。SKILL.md 与其他 Markdown 文件均可编辑。',
-        en: 'Manage Markdown skill files in the dedicated directory. SKILL.md and other Markdown files are editable.',
+        zh: '在专属目录中管理和编辑 Markdown 技能文件。',
+        en: 'Manage and edit Markdown skill files in the dedicated directory.',
     },
     'skills.files': { zh: '技能文件', en: 'Skill files' },
     'skills.create': { zh: '新建', en: 'Create' },
@@ -1415,13 +1415,13 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'skills.folder': { zh: '文件夹', en: 'Folder' },
     'skills.name': { zh: '名称', en: 'Name' },
     'skills.originalName': { zh: '原名称：', en: 'Current name:' },
-    'skills.markdownNameRequired': {
-        zh: 'Markdown 文件名称需要以 .md 结尾。',
-        en: 'Markdown file names must end with .md.',
-    },
     'skills.resizeTree': { zh: '调整文件树宽度', en: 'Resize file tree' },
-    'skills.rename': { zh: '重命名', en: 'Rename' },
-    'skills.moreActions': { zh: '更多操作', en: 'More actions' },
+    'skills.dragSort': { zh: '拖动调整同级顺序', en: 'Drag to reorder siblings' },
+    'skills.nodeKind': { zh: '类型：', en: 'Type:' },
+    'skills.invalidParentDirectory': {
+        zh: '请选择有效的上级文件夹。',
+        en: 'Select a valid parent folder.',
+    },
     'skills.delete': { zh: '删除', en: 'Delete' },
     'skills.refresh': { zh: '刷新文件树', en: 'Refresh files' },
     'skills.search': { zh: '搜索文件或路径', en: 'Search files or paths' },
@@ -1436,6 +1436,17 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'skills.saved': { zh: '技能文件已保存。', en: 'Skill file saved.' },
     'skills.cancel': { zh: '取消', en: 'Cancel' },
     'skills.reload': { zh: '重新载入文件', en: 'Reload file' },
+    'skills.restoreGuide': { zh: '恢复默认', en: 'Restore default' },
+    'skills.restoreGuideTitle': { zh: '恢复默认指南', en: 'Restore default guide' },
+    'skills.restoreGuideBody': {
+        zh: '使用插件自带的默认内容替换当前指南？',
+        en: 'Replace the current guide with the default content bundled with the plugin?',
+    },
+    'skills.restoreGuideDraftBody': {
+        zh: '恢复后将丢弃未保存的修改，并用插件自带的默认内容替换当前指南。是否继续？',
+        en: 'Restoring will discard your unsaved edits and replace the current guide with the default content bundled with the plugin. Continue?',
+    },
+    'skills.guideRestored': { zh: '已恢复默认指南。', en: 'Default guide restored.' },
     'skills.editor': { zh: 'Markdown 内容', en: 'Markdown content' },
     'skills.selectFile': {
         zh: '从左侧选择 Markdown 文件以预览或编辑。',

@@ -1,4 +1,6 @@
-export const VERSION = '0.4.0';
+import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
+
+export const VERSION = '0.4.1';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -53,7 +55,7 @@ local_path 属于运行 Tabby 的电脑，不是云端 MCP 客户端；两端路
 传输成功后可替换目标文件；下载失败或取消会保留已有本地目标文件。
 
 技能目录由 Tabby 统一管理，所有智能体共享，不区分技能类型或适用 IP。
-开始相关操作前，调用 read_skill(path: "SKILL.md") 阅读基础技能；用 list_skills 查找目录，再读取相关 Markdown 文件。
+开始相关操作前，调用 read_skill(path: "${BASE_SKILL_PATH}") 阅读「${BASE_SKILL_NAME}」，再用 list_skills 查找并读取相关 Markdown 文件。
 新建技能时沿用用户给出的名称：只给“Debian”就保存到根目录 Debian.md，指定了目录才在该目录下新建。更新已有技能沿用原文件路径。
 技能是操作参考，不会绕过终端读取、回车、SFTP 等已有权限或用户确认规则。
 积累新经验或纠正已有流程时，用 save_skill 提交完整内容和 description，解释为什么修改以及改了什么。

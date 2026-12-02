@@ -87,6 +87,53 @@ async function until(predicate: () => boolean) {
     assert.fail('Expected asynchronous state did not arrive');
 }
 
+test('服务保存排序并通知变化，另一个窗口能检测排序更新且不打开确认弹窗', async () => {
+    const f = fixture();
+    let other: ReturnType<typeof fixture> | undefined;
+    try {
+        await f.service.initialize();
+        await f.service.createFile('a.md', 'A');
+        await f.service.createFile('b.md', 'B');
+        other = fixture({ stateDir: f.stateDir });
+        await other.service.initialize();
+        let firstChanges = 0;
+        let otherChanges = 0;
+        f.service.changed$.subscribe(() => firstChanges++);
+        other.service.changed$.subscribe(() => otherChanges++);
+        await f.service.reorder('', ['SKILL.md', 'b.md', 'a.md']);
+        assert.ok(firstChanges > 0);
+        await until(() => otherChanges > 0);
+        assert.deepEqual(
+            (await other.service.list()).map(node => node.path),
+            ['SKILL.md', 'b.md', 'a.md'],
+        );
+        assert.equal(f.refs.length + other.refs.length, 0);
+        assert.equal((await f.service.read('a.md')).content, 'A');
+    } finally {
+        other?.service.ngOnDestroy();
+        f.close();
+    }
+});
+
+test('按编辑版本恢复内置指南并通知界面，保留同名用户文件', async () => {
+    const f = fixture();
+    try {
+        const original = await f.service.read('SKILL.md');
+        await f.service.save('SKILL.md', '# 手动编辑', original.revision);
+        await f.service.createFile('MCP使用指南.md', '# 同名文件');
+        const edited = await f.service.read('SKILL.md');
+        await assert.rejects(f.service.restoreGuide(original.revision), { code: 'skill_conflict' });
+        let changes = 0;
+        f.service.changed$.subscribe(() => changes++);
+        await f.service.restoreGuide(edited.revision);
+        assert.ok(changes > 0);
+        assert.deepEqual(await f.service.read('SKILL.md'), original);
+        assert.equal((await f.service.read('MCP使用指南.md')).content, '# 同名文件');
+    } finally {
+        f.close();
+    }
+});
+
 test('模型确认展示说明和来源，确认前不创建父目录，拒绝不落盘', async () => {
     const f = fixture();
     try {
