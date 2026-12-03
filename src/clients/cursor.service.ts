@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { Injectable } from '@angular/core';
 
-import { ActionResult, BACKUP_SUFFIX, ClientStatus, writeConfigFile } from './client-config';
+import { ActionResult, ClientStatus, writeConfigFile } from './client-config';
 import { getLocalMcpUrl, readBearerToken, readHttpPort } from '../core/http-endpoint';
 import { t } from '../i18n/t';
 import {
@@ -27,10 +27,6 @@ export class CursorService {
 
     get bearerToken(): string {
         return readBearerToken();
-    }
-
-    get backupPath(): string {
-        return this.configPath + BACKUP_SUFFIX;
     }
 
     status(): ClientStatus {

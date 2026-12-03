@@ -10,6 +10,7 @@ import { projectPath } from '../helpers/paths.mjs';
 const angular = {
     Component: () => target => target,
     Injectable: () => target => target,
+    //noinspection JSUnusedGlobalSymbols
     Input: () => () => {},
     ViewChild: () => () => {},
     ViewEncapsulation: { None: 2 },
@@ -18,6 +19,7 @@ const angular = {
 /** 仅替换 Angular/CDK 宿主，保留真实组件逻辑及真实 Markdown 解析器。 */
 class TreeControl {
     expansionModel = { selected: [] as any[] };
+    //noinspection JSUnusedGlobalSymbols
     dataNodes: any[] = [];
     getChildren: (node: any) => any[];
     constructor(getChildren: (node: any) => any[]) {
@@ -32,6 +34,7 @@ class TreeControl {
     isExpanded(node: any) {
         return this.expansionModel.selected.includes(node);
     }
+    //noinspection JSUnusedGlobalSymbols
     toggle(node: any) {
         if (this.isExpanded(node))
             this.expansionModel.selected = this.expansionModel.selected.filter(x => x !== node);
@@ -795,12 +798,14 @@ test('拖动按容器约束左右宽度，键盘可调，结束和销毁移除�
         nativeElement: {
             ownerDocument: {
                 addEventListener: (type, callback) => listeners.set(type, callback),
+                //noinspection JSUnusedGlobalSymbols
                 removeEventListener: (type, callback) => {
                     assert.equal(listeners.get(type), callback);
                     listeners.delete(type);
                     removed.push(type);
                 },
             },
+            //noinspection JSUnusedGlobalSymbols
             getBoundingClientRect: () => ({ width: containerWidth }),
         },
     };
@@ -842,7 +847,7 @@ test('拖动按容器约束左右宽度，键盘可调，结束和销毁移除�
 test('容器ResizeObserver调整宽度并在组件销毁时断开', () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'ResizeObserver');
     let callback = () => {};
-    let observed: any;
+    let observed: unknown = undefined;
     let disconnected = false;
     Object.defineProperty(globalThis, 'ResizeObserver', {
         configurable: true,
@@ -850,9 +855,11 @@ test('容器ResizeObserver调整宽度并在组件销毁时断开', () => {
             constructor(action: () => void) {
                 callback = action;
             }
+            //noinspection JSUnusedGlobalSymbols
             observe(element: any) {
                 observed = element;
             }
+            //noinspection JSUnusedGlobalSymbols
             disconnect() {
                 disconnected = true;
             }
@@ -861,6 +868,7 @@ test('容器ResizeObserver调整宽度并在组件销毁时断开', () => {
     try {
         const ui = fixture().component;
         let width = 900;
+        //noinspection JSUnusedGlobalSymbols
         const element = { getBoundingClientRect: () => ({ width }) };
         ui.layoutRef = { nativeElement: element };
         ui.ngAfterViewInit();
@@ -913,6 +921,7 @@ test('切换设置标签前确认技能草稿，拒绝保留内容且快速重�
         },
     };
     const settings = Object.create(TabbyMcpSettingsTabComponent.prototype);
+    settings.zone = { run: action => action() };
     settings.tab = 'skills';
     settings.skillsTab = ui;
     const declined = settings.setTab('clients');
@@ -989,7 +998,7 @@ test('确认文件编辑只执行一次，文件夹编辑同步当前子文件�
     assert.equal(folderModal.parentPath, '');
 });
 
-test('编辑模式保留名称校验与类型，树工具栏只保留刷新', () => {
+test('编辑模式保留名称校验与类型，页头的新建按钮与树右键使用同一流程', () => {
     const closed: any[] = [];
     const modal = new SkillCreateModalComponent({ close: value => closed.push(value) });
     modal.mode = 'edit';
@@ -1024,12 +1033,20 @@ test('编辑模式保留名称校验与类型，树工具栏只保留刷新', ()
         projectPath('src/components/settings/skillsTab.component.ts'),
         'utf8',
     );
+    const heading = page.slice(
+        page.indexOf('<header class="mcp-page-head">'),
+        page.indexOf('</header>'),
+    );
+    assert.match(heading, /\(click\)="create\(''\)"/);
+    assert.match(heading, /skills\.create/);
     const toolbar = page.slice(
         page.indexOf('<div class="mcp-skills-tree-toolbar">'),
         page.indexOf('<div class="mcp-skills-tree-search">'),
     );
     assert.ok(toolbar.indexOf('skills.files') < toolbar.indexOf('(click)="refreshTree()"'));
     assert.doesNotMatch(toolbar, /ngbDropdown|skills\.moreActions|skills\.create/);
+    assert.match(toolbar, /aria-controls="mcp-skills-file-tree"/);
+    assert.match(page, /\(cdkMenuItemTriggered\)="create\(''\)"/);
     assert.match(page, /\(cdkMenuItemTriggered\)="removeNode\(node\)"/);
     assert.match(page, /\(cdkMenuItemTriggered\)="restoreGuide\(\)"/);
     assert.doesNotMatch(page, /\(click\)="restoreGuide\(\)"/);

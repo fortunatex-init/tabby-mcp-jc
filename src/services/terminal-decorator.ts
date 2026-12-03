@@ -56,7 +56,7 @@ export class TabbyMcpDecorator extends TerminalDecorator {
             tab.sessionChanged$
                 .pipe(
                     startWith(tab.session),
-                    tap(() => this.registry.resetLine(tab)),
+                    tap(() => this.registry.resetSession(tab)),
                     switchMap(session => session?.middleware.outputToSession$ ?? EMPTY),
                 )
                 .subscribe(data => {

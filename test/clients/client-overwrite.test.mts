@@ -86,6 +86,7 @@ for (const [name, source, exportName] of [
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-overwrite-'));
         try {
             const configPath = path.join(dir, name === 'Codex' ? 'config.toml' : 'config.json');
+            const backupPath = configPath + '.bak-tabby-mcp-jc';
             const legacy = { command: 'legacy-command' };
             const other = { command: 'other-command' };
             const original =
@@ -108,9 +109,9 @@ for (const [name, source, exportName] of [
             assert.equal(service.status().conflict, true);
             assert.equal(service.install().ok, false);
             assert.equal(fs.readFileSync(configPath, 'utf8'), original);
-            assert.equal(fs.existsSync(service.backupPath), false);
+            assert.equal(fs.existsSync(backupPath), false);
             assert.equal(service.install(true).ok, true);
-            assert.equal(fs.readFileSync(service.backupPath, 'utf8'), original);
+            assert.equal(fs.readFileSync(backupPath, 'utf8'), original);
             assert.equal(service.status().installed, true);
             assert.equal(service.status().conflict, false);
             assert.equal(service.install().ok, false);
@@ -163,6 +164,7 @@ test('三个客户端均在覆盖前显示确认，取消不写入，同意后�
                     return { ok: true, message: 'written' };
                 },
             };
+            //noinspection JSUnusedGlobalSymbols
             ui.changed = { emit() {} };
             ui.toast = { notice() {}, success() {}, error() {} };
             Object.defineProperty(ui, 'httpMcpUrl', { value: URL });

@@ -1,0 +1,32 @@
+{
+    "$schema": "https://raw.githubusercontent.com/JetBrains/web-types/master/schema/web-types.json",
+    "name": "tabby-mcp-jc-angular-events",
+    "version": "15.2.10",
+    "framework": "angular",
+    "contributions": {
+        "js": {
+            "ng-custom-events": [
+                {
+                    "name": "ngModelChange",
+                    "priority": "low",
+                    "description": "Angular Forms NgModel output, provided by FormsModule."
+                },
+                {
+                    "name": "ngSubmit",
+                    "priority": "low",
+                    "description": "Angular Forms NgForm and FormGroupDirective submission output."
+                },
+                {
+                    "name": "cdkMenuItemTriggered",
+                    "priority": "low",
+                    "description": "Angular CDK CdkMenuItem output, provided by CdkMenuModule."
+                },
+                {
+                    "name": "cdkDropListDropped",
+                    "priority": "low",
+                    "description": "Angular CDK CdkDropList output, provided by DragDropModule."
+                }
+            ]
+        }
+    }
+}

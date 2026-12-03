@@ -56,11 +56,7 @@ export function isAllowedOrigin(
 
         const reqHost = hostnameFromHostHeader(hostHeader);
 
-        if (reqHost && originHost === reqHost) {
-            return true;
-        }
-
-        return false;
+        return Boolean(reqHost) && originHost === reqHost;
     } catch {
         return false;
     }

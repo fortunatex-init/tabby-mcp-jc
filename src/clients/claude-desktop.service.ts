@@ -5,7 +5,6 @@ import { Injectable } from '@angular/core';
 
 import {
     ActionResult,
-    BACKUP_SUFFIX,
     ClientStatus,
     isOurPath,
     samePath,
@@ -39,10 +38,6 @@ export class ClaudeDesktopService {
 
     get shimPath(): string {
         return path.join(__dirname, 'shim.js');
-    }
-
-    get backupPath(): string {
-        return this.configPath + BACKUP_SUFFIX;
     }
 
     status(): ClaudeDesktopStatus {

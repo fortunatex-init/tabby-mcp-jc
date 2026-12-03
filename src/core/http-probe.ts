@@ -6,6 +6,7 @@ import { getStateDir } from './paths';
 
 export const PROBE_CHALLENGE = 'x-tabby-mcp-challenge';
 export const PROBE_PROOF = 'x-tabby-mcp-proof';
+export const PROBE_BIND_HOST = 'x-tabby-mcp-bind-host';
 
 /** 将一次性挑战绑定到实际配置目录；复制过 Token 的两个目录仍可独立运行。 */
 export function httpProbeProof(token: string, challenge: string): string {
@@ -18,7 +19,10 @@ export function httpProbeProof(token: string, challenge: string): string {
 }
 
 /** 通过未认证的 HEAD 响应识别当前配置的 MCP 服务，包括已暂停的服务。 */
-export function probeMcpHttpPort(port: number): Promise<boolean> {
+export function probeMcpHttpPort(
+    port: number,
+    onVerified?: (bindHost: string | null) => void,
+): Promise<boolean> {
     const token = readBearerToken();
     if (!token) return Promise.resolve(false);
     const challenge = randomBytes(16).toString('hex');
@@ -32,7 +36,12 @@ export function probeMcpHttpPort(port: number): Promise<boolean> {
         const timer = setTimeout(() => req.destroy(new Error('HTTP probe timeout')), 500);
         req.once('response', res => {
             clearTimeout(timer);
-            resolve(res.statusCode === 401 && res.headers[PROBE_PROOF] === expected);
+            const verified = res.statusCode === 401 && res.headers[PROBE_PROOF] === expected;
+            if (verified) {
+                const host = res.headers[PROBE_BIND_HOST];
+                onVerified?.(host === '0.0.0.0' || host === '127.0.0.1' ? host : null);
+            }
+            resolve(verified);
             res.destroy();
         });
         req.once('error', () => {

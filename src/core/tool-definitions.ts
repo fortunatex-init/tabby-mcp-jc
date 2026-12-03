@@ -10,7 +10,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'list_tabs',
         description:
-            '列出 Tabby 里所有终端标签页,含本地终端和 SSH 会话。返回的 id 用于终端工具以及 upload_file、download_file。',
+            '列出 Tabby 里所有终端标签页，含本地终端和 SSH 会话。返回的 id 用于终端及文件传输工具。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
@@ -48,14 +48,13 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'write_terminal',
         description:
-            '把一段文本输入到终端标签页里。**不会按回车,命令不会执行** —— 文本写入后光标停在行尾,' +
-            '必须由用户自己按回车。所有换行符会被强制剥离。' +
+            '将单行文本填入目标终端，移除文本中的换行。默认由用户按回车。' +
+            '需要在同一次写入中按回车时，显式传 submit: true。此操作需要用户开启全局自动回车权限。权限默认关闭，auto_enter_disabled 表示未写入。' +
             ' 每次写入最多 3 条命令，优先写 1 条短命令。同一目的下，管道每段、分号、&&、|| 连接的命令，以及 sh -c 等内联脚本、循环体、命令替换中的命令，都逐条计数。' +
             '调用前必须先逐条向用户解释要做什么、为什么做，不能只填写 explanation 参数。' +
-            '一行难以读懂时，即使未满 3 条也要拆开。等用户按回车执行并确认本批结果后，再解释和写入下一批。' +
-            ' 调用成功后应当告诉用户:命令已经打好了,去 Tabby 里按回车执行。' +
-            ' 需要等用户按回车并拿结果时,在同一轮里立刻调用 await_enter。' +
-            ' 白名单外的命令会先弹确认框:用户点拒绝则不写入,返回 user_declined;' +
+            '一行难以读懂时，即使未满 3 条也要拆开。等本批命令提交并确认结果后，再解释和写入下一批。' +
+            ' submitted: false 时请用户按回车，需要等待时同一轮调用 await_enter。submitted: true 时已提交，可按需用 read_terminal 查看输出。' +
+            ' 白名单外的命令默认会先弹确认框：用户点拒绝则不写入,返回 user_declined;' +
             '倒计时只在确认框所在的 Tabby 窗口处于前台时累计,约 30 秒没人点就自动拒绝并返回 confirm_timeout(不是批准;窗口在后台时停表)。' +
             '调用方断开时确认框会关掉。超时后先告诉用户,问要不要重发,得到同意再调用,别自己马上重试;' +
             '用户拒绝时可能附带理由,message 里会原样给出,请按理由调整后再提,不要原样重试。' +
@@ -71,6 +70,11 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     description:
                         '单行命令文本，最多 3 条命令，管道各段及内联脚本中的命令分别计数，优先只写 1 条',
                 },
+                submit: {
+                    type: 'boolean',
+                    default: false,
+                    description: '显式请求在本次写入后按一次回车。需要用户开启全局自动回车权限。',
+                },
                 explanation: {
                     type: 'string',
                     description:
@@ -85,8 +89,8 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'await_enter',
         description:
-            '挂起等待用户在指定标签页按下回车(插件永远不会代按),并在输出稳定后返回;单次最多约 30 秒。' +
-            ' 典型用法:write_terminal 成功后立刻调用本工具,同一轮拿到 submitted / timed_out。' +
+            '挂起等待用户在指定标签页按下回车,并在输出稳定后返回;单次最多约 30 秒。' +
+            ' 典型用法:write_terminal 返回 submitted: false 后调用本工具,同一轮拿到 submitted / timed_out。' +
             ' submitted: true 表示已检测到回车;timed_out: true 表示约 30 秒内仍未按回车 —— 这不是错误,可再调一次继续等。' +
             ' 与白名单确认框无关:确认框超时是自动拒绝写入,本工具超时只是还没等到回车。' +
             ' 可选 include_output: true 时附带当前终端快照(需用户开启"允许读取终端内容")。' +

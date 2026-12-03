@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
+import nativeFs from 'node:fs';
+import { loadService } from '../helpers/load-service.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
@@ -51,6 +53,62 @@ test('新建嵌套 Markdown、读取、树、改名与删除使用真实文件�
     assert.equal(await store.stat(moved.path), null);
     await store.createFolder('empty');
     await assert.rejects(store.createFolder('empty'), errorCode('already_exists'));
+});
+
+test('无法持久化顺序时不提交文件或目录，恢复后可重试原请求', async t => {
+    const { store, root } = await fixture(t);
+    const existing = await store.save('old.md', 'original', null);
+    const metadata = await fs.readFile(store.orderPath);
+    // 用目录占据元数据文件名，Windows 和 POSIX 都会拒绝读写。
+    await fs.unlink(store.orderPath);
+    await fs.mkdir(store.orderPath);
+    await assert.rejects(store.save('nested/new.md', 'text', null), errorCode('skill_io_error'));
+    await assert.rejects(store.createFolder('new-folder'), errorCode('skill_io_error'));
+    await assert.rejects(
+        store.rename('old.md', 'new.md', existing.hash),
+        errorCode('skill_io_error'),
+    );
+    await assert.rejects(store.delete('old.md', existing.hash), errorCode('skill_io_error'));
+    assert.deepEqual(await fs.readdir(root), ['old.md']);
+    await fs.rmdir(store.orderPath);
+    await fs.writeFile(store.orderPath, metadata);
+    assert.equal((await store.save('nested/new.md', 'text', null)).content, 'text');
+});
+
+test('一次技能树刷新只读一次各文件，隐藏文件更新仍可令目录版本失效', async t => {
+    const { root, stateDir } = await fixture(t);
+    const deep = path.join(root, 'a', 'b', 'c');
+    await fs.mkdir(deep, { recursive: true });
+    const visible = path.join(deep, 'sample.md'),
+        hidden = path.join(deep, 'data.bin');
+    await fs.writeFile(visible, Buffer.from([0xff]));
+    await fs.writeFile(hidden, 'binary');
+    const reads = new Map<string, number>();
+    const count = (file: string) => reads.set(file, (reads.get(file) ?? 0) + 1);
+    const { SkillStore: ObservedStore } = loadService('src/core/skill-store.ts', {
+        fs: {
+            ...nativeFs,
+            promises: {
+                ...fs,
+                async open(file, ...args) {
+                    count(file);
+                    return fs.open(file, ...args);
+                },
+                async readFile(file, ...args) {
+                    count(file);
+                    return fs.readFile(file, ...args);
+                },
+            },
+        },
+    });
+    const store = new ObservedStore({ stateDir });
+    const [entry] = await store.list();
+    assert.equal(reads.get(visible), 1);
+    assert.equal(reads.get(hidden), 1);
+    const node = entry.children[0].children[0].children[0];
+    assert.equal(node.hash, (await store.read(node.path)).hash);
+    await fs.writeFile(hidden, 'changed');
+    assert.notEqual((await store.list())[0].hash, entry.hash);
 });
 
 test('同级顺序跨 Store 保留，各级独立排序且不改技能内容和目录摘要', async t => {
@@ -225,7 +283,7 @@ test('现有符号链接及链接祖先不可读写，目录删除不跟随链�
     await fs.symlink(
         outside,
         path.join(root, 'escape'),
-        process.platform === 'win32' ? 'junction' : 'dir',
+        os.platform() === 'win32' ? 'junction' : 'dir',
     );
     await assert.rejects(store.read('escape/safe.md'), errorCode('invalid_path'));
     await assert.rejects(store.save('escape/new/deep.md', 'x', null), errorCode('invalid_path'));
@@ -237,7 +295,7 @@ test('现有符号链接及链接祖先不可读写，目录删除不跟随链�
     await fs.symlink(
         outside,
         path.join(root, 'container', 'link'),
-        process.platform === 'win32' ? 'junction' : 'dir',
+        os.platform() === 'win32' ? 'junction' : 'dir',
     );
     const snapshot = await store.stat('container');
     await store.delete('container', snapshot!.hash);
@@ -250,7 +308,7 @@ test('根目录本身为链接时不能初始化或读取', async t => {
     const outside = path.join(stateDir, 'outside');
     await fs.mkdir(outside);
     const rootDir = path.join(stateDir, 'link-root');
-    await fs.symlink(outside, rootDir, process.platform === 'win32' ? 'junction' : 'dir');
+    await fs.symlink(outside, rootDir, os.platform() === 'win32' ? 'junction' : 'dir');
     const store = new SkillStore({ stateDir, rootDir });
     await assert.rejects(store.initialize(), errorCode('invalid_path'));
     await assert.rejects(store.stat('missing.md'), errorCode('invalid_path'));
@@ -312,34 +370,38 @@ test('两个 Store 实例对同一 expectedHash 同时保存只能一个成功',
     );
 });
 
+/** 通过独立 Node 进程验证各实例共享同一文件锁。 */
+function saveInChild(stateDir: string, content: string, revision: string): Promise<string> {
+    const moduleURL = new URL('../../src/core/skill-store.ts', import.meta.url).href;
+    const script = `import {SkillStore} from ${JSON.stringify(moduleURL)};const s=new SkillStore({stateDir:process.argv[1]});try{await s.save('same.md',process.argv[2],process.argv[3]);process.stdout.write('ok')}catch(e){process.stdout.write(e.code);}`;
+    return new Promise<string>((resolve, reject) => {
+        const child = spawn(
+            process.execPath,
+            [
+                '--import',
+                new URL('../helpers/register-ts.mjs', import.meta.url).href,
+                '--input-type=module',
+                '-e',
+                script,
+                stateDir,
+                content,
+                revision,
+            ],
+            { cwd: projectPath(), windowsHide: true },
+        );
+        let out = '';
+        let stderr = '';
+        child.stdout.on('data', chunk => (out += chunk));
+        child.stderr.on('data', chunk => (stderr += chunk));
+        child.on('error', reject);
+        child.on('close', code => (code ? reject(new Error(stderr)) : resolve(out)));
+    });
+}
+
 test('跨 Node 进程写入共享同一文件锁', async t => {
     const { store, stateDir } = await fixture(t);
     const original = await store.save('same.md', 'start', null);
-    const moduleURL = new URL('../../src/core/skill-store.ts', import.meta.url).href;
-    const script = `import {SkillStore} from ${JSON.stringify(moduleURL)};const s=new SkillStore({stateDir:process.argv[1]});try{await s.save('same.md',process.argv[2],process.argv[3]);process.stdout.write('ok')}catch(e){process.stdout.write(e.code);}`;
-    const run = (content: string) =>
-        new Promise<string>((resolve, reject) => {
-            const child = spawn(
-                process.execPath,
-                [
-                    '--import',
-                    new URL('../helpers/register-ts.mjs', import.meta.url).href,
-                    '--input-type=module',
-                    '-e',
-                    script,
-                    stateDir,
-                    content,
-                    original.hash,
-                ],
-                { cwd: projectPath(), windowsHide: true },
-            );
-            let out = '';
-            let stderr = '';
-            child.stdout.on('data', chunk => (out += chunk));
-            child.stderr.on('data', chunk => (stderr += chunk));
-            child.on('error', reject);
-            child.on('close', code => (code ? reject(new Error(stderr)) : resolve(out)));
-        });
+    const run = (content: string) => saveInChild(stateDir, content, original.hash);
     assert.deepEqual((await Promise.all([run('child1'), run('child2')])).sort(), [
         'ok',
         'skill_conflict',
@@ -358,6 +420,33 @@ test('保存前调用方取消阻止提交并清理临时文件', async t => {
     );
     assert.equal((await store.read('a.md')).content, 'original');
     assert.deepEqual(await fs.readdir(root), ['a.md']);
+});
+
+test('临时文件清理失败时保留先发生的技能保存错误', async t => {
+    const { store, root, stateDir } = await fixture(t);
+    const original = await store.save('a.md', 'original', null);
+    const before = await fs.readdir(stateDir);
+    const unlink = fs.unlink;
+    let cleanupFailed = false;
+    t.mock.method(fs, 'unlink', async (file: string) => {
+        await unlink(file);
+        if (path.basename(file).startsWith('.skill-')) {
+            cleanupFailed = true;
+            throw Object.assign(new Error('temporary cleanup failed'), { code: 'EIO' });
+        }
+    });
+
+    let checks = 0;
+    await assert.rejects(
+        store.save('a.md', 'cancelled', original.hash, () => {
+            if (++checks === 4) throw new Error('caller disconnected');
+        }),
+        /caller disconnected/,
+    );
+    assert.equal(cleanupFailed, true);
+    assert.equal((await store.read('a.md')).content, 'original');
+    assert.deepEqual(await fs.readdir(root), ['a.md']);
+    assert.deepEqual(await fs.readdir(stateDir), before);
 });
 
 test('模板升级自动更新未修改内容；已修改内容在同模板重启时保留', async t => {
@@ -534,31 +623,7 @@ test('多个进程同时回收已退出进程的锁仍只能一个提交', async
         path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock`),
         JSON.stringify({ pid: deadPid, token: 'dead' }),
     );
-    const moduleURL = new URL('../../src/core/skill-store.ts', import.meta.url).href;
-    const script = `import {SkillStore} from ${JSON.stringify(moduleURL)};const s=new SkillStore({stateDir:process.argv[1]});try{await s.save('same.md',process.argv[2],process.argv[3]);process.stdout.write('ok')}catch(e){process.stdout.write(e.code);}`;
-    const run = (content: string) =>
-        new Promise<string>((resolve, reject) => {
-            const child = spawn(
-                process.execPath,
-                [
-                    '--import',
-                    new URL('../helpers/register-ts.mjs', import.meta.url).href,
-                    '--input-type=module',
-                    '-e',
-                    script,
-                    stateDir,
-                    content,
-                    original.hash,
-                ],
-                { cwd: projectPath(), windowsHide: true },
-            );
-            let out = '';
-            let stderr = '';
-            child.stdout.on('data', chunk => (out += chunk));
-            child.stderr.on('data', chunk => (stderr += chunk));
-            child.on('error', reject);
-            child.on('close', code => (code ? reject(new Error(stderr)) : resolve(out)));
-        });
+    const run = (content: string) => saveInChild(stateDir, content, original.hash);
     const outcomes = await Promise.all(Array.from({ length: 8 }, (_, i) => run('child' + i)));
     assert.equal(outcomes.filter(x => x === 'ok').length, 1);
     assert.equal(outcomes.filter(x => x === 'skill_conflict').length, 7);

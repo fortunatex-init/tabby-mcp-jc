@@ -69,6 +69,38 @@ test('空文件下载正确替换已有非空目标，且不残留临时目录',
     assert.deepEqual(fs.readdirSync(dir), ['existing.bin']);
 });
 
+test('下载替换目标时把原文件权限应用到新句柄', async t => {
+    const dir = tempDirectory(t);
+    const target = path.join(dir, 'private-script');
+    const mode = 0o700;
+    fs.writeFileSync(target, 'old', { mode });
+    const applied: number[] = [];
+    const api = {
+        ...fs.promises,
+        //noinspection JSUnusedGlobalSymbols
+        async lstat(p: string) {
+            const stat = await fs.promises.lstat(p);
+            // Windows 也验证传给文件句柄的 POSIX 模式，实际模式位在 POSIX 上另行检查。
+            if (os.platform() === 'win32' && p === target) stat.mode = 0o100000 | mode;
+            return stat;
+        },
+        async open(p: string, flags: string) {
+            const handle = await fs.promises.open(p, flags);
+            const chmod = handle.chmod.bind(handle);
+            handle.chmod = async bits => {
+                applied.push(Number(bits));
+                return chmod(bits);
+            };
+            return handle;
+        },
+    };
+    const service = loadService('src/core/sftp-transfer.ts', { fs: { ...fs, promises: api } });
+    await service.downloadFile(remoteFixture(Buffer.from('new')).sftp, '/source', target, () => {});
+    assert.deepEqual(applied, [mode]);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'new');
+    if (os.platform() !== 'win32') assert.equal(fs.statSync(target).mode & 0o777, mode);
+});
+
 test('缺失上传源或源为目录时不调用 SFTP 上传，并关闭已打开的本地句柄', async t => {
     const dir = tempDirectory(t);
     for (const source of [path.join(dir, 'missing.bin'), dir]) {

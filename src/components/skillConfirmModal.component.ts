@@ -152,7 +152,7 @@ export function skillDiff(before: string | null, after: string): SkillDiffRow[] 
     ],
     template: `
         <div class="modal-header py-2">
-            <h5 class="modal-title fs-6">
+            <h5 id="mcp-skill-confirm-title" class="modal-title fs-6">
                 <i class="fas fa-fw fa-file-signature mcp-modal-title-icon"></i
                 >{{ (mode === 'upgrade' ? 'skills.upgradeTitle' : 'skills.confirmTitle') | mcpT }}
             </h5>

@@ -32,8 +32,6 @@ import { ToastService } from '../../services/toast.service';
 import { t } from '../../i18n/t';
 import { MCP_UI_STYLES } from '../shared-ui-styles';
 import flatMap from 'lodash/flatMap';
-import sortBy from 'lodash/sortBy';
-import uniqBy from 'lodash/uniqBy';
 
 type ClientPill = 'claude' | 'codex' | 'cursor' | 'other';
 
@@ -58,7 +56,7 @@ interface ClientOption {
                 margin-bottom: 12px;
             }
             .mcp-address-source label {
-                flex: 0 0 56px;
+                flex: 0 0 auto;
                 white-space: nowrap;
             }
             .mcp-addr-select {
@@ -79,6 +77,19 @@ interface ClientOption {
             }
             .mcp-address-editor .btn {
                 flex-shrink: 0;
+            }
+            .mcp-remote-listener {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 4px 12px;
+                flex-wrap: wrap;
+                margin-bottom: 8px;
+            }
+            .mcp-token-maintenance {
+                flex-basis: 100%;
+                border-top: 1px solid var(--bs-border-color);
+                padding-top: 8px;
             }
             .mcp-client-pills {
                 display: flex;
@@ -160,6 +171,9 @@ interface ClientOption {
     ],
 
     template: `
+        <header class="mcp-page-head">
+            <h2>{{ 'clients.pageTitle' | mcpT }}</h2>
+        </header>
         <ul class="nav nav-pills mcp-client-pills">
             <li class="nav-item" *ngFor="let client of clientOptions; trackBy: trackClient">
                 <button
@@ -251,16 +265,6 @@ interface ClientOption {
                 }}</span>
             </div>
 
-            <div class="alert alert-warning small" *ngIf="remoteHttpWarning">
-                {{ remoteHttpWarning }}
-            </div>
-            <div
-                class="alert alert-info small"
-                *ngIf="!remoteHttpWarning && addressKind === 'public'"
-            >
-                {{ 'clients.publicWarning' | mcpT }}
-            </div>
-
             <div class="mcp-address-source">
                 <label class="form-label small mb-0" for="mcp-prompt-address">{{
                     'clients.promptAddress' | mcpT
@@ -273,11 +277,31 @@ interface ClientOption {
                     <option value="loopback">
                         {{ 'clients.addrLoopback' | mcpT: { url: loopbackUrl } }}
                     </option>
-                    <option *ngFor="let lan of lanOptions" [value]="'lan:' + lan.url">
-                        {{ 'clients.addrLan' | mcpT: { url: lan.url } }}
+                    <option *ngFor="let ip of lanAddresses" [value]="'lan:' + ip">
+                        {{ 'clients.addrLan' | mcpT: { url: lanUrl(ip) } }}
                     </option>
                     <option value="public">{{ 'clients.addrPublic' | mcpT }}</option>
                 </select>
+            </div>
+
+            <div class="mcp-remote-listener small">
+                <span class="mcp-dim">{{ 'clients.bindReadonly' | mcpT }} · {{ bindSummary }}</span>
+                <button type="button" class="btn btn-ghost btn-sm" (click)="openConfig.emit()">
+                    {{ 'clients.viewBindScope' | mcpT }}
+                </button>
+            </div>
+            <div
+                class="alert alert-warning small"
+                *ngIf="remoteCopyWarning as warning"
+                role="status"
+            >
+                {{ warning }}
+            </div>
+            <div
+                class="alert alert-info small"
+                *ngIf="!remoteCopyWarning && addressKind === 'public'"
+            >
+                {{ 'clients.publicWarning' | mcpT }}
             </div>
 
             <div class="mcp-kv">
@@ -305,7 +329,8 @@ interface ClientOption {
                 <button
                     type="button"
                     class="ico"
-                    [disabled]="!selectedMcpUrl"
+                    [disabled]="!selectedMcpUrl || lanAddressBlocked"
+                    [attr.aria-label]="'clients.copyAddress' | mcpT"
                     [title]="'clients.copyAddress' | mcpT"
                     (click)="copySelectedAddress()"
                 >
@@ -319,14 +344,13 @@ interface ClientOption {
                     type="button"
                     class="ico"
                     [disabled]="!hasToken"
+                    [attr.aria-label]="'clients.copyAuthToken' | mcpT"
                     [title]="'clients.copyAuthToken' | mcpT"
                     (click)="copyToken()"
                 >
                     <i class="fas fa-copy" aria-hidden="true"></i>
                 </button>
             </div>
-
-            <p class="small mcp-dim mb-3">{{ 'clients.bindPromptNote' | mcpT }}</p>
 
             <div class="mcp-client-actions">
                 <button
@@ -340,6 +364,7 @@ interface ClientOption {
                 <button
                     class="btn btn-outline-secondary btn-sm"
                     type="button"
+                    [attr.aria-expanded]="promptPreviewOpen"
                     (click)="promptPreviewOpen = !promptPreviewOpen"
                 >
                     {{ 'clients.previewPrompt' | mcpT }}
@@ -354,7 +379,6 @@ interface ClientOption {
         <div class="mcp-token-band mt-3">
             <div class="flex-grow-1 min-w-0">
                 <div class="lab">{{ 'clients.credentials' | mcpT }}</div>
-                <p class="small mcp-dim mb-2">{{ 'clients.tokenHelp' | mcpT }}</p>
                 <code class="px-2 py-1 rounded border mcp-code-chip">{{ tokenPreview }}</code>
             </div>
             <div class="mcp-client-actions">
@@ -373,6 +397,12 @@ interface ClientOption {
                 >
                     {{ 'common.copy' | mcpT }}
                 </button>
+            </div>
+            <details class="mcp-token-maintenance">
+                <summary class="mcp-details-summary">
+                    {{ 'clients.manageCredentials' | mcpT }}
+                </summary>
+                <p class="small mcp-dim mt-2 mb-2">{{ 'clients.tokenHelp' | mcpT }}</p>
                 <button
                     class="btn btn-outline-danger btn-sm"
                     type="button"
@@ -381,10 +411,10 @@ interface ClientOption {
                 >
                     {{ rotating ? ('clients.resetting' | mcpT) : ('clients.resetToken' | mcpT) }}
                 </button>
-            </div>
-        </div>
-        <div class="small mcp-dim mt-2" *ngIf="lastRotatedLabel">
-            {{ 'clients.lastReset' | mcpT: { when: lastRotatedLabel } }}
+                <div class="small mcp-dim mt-2" *ngIf="lastRotatedLabel as when">
+                    {{ 'clients.lastReset' | mcpT: { when: when } }}
+                </div>
+            </details>
         </div>
         <div class="alert alert-info small mt-2 mb-0" *ngIf="rotateResult">
             <div class="mcp-reset-summary">
@@ -453,18 +483,12 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
 
     cursorStatus: ClientStatus;
 
-    readonly serverKey = MCP_SERVER_KEY;
-
-    readonly codexKey = CODEX_SERVER_KEY;
-
-    readonly cursorKey = CURSOR_SERVER_KEY;
-
     tokenRevealed = false;
     rotating = false;
     rotateResult: RotateResult | null = null;
     addressKind: string = 'loopback';
     publicUrlDraft = '';
-    lanOptions: Array<{ ip: string; url: string }> = [];
+    readonly lanAddresses: string[];
     promptPreviewOpen = false;
 
     busyClaude = false;
@@ -490,7 +514,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         this.claude = this.claudeDesktop.status();
         this.codexStatus = this.codex.status();
         this.cursorStatus = this.cursorClient.status();
-        this.lanOptions = this.listLanUrls();
+        this.lanAddresses = this.listLanAddresses();
         this.publicUrlDraft = (this.config.store.tabbyMcp?.publicMcpUrl || '').trim();
 
         this.subs.add(
@@ -536,7 +560,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         });
     }
 
-    /** 本机客户端按配置判断是否接入，“其他”单独反映 HTTP 入口是否可用。 */
+    /** 本机客户端显示配置状态，“其他”反映 HTTP 入口本身的运行状态。 */
     get clientOptions(): ClientOption[] {
         return [
             this.localClientOption('claude', 'clients.claudeName', this.claude),
@@ -798,7 +822,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     }
 
     get hasToken(): boolean {
-        return !!(this.mcp.getTokenPlain() || readBearerToken());
+        return !!this.tokenPlain;
     }
 
     get tokenPlain(): string {
@@ -822,7 +846,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     }
 
     get loopbackUrl(): string {
-        return getLocalMcpUrl(readHttpPort());
+        return getLocalMcpUrl(this.httpPort);
     }
 
     get httpMcpUrl(): string {
@@ -830,17 +854,23 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     }
 
     get selectedMcpUrl(): string {
-        let raw: string;
-        if (this.addressKind === 'loopback') raw = this.loopbackUrl;
         // 复制地址和提示词均使用输入框当前值，避免编辑后仍复制旧的已保存地址。
-        else if (this.addressKind === 'public') raw = this.publicUrlDraft.trim();
-        else if (this.addressKind.startsWith('lan:')) raw = this.addressKind.slice(4);
-        else raw = this.loopbackUrl;
-        return normalizeMcpHttpUrl(raw);
+        if (this.addressKind === 'public') return normalizeMcpHttpUrl(this.publicUrlDraft);
+        if (this.addressKind.startsWith('lan:')) return this.lanUrl(this.addressKind.slice(4));
+        return this.loopbackUrl;
     }
 
     get copyRemoteDisabled(): boolean {
-        return this.control.paused || this.httpProcess.status !== 'running' || !this.selectedMcpUrl;
+        return !!this.remoteCopyWarning;
+    }
+
+    get remoteCopyWarning(): string {
+        return this.remoteCopyIssue(this.selectedMcpUrl, this.tokenPlain);
+    }
+
+    /** 根据当前窗口经验证的实际监听地址判断，配置值可能被环境变量覆盖。 */
+    get lanAddressBlocked(): boolean {
+        return this.addressKind.startsWith('lan:') && this.httpProcess.liveBindHost === '127.0.0.1';
     }
 
     get otherAvailable(): boolean {
@@ -848,6 +878,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     }
 
     get otherStatusLabel(): string {
+        if (this.control.paused) return t('clients.otherPaused');
         return this.otherAvailable ? t('clients.otherAvailable') : t('clients.otherUnavailable');
     }
 
@@ -858,7 +889,8 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         return `Bearer ${shown}`;
     }
 
-    get remoteHttpWarning(): string {
+    /** 展示与复制操作共用阻断原因；公网地址仍可用于已配置的本机转发隧道。 */
+    private remoteCopyIssue(url: string, token: string): string {
         if (this.control.paused) {
             return t('clients.pausedWarning');
         }
@@ -869,6 +901,9 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         if (this.httpProcess.status !== 'running') {
             return t('clients.httpDown');
         }
+        if (this.lanAddressBlocked) return t('clients.lanLoopbackOnly');
+        if (!url) return t('clients.needAddress');
+        if (!token) return t('clients.noToken');
         return '';
     }
 
@@ -882,33 +917,16 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         });
     }
 
-    get httpBindHost(): string {
-        const v = this.config.store.tabbyMcp?.httpBindHost;
-        return v === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
-    }
-
     get bindSummary(): string {
-        const port = this.httpPort;
-        return this.httpBindHost === '0.0.0.0'
-            ? t('clients.bindSummaryLan', { port })
-            : t('clients.bindSummaryLoopback', { port });
+        const host = this.httpProcess.liveBindHost;
+        if (!host) return t('clients.bindUnknown');
+        return t(host === '0.0.0.0' ? 'clients.bindSummaryLan' : 'clients.bindSummaryLoopback', {
+            port: this.httpPort,
+        });
     }
 
     get httpPort(): number {
-        return readHttpPort();
-    }
-
-    get httpStatusLabel(): string {
-        const base =
-            {
-                running: t('settings.httpRunning'),
-                stopped: t('settings.httpIdle'),
-                starting: t('settings.httpStarting'),
-                error: t('settings.httpError'),
-            }[this.httpProcess.status] ?? this.httpProcess.status;
-        const msg = this.httpProcess.statusMessage;
-        if (!msg) return base;
-        return `${base} — ${t(msg)}`;
+        return this.httpProcess.livePort ?? readHttpPort();
     }
 
     /** 保存公网接入地址并统一 /mcp 路径，不修改 HTTP 监听配置。 */
@@ -926,8 +944,12 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         }
     }
 
-    listLanUrls(): Array<{ ip: string; url: string }> {
-        const port = readHttpPort();
+    /** 端口重绑后，已选择的网卡仍生成实际监听端口的 URL。 */
+    lanUrl(ip: string): string {
+        return `http://${ip}:${this.httpPort}/mcp`;
+    }
+
+    private listLanAddresses(): string[] {
         try {
             // eslint-disable-next-line @typescript-eslint/no-var-requires
             const os = require('os') as typeof import('os');
@@ -938,12 +960,9 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
                             (info.family === 'IPv4' || (info.family as any) === 4) &&
                             !info.internal,
                     )
-                    .map(info => {
-                        const url = `http://${info.address}:${port}/mcp`;
-                        return { ip: info.address, url };
-                    }),
+                    .map(info => info.address),
             );
-            return sortBy(uniqBy(rows, 'ip'), 'ip');
+            return [...new Set(rows)].sort();
         } catch {
             return [];
         }
@@ -1007,27 +1026,31 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     }
 
     async copySelectedAddress(): Promise<void> {
-        if (!this.selectedMcpUrl) {
+        const url = this.selectedMcpUrl;
+        if (this.lanAddressBlocked) {
+            this.toast.notice(t('clients.lanLoopbackOnly'));
+            return;
+        }
+        if (!url) {
             this.toast.notice(t('clients.needAddress'));
             return;
         }
-        const ok = await this.copyText(this.selectedMcpUrl);
+        const ok = await this.copyText(url);
         if (ok) this.toast.success(t('clients.addressCopied'));
         else this.toast.notice(t('common.copyFailed'));
     }
 
     async copyRemoteInfo(): Promise<void> {
-        if (this.copyRemoteDisabled) {
-            this.toast.notice(this.remoteHttpWarning || t('clients.httpDown'));
-            return;
-        }
-        if (!this.selectedMcpUrl) {
-            this.toast.notice(t('clients.needAddress'));
+        const url = this.selectedMcpUrl;
+        const token = this.tokenPlain;
+        const warning = this.remoteCopyIssue(url, token);
+        if (warning) {
+            this.toast.notice(warning);
             return;
         }
         const text = buildRemotePrompt({
-            mcpUrl: this.selectedMcpUrl,
-            token: this.tokenPlain,
+            mcpUrl: url,
+            token,
             includeToken: true,
         });
         const ok = await this.copyText(text);
@@ -1038,7 +1061,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
                     tool: 'copy_remote_prompt',
                     result: 'ok',
                     explanation: 'with_token',
-                    text: this.selectedMcpUrl,
+                    text: url,
                 });
             } catch {}
         } else {

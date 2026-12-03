@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { Injectable } from '@angular/core';
 
-import { ActionResult, BACKUP_SUFFIX, ClientStatus, writeConfigFile } from './client-config';
+import { ActionResult, ClientStatus, writeConfigFile } from './client-config';
 import {
     CODEX_SERVER_KEY,
     inspectCodexConfig,
@@ -31,20 +31,12 @@ export class CodexService {
         return path.join(__dirname, 'http-server.js');
     }
 
-    get shimPath(): string {
-        return this.httpServerPath;
-    }
-
     get mcpUrl(): string {
         return getLocalMcpUrl(readHttpPort());
     }
 
     get bearerToken(): string {
         return readBearerToken();
-    }
-
-    get backupPath(): string {
-        return this.configPath + BACKUP_SUFFIX;
     }
 
     status(): CodexStatus {

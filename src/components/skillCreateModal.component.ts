@@ -20,7 +20,7 @@ export interface SkillCreateRequest {
     template: `
         <form (ngSubmit)="confirm()">
             <div class="modal-header py-2">
-                <h5 class="modal-title fs-6">
+                <h5 id="mcp-skill-create-title" class="modal-title fs-6">
                     <i
                         class="fas fa-fw mcp-modal-title-icon"
                         [class.fa-plus]="mode === 'create'"

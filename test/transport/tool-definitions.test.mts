@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { TOOL_DEFINITIONS } from '../../src/core/tool-definitions.ts';
 import { SERVER_INSTRUCTIONS } from '../../src/core/server-info.ts';
+import { BASE_SKILL_CONTENT } from '../../src/core/base-skill.ts';
 
 const byName = (name: string) => TOOL_DEFINITIONS.find(d => d.name === name);
 
@@ -78,6 +79,20 @@ test('read_terminal 不再暴露 wait_for_enter', () => {
 test('write_terminal 不再暴露 wait_for_result', () => {
     const props = byName('write_terminal').inputSchema.properties;
     assert.equal(props.wait_for_result, undefined);
+});
+
+test('自动回车是可选请求，初始化和工具描述公布权限、拒绝结果与后续读取方式', () => {
+    const write = byName('write_terminal');
+    assert.equal(write.inputSchema.properties.submit.type, 'boolean');
+    assert.equal(write.inputSchema.properties.submit.default, false);
+    assert.ok(!write.inputSchema.required.includes('submit'));
+    assert.doesNotMatch(byName('list_tabs').description, /回车|auto_enter/);
+    for (const text of [write.description, SERVER_INSTRUCTIONS, BASE_SKILL_CONTENT]) {
+        assert.doesNotMatch(text, /auto_enter_allowed/);
+        assert.match(text, /auto_enter_disabled/);
+        assert.match(text, /submitted: true/);
+        assert.match(text, /read_terminal/);
+    }
 });
 
 test('await_enter 有 tab_id 必填和可选 include_output', () => {

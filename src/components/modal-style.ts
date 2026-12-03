@@ -6,17 +6,17 @@ export const MCP_MODAL_STYLES = `
         background: var(--bs-body-bg);
         color: var(--bs-body-color);
         border: 1px solid var(--mcp-modal-accent);
-        border-radius: 8px;
+        border-radius: 10px;
         box-shadow: 0 8px 24px rgba(0, 0, 0, .35);
 
         overflow: hidden;
     }
     .mcp-modal .modal-header {
-        border-bottom: 0;
-        padding: 14px 18px 0;
+        border-bottom: 1px solid color-mix(in srgb, var(--bs-body-color) 14%, transparent);
+        padding: 12px 16px;
     }
     .mcp-modal .modal-title {
-        color: var(--mcp-modal-accent);
+        color: var(--bs-body-color);
         font-weight: 600;
         display: flex;
         align-items: center;
@@ -46,26 +46,44 @@ export const MCP_MODAL_STYLES = `
         transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
     }
     .mcp-modal .modal-body {
-        padding: 12px 18px;
+        padding: 12px 16px;
         line-height: 1.6;
         overflow-wrap: anywhere;
     }
     .mcp-modal .modal-footer {
-        border-top: 0;
-        padding: 0 18px 14px;
+        border-top: 1px solid color-mix(in srgb, var(--bs-body-color) 14%, transparent);
+        padding: 8px 16px;
+    }
+    .mcp-modal .modal-footer .btn {
+        min-height: 31px;
+        border-radius: 6px;
+    }
+    .mcp-modal .btn-primary {
+        border-color: color-mix(in srgb, var(--bs-primary) 60%, transparent);
+        background-color: color-mix(in srgb, var(--bs-primary) 15%, var(--bs-body-bg));
+        color: color-mix(in srgb, var(--bs-primary) 70%, var(--bs-body-color));
+    }
+    .mcp-modal .btn-primary:hover:not(:disabled) {
+        background-color: color-mix(in srgb, var(--bs-primary) 24%, var(--bs-body-bg));
     }
 `;
 
 export type McpModalAccent = 'primary' | 'danger' | 'warning';
 
-export function mcpModalOptions(accent: McpModalAccent): {
+/** 可传入对应弹窗标题的 ID，供读屏软件读取对话框名称。 */
+export function mcpModalOptions(
+    accent: McpModalAccent,
+    ariaLabelledBy?: string,
+): {
     backdrop: 'static';
     centered: boolean;
     windowClass: string;
+    ariaLabelledBy?: string;
 } {
     return {
         backdrop: 'static',
         centered: true,
         windowClass: `mcp-modal mcp-modal-${accent}`,
+        ariaLabelledBy,
     };
 }

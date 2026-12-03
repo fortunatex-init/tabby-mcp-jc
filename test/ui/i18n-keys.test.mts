@@ -75,10 +75,10 @@ test('v4 status/network keys resolve in zh and en', () => {
     const expect = {
         'settings.lanePipe': { zh: '本地管道', en: 'Local pipe' },
         'settings.laneHttp': { zh: 'HTTP 入口', en: 'HTTP endpoint' },
-        'settings.lanChip': { zh: '局域网可访问', en: 'LAN accessible' },
+        'settings.lanChip': { zh: '监听局域网', en: 'LAN listener' },
         'settings.pauseBadge': { zh: '已暂停', en: 'Paused' },
         'settings.resumeService': { zh: '恢复服务', en: 'Resume service' },
-        'settings.restart': { zh: '重启', en: 'Restart' },
+        'settings.restart': { zh: '重启 MCP', en: 'Restart MCP' },
         'settings.restartTitle': {
             zh: '解除暂停，并重启管道和 HTTP',
             en: 'Clears pause and restarts pipe and HTTP',
@@ -89,8 +89,6 @@ test('v4 status/network keys resolve in zh and en', () => {
         assert.equal(MESSAGES[id]?.zh, want.zh, id + '.zh');
         assert.equal(MESSAGES[id]?.en, want.en, id + '.en');
     }
-    assert.match(MESSAGES['settings.pauseBarBody'].zh, /503/);
-    assert.match(MESSAGES['settings.pauseBarBody'].zh, /重启/);
-    assert.match(MESSAGES['settings.pauseBarBody'].en, /503/i);
-    assert.match(MESSAGES['settings.pauseBarBody'].en, /restart/i);
+    assert.match(MESSAGES['settings.pauseBarBody'].zh, /恢复后.*重新连接/);
+    assert.match(MESSAGES['settings.pauseBarBody'].en, /reconnect after resuming/i);
 });

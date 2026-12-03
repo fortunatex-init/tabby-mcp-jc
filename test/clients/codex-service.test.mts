@@ -12,6 +12,37 @@ import { updateCodexBearer } from '../../src/core/codex-bearer.ts';
 const URL = 'http://127.0.0.1:18765/mcp';
 const TOKEN = 'TESTTOKEN1234567890abcdef';
 
+test('重写和移除均保留含方括号的项目表及多行值内的伪表头', () => {
+    const preface = [
+        'developer_instructions = """',
+        '[mcp_servers.tabby-mcp-jc]',
+        '"""',
+        'matrix = [',
+        '  [1, 2],',
+        ']',
+        '',
+    ].join('\r\n');
+    const projects = [
+        '[projects."D:/projects/[archive]"]',
+        'trust_level = "trusted"',
+        "[[plugins.'jobs[1]']]",
+        'enabled = true',
+        '',
+    ].join('\r\n');
+    const raw =
+        preface +
+        '[mcp_servers.tabby-mcp-jc]\r\n# tabby-mcp-jc\r\nurl = "' +
+        URL +
+        '"\r\n' +
+        projects;
+    assert.equal(inspectCodexConfig(raw, URL).installed, true);
+    const rewritten = renderCodexInstall(raw, URL, TOKEN, true);
+    assert.equal(rewritten.ok, true);
+    assert.ok(rewritten.text.startsWith(preface));
+    assert.ok(rewritten.text.endsWith(projects));
+    assert.equal(renderCodexUninstall(raw).text, preface + projects);
+});
+
 function sampleWithSubs(): string {
     return `# keep me
 [mcp_servers.other]

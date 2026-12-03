@@ -59,10 +59,6 @@ export class ToastService {
         }
     }
 
-    clear(): void {
-        this.toasts.length = 0;
-    }
-
     private push(
         kind: ToastKind,
         icon: string,

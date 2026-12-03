@@ -23,9 +23,19 @@ import { readHttpPort } from '../../core/http-endpoint';
 import { VERSION } from '../../core/server-info';
 import { t } from '../../i18n/t';
 import { MCP_UI_STYLES } from '../shared-ui-styles';
+import { configuredWhitelist } from '../whitelistRuleModal.component';
+import type { TabbyMcpConfigTabComponent } from './configTab.component';
 import { TabbyMcpSkillsTabComponent } from './skillsTab.component';
 
-type TabId = 'config' | 'clients' | 'skills' | 'whitelist' | 'audit';
+const SETTINGS_TABS = [
+    { id: 'config', label: 'settings.config' },
+    { id: 'clients', label: 'settings.clients' },
+    { id: 'skills', label: 'skills.title' },
+    { id: 'whitelist', label: 'settings.whitelist' },
+    { id: 'audit', label: 'settings.audit' },
+] as const;
+
+type TabId = (typeof SETTINGS_TABS)[number]['id'];
 
 @Component({
     host: { class: 'mcp-settings' },
@@ -37,21 +47,6 @@ type TabId = 'config' | 'clients' | 'skills' | 'whitelist' | 'audit';
                 max-width: 1280px;
             }
 
-            .mcp-window-id {
-                display: inline-flex;
-                align-items: baseline;
-                gap: 6px;
-                padding: 2px 10px;
-                border: 1px solid currentColor;
-                border-radius: 999px;
-                font-size: 1rem;
-            }
-            .mcp-window-id-value {
-                font-family: 'Source Code Pro', monospace;
-                font-weight: 600;
-                letter-spacing: 0.03em;
-            }
-
             .mcp-tab-count {
                 margin-inline-start: 3px;
                 color: color-mix(in srgb, var(--bs-body-color) 70%, transparent);
@@ -59,24 +54,6 @@ type TabId = 'config' | 'clients' | 'skills' | 'whitelist' | 'audit';
                 font-variant-numeric: tabular-nums;
                 font-weight: 400;
                 white-space: nowrap;
-            }
-
-            .mcp-http-detail {
-                color: var(--bs-primary);
-                font-size: 1rem;
-            }
-            .mcp-http-detail code {
-                color: inherit;
-                font-size: inherit;
-            }
-            .mcp-http-ok {
-                color: var(--bs-success);
-            }
-            .mcp-http-warn {
-                color: var(--bs-warning);
-            }
-            .mcp-http-err {
-                color: var(--bs-danger);
             }
 
             tabby-mcp-config-tab .text-muted,
@@ -102,246 +79,165 @@ type TabId = 'config' | 'clients' | 'skills' | 'whitelist' | 'audit';
         `,
     ],
     template: `
-        <div class="mcp-hero" [class.paused]="paused">
-            <div>
+        <section class="mcp-hero" [class.paused]="paused" aria-labelledby="mcp-server-heading">
+            <header class="mcp-hero-header">
                 <div class="mcp-hero-title">
-                    {{ 'settings.pluginTitle' | mcpT }}
+                    <h2 id="mcp-server-heading">{{ 'settings.pluginTitle' | mcpT }}</h2>
                     <span class="mcp-ver">v{{ version }}</span>
                 </div>
-
-                <div class="mcp-pause-bar" *ngIf="paused" role="status">
-                    <span class="pause-badge">{{ 'settings.pauseBadge' | mcpT }}</span>
-                    <span class="pause-text">{{ 'settings.pauseBarBody' | mcpT }}</span>
-                </div>
-
-                <div class="mcp-lanes" role="status">
-                    <div class="mcp-lane">
-                        <div class="mcp-lane-h">
-                            <i class="fas fa-terminal"></i> {{ 'settings.lanePipe' | mcpT }}
-                        </div>
-                        <div class="mcp-lane-body">
-                            <span class="mcp-status-dot" [ngClass]="pipeDotClass"></span>
-                            <strong [ngClass]="pipeToneClass">{{ pipeStatusLabel }}</strong>
-                            <span class="mcp-chip" *ngIf="pipeRunning">
-                                {{ 'settings.windowId' | mcpT }}
-                                <strong class="mcp-mono">{{ server.windowId }}</strong>
-                            </span>
-                        </div>
-                        <div class="lane-msg" *ngIf="server.statusMessage">
-                            {{ server.statusMessage | mcpT }}
-                        </div>
-                    </div>
-                    <div class="mcp-lane">
-                        <div class="mcp-lane-h">
-                            <i class="fas fa-globe"></i> {{ 'settings.laneHttp' | mcpT }}
-                        </div>
-                        <div class="mcp-lane-body">
-                            <span class="mcp-status-dot" [ngClass]="httpDotClass"></span>
-                            <strong [ngClass]="httpToneClass">{{ httpLaneLabel }}</strong>
-                            <span
-                                class="mcp-chip lan"
-                                *ngIf="lanExposed"
-                                [attr.title]="'config.lanWarning' | mcpT"
-                            >
-                                <i class="fas fa-network-wired"></i>
-                                <strong>{{ 'settings.lanChip' | mcpT }}</strong>
-                            </span>
-                        </div>
-                        <div class="lane-msg" *ngIf="httpProcess.statusMessage">
-                            {{ httpProcess.statusMessage | mcpT }}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="mcp-meta">
-                    <span
-                        class="mcp-chip"
-                        *ngIf="httpLive"
-                        [attr.title]="'settings.portChipTitle' | mcpT"
+                <div class="mcp-hero-actions">
+                    <button
+                        class="mcp-panel-btn"
+                        type="button"
+                        (click)="togglePause()"
+                        [disabled]="restarting"
                     >
-                        {{ 'settings.portChip' | mcpT }}
-                        <strong>{{ httpPort }}</strong>
-                    </span>
-                    <span
-                        class="mcp-chip mcp-dim"
-                        *ngIf="!httpLive"
-                        [attr.title]="'settings.httpChipIdleTitle' | mcpT"
+                        {{ (paused ? 'settings.resumeService' : 'settings.pauseService') | mcpT }}
+                    </button>
+                    <button
+                        class="mcp-panel-btn secondary"
+                        type="button"
+                        (click)="restart()"
+                        [disabled]="restarting"
+                        [attr.title]="restartButtonTitle"
                     >
-                        {{ 'settings.portChip' | mcpT }}
-                        <strong>{{ httpPort }}</strong>
-                    </span>
-                    <span class="mcp-chip" *ngIf="httpLive && httpProcess.mcpUrl">
-                        URL
-                        <code>{{ httpProcess.mcpUrl }}</code>
-                    </span>
-                    <span
-                        class="mcp-chip mcp-dim"
-                        *ngIf="!httpLive && httpProcess.mcpUrl"
-                        [attr.title]="'settings.httpChipIdleTitle' | mcpT"
-                    >
-                        URL
-                        <code>{{ httpProcess.mcpUrl }}</code>
-                    </span>
+                        <span
+                            class="spinner-border spinner-border-sm me-1"
+                            role="status"
+                            aria-hidden="true"
+                            *ngIf="restarting"
+                        ></span>
+                        {{ (restarting ? 'settings.restarting' : 'settings.restart') | mcpT }}
+                    </button>
                 </div>
+            </header>
+
+            <div class="mcp-pause-bar" *ngIf="paused" role="status">
+                <span>{{ 'settings.pauseBarBody' | mcpT }}</span>
             </div>
 
-            <div class="mcp-hero-actions">
+            <div class="mcp-lanes" aria-live="polite">
+                <div class="mcp-lane">
+                    <div class="mcp-lane-head">
+                        <h3 class="mcp-lane-h">
+                            <i class="fas fa-terminal" aria-hidden="true"></i
+                            >{{ 'settings.lanePipe' | mcpT }}
+                        </h3>
+                        <strong class="mcp-lane-status" [attr.data-state]="pipeState">{{
+                            pipeStatusLabel
+                        }}</strong>
+                    </div>
+                    <div class="mcp-lane-body" *ngIf="pipeRunning">
+                        <span class="mcp-chip">
+                            {{ 'settings.windowId' | mcpT }} <b>{{ server.windowId }}</b>
+                        </span>
+                    </div>
+                    <div class="lane-msg" *ngIf="server.statusMessage">
+                        {{ server.statusMessage | mcpT }}
+                    </div>
+                </div>
+                <div class="mcp-lane">
+                    <div class="mcp-lane-head">
+                        <h3 class="mcp-lane-h">
+                            <i class="fas fa-globe" aria-hidden="true"></i
+                            >{{ 'settings.laneHttp' | mcpT }}
+                        </h3>
+                        <strong class="mcp-lane-status" [attr.data-state]="httpState">{{
+                            httpLaneLabel
+                        }}</strong>
+                    </div>
+                    <div class="mcp-lane-body">
+                        <span
+                            class="mcp-chip"
+                            [class.idle]="!httpLive"
+                            [attr.title]="
+                                (httpLive ? 'settings.portChipTitle' : 'settings.httpChipIdleTitle')
+                                    | mcpT
+                            "
+                        >
+                            {{ 'settings.portChip' | mcpT }} <b>{{ httpPort }}</b>
+                        </span>
+                        <span
+                            *ngIf="httpProcess.mcpUrl as url"
+                            class="mcp-chip mcp-address"
+                            [class.idle]="!httpLive"
+                            [attr.title]="httpLive ? url : ('settings.httpChipIdleTitle' | mcpT)"
+                        >
+                            URL <code>{{ url }}</code>
+                        </span>
+                        <span
+                            class="mcp-chip lan"
+                            *ngIf="lanExposed"
+                            [attr.title]="'config.lanWarning' | mcpT"
+                        >
+                            <i class="fas fa-network-wired" aria-hidden="true"></i
+                            >{{ 'settings.lanChip' | mcpT }}
+                        </span>
+                    </div>
+                    <div class="lane-msg" *ngIf="httpProcess.statusMessage">
+                        {{ httpProcess.statusMessage | mcpT }}
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <ul
+            class="nav nav-tabs mcp-settings-nav"
+            role="tablist"
+            [attr.aria-label]="'settings.navigation' | mcpT"
+            (keydown)="onTabKeydown($event)"
+        >
+            <li class="nav-item" role="presentation" *ngFor="let item of tabs">
                 <button
-                    class="btn btn-sm btn-primary"
+                    class="nav-link"
                     type="button"
-                    *ngIf="paused"
-                    (click)="resume()"
-                    [disabled]="restarting"
+                    role="tab"
+                    [id]="'mcp-tab-' + item.id"
+                    [class.active]="tab === item.id"
+                    [attr.aria-selected]="tab === item.id"
+                    [attr.aria-controls]="'mcp-pane-' + item.id"
+                    [attr.tabindex]="tab === item.id ? 0 : -1"
+                    (click)="setTab(item.id)"
                 >
-                    {{ 'settings.resumeService' | mcpT }}
-                </button>
-                <button
-                    class="btn btn-sm"
-                    type="button"
-                    [class.btn-primary]="!paused"
-                    [class.btn-outline-secondary]="paused"
-                    (click)="restart()"
-                    [disabled]="restarting"
-                    [attr.title]="restartButtonTitle"
-                >
-                    <span
-                        class="spinner-border spinner-border-sm me-1"
-                        role="status"
-                        aria-hidden="true"
-                        *ngIf="restarting"
-                    ></span>
-                    <ng-container *ngIf="!restarting">
-                        {{ 'settings.restart' | mcpT }}
+                    {{ item.label | mcpT }}
+                    <ng-container [ngSwitch]="item.id">
+                        <span *ngSwitchCase="'clients'" class="mcp-tab-count"
+                            >{{ installedClients }} / 3</span
+                        >
+                        <span *ngSwitchCase="'whitelist'" class="mcp-tab-count">{{
+                            whitelistCount
+                        }}</span>
+                        <ng-container *ngSwitchCase="'audit'">
+                            <span class="mcp-tab-count" *ngIf="auditCount">{{
+                                auditCount > 50 ? '50+' : auditCount
+                            }}</span>
+                        </ng-container>
                     </ng-container>
-                    <ng-container *ngIf="restarting">{{
-                        'settings.restarting' | mcpT
-                    }}</ng-container>
-                </button>
-            </div>
-        </div>
-
-        <ul class="nav nav-tabs mb-3" role="tablist">
-            <li class="nav-item" role="presentation">
-                <button
-                    class="nav-link"
-                    type="button"
-                    role="tab"
-                    id="mcp-tab-config"
-                    [class.active]="tab === 'config'"
-                    [attr.aria-selected]="tab === 'config'"
-                    aria-controls="mcp-pane-config"
-                    (click)="setTab('config')"
-                >
-                    {{ 'settings.config' | mcpT }}
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button
-                    class="nav-link"
-                    type="button"
-                    role="tab"
-                    id="mcp-tab-clients"
-                    [class.active]="tab === 'clients'"
-                    [attr.aria-selected]="tab === 'clients'"
-                    aria-controls="mcp-pane-clients"
-                    (click)="setTab('clients')"
-                >
-                    {{ 'settings.clients' | mcpT }}
-                    <span class="mcp-tab-count">{{ installedClients }} / 3</span>
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button
-                    class="nav-link"
-                    type="button"
-                    role="tab"
-                    id="mcp-tab-skills"
-                    [class.active]="tab === 'skills'"
-                    [attr.aria-selected]="tab === 'skills'"
-                    aria-controls="mcp-pane-skills"
-                    (click)="setTab('skills')"
-                >
-                    {{ 'skills.title' | mcpT }}
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button
-                    class="nav-link"
-                    type="button"
-                    role="tab"
-                    id="mcp-tab-whitelist"
-                    [class.active]="tab === 'whitelist'"
-                    [attr.aria-selected]="tab === 'whitelist'"
-                    aria-controls="mcp-pane-whitelist"
-                    (click)="setTab('whitelist')"
-                >
-                    {{ 'settings.whitelist' | mcpT }}
-                    <span class="mcp-tab-count">{{ whitelistCount }}</span>
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button
-                    class="nav-link"
-                    type="button"
-                    role="tab"
-                    id="mcp-tab-audit"
-                    [class.active]="tab === 'audit'"
-                    [attr.aria-selected]="tab === 'audit'"
-                    aria-controls="mcp-pane-audit"
-                    (click)="setTab('audit')"
-                >
-                    {{ 'settings.audit' | mcpT }}
-                    <span class="mcp-tab-count" *ngIf="auditCount">{{ auditCount }}</span>
                 </button>
             </li>
         </ul>
 
         <div
-            id="mcp-pane-config"
+            *ngFor="let item of tabs"
+            [id]="'mcp-pane-' + item.id"
             role="tabpanel"
-            aria-labelledby="mcp-tab-config"
-            *ngIf="tab === 'config'"
+            [attr.aria-labelledby]="'mcp-tab-' + item.id"
+            [hidden]="tab !== item.id"
         >
-            <tabby-mcp-config-tab></tabby-mcp-config-tab>
-        </div>
-
-        <div
-            id="mcp-pane-clients"
-            role="tabpanel"
-            aria-labelledby="mcp-tab-clients"
-            *ngIf="tab === 'clients'"
-        >
-            <tabby-mcp-clients-tab
-                (changed)="refreshBadges()"
-                (openConfig)="setTab('config')"
-            ></tabby-mcp-clients-tab>
-        </div>
-
-        <div
-            id="mcp-pane-whitelist"
-            role="tabpanel"
-            aria-labelledby="mcp-tab-whitelist"
-            *ngIf="tab === 'whitelist'"
-        >
-            <tabby-mcp-whitelist-tab></tabby-mcp-whitelist-tab>
-        </div>
-
-        <div
-            id="mcp-pane-skills"
-            role="tabpanel"
-            aria-labelledby="mcp-tab-skills"
-            *ngIf="tab === 'skills'"
-        >
-            <tabby-mcp-skills-tab></tabby-mcp-skills-tab>
-        </div>
-
-        <div
-            id="mcp-pane-audit"
-            role="tabpanel"
-            aria-labelledby="mcp-tab-audit"
-            *ngIf="tab === 'audit'"
-        >
-            <tabby-mcp-audit-tab (changed)="refreshBadges()"></tabby-mcp-audit-tab>
+            <ng-container *ngIf="tab === item.id" [ngSwitch]="tab">
+                <tabby-mcp-config-tab *ngSwitchCase="'config'" #mcpConfig></tabby-mcp-config-tab>
+                <tabby-mcp-clients-tab
+                    *ngSwitchCase="'clients'"
+                    (changed)="refreshBadges()"
+                    (openConfig)="openNetworkSettings()"
+                ></tabby-mcp-clients-tab>
+                <tabby-mcp-skills-tab *ngSwitchCase="'skills'"></tabby-mcp-skills-tab>
+                <tabby-mcp-whitelist-tab *ngSwitchCase="'whitelist'"></tabby-mcp-whitelist-tab>
+                <tabby-mcp-audit-tab
+                    *ngSwitchCase="'audit'"
+                    (changed)="refreshBadges()"
+                ></tabby-mcp-audit-tab>
+            </ng-container>
         </div>
     `,
 })
@@ -349,6 +245,7 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     tab: TabId = 'config';
 
     readonly version = VERSION;
+    readonly tabs = SETTINGS_TABS;
 
     installedClients = 0;
     auditCount = 0;
@@ -359,6 +256,16 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     @ViewChild(TabbyMcpSkillsTabComponent) skillsTab?: TabbyMcpSkillsTabComponent;
     private tabChangePending = false;
     private destroyed = false;
+    /** 客户端发出的导航请求由新建的配置组件消费。 */
+    private openNetworkOnRender = false;
+
+    @ViewChild('mcpConfig') set configView(page: TabbyMcpConfigTabComponent | undefined) {
+        if (!page || !this.openNetworkOnRender) return;
+        this.openNetworkOnRender = false;
+        queueMicrotask(() => {
+            if (!this.destroyed && this.tab === 'config') page.showNetworkSettings();
+        });
+    }
 
     constructor(
         private config: ConfigService,
@@ -390,7 +297,7 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
         this.subs.add(
             this.control.paused$.subscribe(v => {
                 this.zone.run(() => {
-                    this.paused = v || this.control.paused;
+                    this.paused = v;
                 });
             }),
         );
@@ -408,7 +315,7 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     }
 
     get whitelistCount(): number {
-        return (this.config.store.tabbyMcp?.whitelist ?? []).length;
+        return configuredWhitelist(this.config).length;
     }
 
     get pipeRunning(): boolean {
@@ -420,93 +327,91 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     }
 
     get lanExposed(): boolean {
-        return this.config.store.tabbyMcp?.httpBindHost === '0.0.0.0';
+        return this.httpProcess.liveBindHost === '0.0.0.0';
     }
 
     get httpPort(): number {
         return this.httpProcess.livePort ?? readHttpPort();
     }
 
+    get pipeState(): 'paused' | McpServerService['status'] {
+        return this.paused && this.pipeRunning ? 'paused' : this.server.status;
+    }
+
+    get httpState(): 'paused' | HttpProcessService['status'] {
+        return this.paused && this.httpLive ? 'paused' : this.httpProcess.status;
+    }
+
     get pipeStatusLabel(): string {
         return (
             {
+                paused: t('settings.pauseBadge'),
                 running: t('settings.running'),
                 stopped: t('settings.stopped'),
-                disabled: t('settings.disabled'),
                 error: t('settings.startFailed'),
-            }[this.server.status] ?? this.server.status
+            }[this.pipeState] ?? this.pipeState
         );
     }
 
     get httpLaneLabel(): string {
-        const base =
+        return (
             {
+                paused: t('settings.pauseBadge'),
                 running: t('settings.httpRunning'),
                 stopped: t('settings.httpIdle'),
                 starting: t('settings.httpStarting'),
                 error: t('settings.httpError'),
-            }[this.httpProcess.status] ?? this.httpProcess.status;
-        return base ? `HTTP ${base}` : '';
-    }
-
-    get pipeDotClass(): string {
-        if (this.paused && this.pipeRunning) return 'warn';
-        const s = this.server.status;
-        if (s === 'running') return '';
-        if (s === 'disabled') return 'warn';
-        if (s === 'error') return 'err';
-        return 'off';
-    }
-
-    get httpDotClass(): string {
-        if (this.paused && this.httpLive) return 'warn';
-        switch (this.httpProcess.status) {
-            case 'running':
-                return '';
-            case 'starting':
-                return 'warn';
-            case 'error':
-                return 'err';
-            default:
-                return 'off';
-        }
-    }
-
-    get pipeToneClass(): string {
-        if (this.paused && this.pipeRunning) return 'mcp-http-warn';
-        if (this.server.status === 'error') return 'mcp-http-err';
-        if (this.server.status === 'running') return 'mcp-http-ok';
-        return 'mcp-http-warn';
-    }
-
-    get httpToneClass(): string {
-        if (this.paused && this.httpLive) return 'mcp-http-warn';
-        switch (this.httpProcess.status) {
-            case 'running':
-                return 'mcp-http-ok';
-            case 'error':
-                return 'mcp-http-err';
-            default:
-                return 'mcp-http-warn';
-        }
+            }[this.httpState] ?? this.httpState
+        );
     }
 
     /** ngIf 销毁技能页前先保护草稿，确认期间忽略重复点击以免绕过检查。 */
-    async setTab(t: TabId): Promise<void> {
-        if (this.tabChangePending || this.tab === t || this.destroyed) return;
+    async setTab(next: TabId): Promise<void> {
+        if (this.tabChangePending || this.tab === next || this.destroyed) return;
         this.tabChangePending = true;
         try {
             if (this.tab === 'skills' && this.skillsTab && !(await this.skillsTab.confirmLeave()))
                 return;
-            if (!this.destroyed) this.tab = t;
+            if (!this.destroyed) this.zone.run(() => (this.tab = next));
         } finally {
             this.tabChangePending = false;
         }
     }
 
-    resume(): void {
-        this.control.resume();
-        this.toast.success('toolbar.resumed');
+    /** 键盘切页复用鼠标的草稿保护，取消离开后焦点回到原标签。 */
+    async onTabKeydown(event: KeyboardEvent): Promise<void> {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const navigation = event.currentTarget as HTMLElement;
+        const current = this.tabs.findIndex(item => item.id === this.tab);
+        const last = this.tabs.length - 1;
+        let next: number;
+        if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = last;
+        else if (event.key === 'ArrowRight') next = current === last ? 0 : current + 1;
+        else next = current === 0 ? last : current - 1;
+        event.preventDefault();
+        await this.setTab(this.tabs[next].id);
+        navigation.querySelector<HTMLElement>('#mcp-tab-' + this.tab)?.focus();
+    }
+
+    /** 从接入卡片直接展开配置区的监听控件。 */
+    openNetworkSettings(): void {
+        this.openNetworkOnRender = true;
+        void this.setTab('config');
+    }
+
+    togglePause(): void {
+        try {
+            if (this.paused) {
+                this.control.resume();
+                this.toast.success('toolbar.resumed');
+            } else {
+                this.control.pauseAll();
+                this.toast.notice('toolbar.pausedToast');
+            }
+        } catch (error) {
+            this.toast.error(error instanceof Error ? error.message : String(error));
+        }
     }
 
     get restartButtonTitle(): string {
@@ -518,7 +423,14 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
         this.restarting = true;
         try {
             await this.server.restart();
-            await this.httpProcess.restartServing();
+            if (this.server.status !== 'running') {
+                this.toast.error(this.server.statusMessage || t('settings.startFailed'));
+                return;
+            }
+            if (this.httpProcess.status !== 'running') {
+                this.toast.error(this.httpProcess.statusMessage || t('clients.httpDown'));
+                return;
+            }
             this.toast.success('settings.restartedToast');
         } catch (e: any) {
             this.toast.error(e?.message ? String(e.message) : String(e));
@@ -536,7 +448,7 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     }
 
     private refreshAuditCount(): void {
-        this.auditCount = this.audit.tail(50).length;
+        this.auditCount = this.audit.tail(51).length;
     }
 }
 

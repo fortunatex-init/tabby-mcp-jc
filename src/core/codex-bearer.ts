@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 
 import { BACKUP_SUFFIX, normalizeUrl, OWNERSHIP_MARKERS, sameUrl, writeAtomic } from './config-io';
+import { type CodexSection, readCodexSections } from './codex-toml';
 import { t } from '../i18n/t';
 
 export type CodexBearerStatus =
@@ -27,12 +28,6 @@ export interface CodexBearerUpdateOpts {
 }
 
 export const CODEX_BACKUP_SUFFIX = BACKUP_SUFFIX;
-
-const OUR_HEADER =
-    /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*\][ \t]*(?:#.*)?$/;
-const ANY_HEADER = /^[ \t]*\[\[?[^\][]*\]\]?[ \t]*(?:#.*)?$/;
-
-const BEARER_IN_HEADERS = /(Authorization\s*=\s*)(["'])Bearer\s+([^"']*)\2/gi;
 
 const URL_LINE = /^[ \t]*url[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')[ \t]*(?:#.*)?$/i;
 
@@ -64,13 +59,40 @@ function sectionHasOwnership(sectionLines: string[]): boolean {
     return OWNERSHIP_MARKERS.some(m => body.includes(m));
 }
 
-function extractBearer(sectionLines: string[]): string | undefined {
-    for (const line of sectionLines) {
-        BEARER_IN_HEADERS.lastIndex = 0;
-        const m = BEARER_IN_HEADERS.exec(line);
-        if (m) return m[3];
+interface BearerField {
+    row: number;
+    start: number;
+    end: number;
+    token: string;
+}
+
+/** 找到真实 Authorization 值的字符范围，保留注释及同表内的其他请求头。 */
+function bearerFields(lines: string[], section: CodexSection): BearerField[] {
+    const fields: BearerField[] = [];
+    for (const row of section.assignments) {
+        const line = lines[row];
+        const prefix =
+            section.kind === 'main'
+                ? /^\s*(?:http_headers|"http_headers"|'http_headers')\s*(=\s*\{|\.)/.exec(line)
+                : null;
+        if (section.kind === 'main' && !prefix) continue;
+        const pair = /\s*("(?:\\.|[^"\\])*"|'[^']*'|[\w-]+)\s*=\s*("(?:\\.|[^"\\])*"|'[^']*')/y;
+        pair.lastIndex = prefix ? prefix[0].length : 0;
+        let match: RegExpExecArray | null;
+        while ((match = pair.exec(line))) {
+            const key = match[1].replace(/^['"]|['"]$/g, '');
+            const value = match[2].slice(1, -1);
+            const bearer = /^Bearer\s+(\S+)$/i.exec(value);
+            if (key.toLowerCase() === 'authorization' && bearer) {
+                const end = pair.lastIndex - 1;
+                fields.push({ row, start: end - value.length, end, token: bearer[1] });
+            }
+            const comma = /^\s*,/.exec(line.slice(pair.lastIndex));
+            if (!prefix?.[1].startsWith('=') || !comma) break;
+            pair.lastIndex += comma[0].length;
+        }
     }
-    return undefined;
+    return fields;
 }
 
 export function updateCodexBearer(
@@ -94,11 +116,10 @@ export function updateCodexBearer(
         };
     }
     const lines = raw.split(/\r?\n/);
-    const headerIdx: number[] = [];
-    for (let i = 0; i < lines.length; i++) {
-        if (OUR_HEADER.test(lines[i])) headerIdx.push(i);
-    }
-    if (headerIdx.length === 0) {
+    const sections = readCodexSections(lines);
+    const main = sections.filter(s => s.kind === 'main');
+    const headers = sections.filter(s => s.kind === 'headers');
+    if (!main.length) {
         return {
             text: raw,
             ok: false,
@@ -108,7 +129,7 @@ export function updateCodexBearer(
         };
     }
 
-    if (expectedUrl && headerIdx.length > 1) {
+    if (main.length > 1 && (expectedUrl || headers.length)) {
         return {
             text: raw,
             ok: false,
@@ -121,27 +142,37 @@ export function updateCodexBearer(
     let replacements = 0;
     const next = [...lines];
     let currentBearer: string | undefined;
-    let touchedSection = false;
-
-    for (const start of headerIdx) {
-        let end = start + 1;
-        while (end < next.length && !ANY_HEADER.test(next[end])) end++;
-        const section = next.slice(start, end);
+    for (const section of main) {
+        const fields = [section, ...headers].flatMap(s => bearerFields(lines, s));
+        const bearer = fields[0]?.token;
+        if (fields.length > 1) {
+            return {
+                text: raw,
+                ok: false,
+                status: 'error_ambiguous',
+                replacements: 0,
+                message: t('bearer.ambiguous'),
+            };
+        }
 
         if (expectedUrl) {
-            if (!sectionPointsAtUs(section, expectedUrl)) {
+            if (
+                !sectionPointsAtUs(
+                    section.assignments.map(row => lines[row]),
+                    expectedUrl,
+                )
+            ) {
                 return {
                     text: raw,
                     ok: false,
                     status: 'skipped_not_ours',
                     replacements: 0,
                     message: t('bearer.wrongUrl'),
-                    currentBearer: extractBearer(section),
+                    currentBearer: bearer,
                 };
             }
         }
 
-        const bearer = extractBearer(section);
         currentBearer = bearer;
         if (!bearer) {
             return {
@@ -164,7 +195,7 @@ export function updateCodexBearer(
                     currentBearer: bearer,
                 };
             }
-        } else if (expectedUrl && !sectionHasOwnership(section)) {
+        } else if (expectedUrl && !sectionHasOwnership(lines.slice(section.start, section.end))) {
             return {
                 text: raw,
                 ok: false,
@@ -175,20 +206,12 @@ export function updateCodexBearer(
             };
         }
 
-        for (let i = start; i < end; i++) {
-            const line = next[i];
-            if (!/Authorization/i.test(line) || !/Bearer/i.test(line)) continue;
-            BEARER_IN_HEADERS.lastIndex = 0;
-            const replaced = line.replace(
-                BEARER_IN_HEADERS,
-                (_m, prefix: string, quote: string) =>
-                    `${prefix}${quote}Bearer ${newToken}${quote}`,
-            );
-            if (replaced !== line) {
-                next[i] = replaced;
-                replacements++;
-                touchedSection = true;
-            }
+        const field = fields[0];
+        if (field.token !== newToken) {
+            const line = next[field.row];
+            next[field.row] =
+                line.slice(0, field.start) + 'Bearer ' + newToken + line.slice(field.end);
+            replacements++;
         }
     }
 
@@ -209,9 +232,7 @@ export function updateCodexBearer(
         ok: true,
         status: 'updated',
         replacements,
-        message: touchedSection
-            ? t('bearer.updatedN', { n: replacements })
-            : `updated ${replacements} Authorization Bearer value(s)`,
+        message: t('bearer.updatedN', { n: replacements }),
         currentBearer,
     };
 }

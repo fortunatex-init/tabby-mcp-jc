@@ -1,11 +1,89 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { checkWhitelist, DEFAULT_WHITELIST } from '../../src/core/whitelist.ts';
+import {
+    checkWhitelist,
+    DEFAULT_WHITELIST,
+    explainWhitelist,
+    normalizeWhitelistRules,
+    parseWhitelistRegex,
+} from '../../src/core/whitelist.ts';
 
 test('常见只读命令直接放行', () => {
     for (const cmd of ['ls', 'ls -la', 'pwd', 'git status', 'git log --oneline', 'df -h']) {
         assert.equal(checkWhitelist(cmd).allowed, true, `应放行: ${cmd}`);
+    }
+});
+
+test('普通规则首尾和参数间空白一致归一，保留词边界、引号及转义语义', () => {
+    const rules = [' git  status ', 'git status', ' git\tstatus  ', " echo  'a  b' ", '/^ls  -l$/'];
+    assert.deepEqual(normalizeWhitelistRules(rules), ['git status', "echo 'a  b'", '/^ls  -l$/']);
+    for (const command of ['  git    status --short ', 'git\t \tstatus', ' git status ']) {
+        assert.deepEqual(checkWhitelist(command, rules), {
+            allowed: true,
+            matchedRule: 'git status',
+        });
+        assert.equal(explainWhitelist(command, rules).segments[0].matchedRule, 'git status');
+    }
+    assert.equal(checkWhitelist('git   status-extra', rules).allowed, false);
+    assert.equal(checkWhitelist("echo    'a  b'", rules).allowed, true);
+    assert.equal(checkWhitelist("echo    'a b'", rules).allowed, false);
+    assert.equal(checkWhitelist('ls  -l', rules).allowed, true);
+    assert.equal(checkWhitelist('ls -l', rules).allowed, false);
+    assert.equal(checkWhitelist('git\\   status', rules).allowed, false);
+});
+
+test('默认规则覆盖审计中使用的固定只读参数形式', () => {
+    for (const cmd of [
+        'command -v node',
+        'command -v node npm docker-compose',
+        "pgrep -af '(worker|helper).*service-1'",
+        "pgrep -af 'worker-.*'",
+        'pgrep -x -o worker-1',
+        'pgrep -a -x worker',
+        'diff -qr ./old-dir ./new-dir',
+        "diff -qr -- '/var/data/old set' /var/data/new",
+        "sed -n '2p'",
+        `sed -n '12,35p' "./archive/data one.txt"`,
+        'systemctl status example@1.service --no-pager',
+        'systemctl show example.service -p ActiveState -p MainPID',
+        'docker compose ps',
+        'docker compose ps web-1',
+        'ss -lntp',
+        "ss -lntp | sed -n '1,5p'",
+    ]) {
+        assert.equal(checkWhitelist(cmd).allowed, true, cmd);
+        assert.equal(checkWhitelist(cmd, ['pwd']).allowed, false, cmd);
+    }
+});
+
+test('审计规则拒绝额外参数、非字面参数及未被允许的命令段', () => {
+    for (const cmd of [
+        'command -V node',
+        'command -v --help',
+        'command -v "$TOOL"',
+        "pgrep -af 'worker' -c",
+        "pgrep -af '--help'",
+        'pgrep -af "$pattern"',
+        'pgrep -a -x worker other',
+        'diff -qr --label before after',
+        'diff -qr ./one ./two ./three',
+        "diff -qr '-changed' ./two",
+        "sed -n '1d' ./file",
+        "sed -n '1p' --version",
+        "sed -n '1p' ./one ./two",
+        'systemctl restart example.service',
+        'systemctl status --all --no-pager',
+        'systemctl status example.service',
+        'systemctl show example.service -p ActiveState --all',
+        'docker compose ps -q',
+        'docker compose ps web --all',
+        'ss -lntp extra',
+        'ss -lntp > output.txt',
+        "ss -lntp | sed -n '1q'",
+        'command -v node; unknown-tool',
+    ]) {
+        assert.equal(checkWhitelist(cmd).allowed, false, cmd);
     }
 });
 
@@ -204,4 +282,78 @@ test('默认白名单里没有明显的写操作', () => {
         const head = rule.replace(/^\//, '').split(/[\s(]/)[0].toLowerCase();
         assert.ok(!dangerous.includes(head), `默认白名单不该含写操作: ${rule}`);
     }
+});
+
+test('预览首个漏项之后仍展示全部命中和漏项，同一命令按实际出现次数返回', () => {
+    const command = '  echo yes | skipped ; pwd && skipped ; echo yes  ';
+    const rules = ['/^echo yes$/', 'pwd'];
+    const { segments, ...decision } = explainWhitelist(command, rules);
+    assert.deepEqual(decision, checkWhitelist(command, rules));
+    assert.deepEqual(decision, { allowed: false, reason: 'no-match', detail: 'skipped' });
+    assert.deepEqual(segments, [
+        { command: 'echo yes', matchedRule: '/^echo yes$/' },
+        { command: 'skipped' },
+        { command: 'pwd', matchedRule: 'pwd' },
+        { command: 'skipped' },
+        { command: 'echo yes', matchedRule: '/^echo yes$/' },
+    ]);
+});
+
+test('预览保留原命令的安全重定向、引号内分隔符及完整超长漏项', () => {
+    const long = 'missing ' + 'x'.repeat(100);
+    const command = `echo 'a|b' 2>/dev/null | ${long}`;
+    const { segments, ...decision } = explainWhitelist(command);
+    assert.deepEqual(decision, checkWhitelist(command));
+    assert.equal(decision.detail?.length, 81);
+    assert.deepEqual(segments, [
+        { command: "echo 'a|b' 2>/dev/null", matchedRule: 'echo' },
+        { command: long },
+    ]);
+});
+
+test('两种方言的不同拆分逐一解释，同一位置共有的命令段只显示一次', () => {
+    const command = 'echo left\\;echo right;pwd;pwd';
+    const { segments, ...decision } = explainWhitelist(command);
+    assert.deepEqual(decision, checkWhitelist(command));
+    assert.deepEqual(decision, { allowed: true, matchedRule: 'echo, pwd' });
+    assert.deepEqual(
+        segments.map(s => s.command),
+        ['echo left\\;echo right', 'echo left\\', 'echo right', 'pwd', 'pwd'],
+    );
+});
+
+test('策略拦截定位整行并保留原有拒绝原因和优先级', () => {
+    for (const [command, reason] of [
+        ["missing; echo '", 'unclosed-quote'],
+        ['echo example > file', 'redirect'],
+        ['echo (example)', 'subshell'],
+        ['echo {example}', 'group'],
+        ['echo `example`', 'substitution'],
+    ]) {
+        const { segments, policyReason, ...decision } = explainWhitelist(command);
+        assert.deepEqual(decision, checkWhitelist(command));
+        assert.equal(decision.reason, 'shell-metachar');
+        assert.equal(policyReason, reason);
+        assert.deepEqual(segments, []);
+    }
+    for (const command of ['', ' | ; ']) {
+        assert.deepEqual(explainWhitelist(command), { ...checkWhitelist(command), segments: [] });
+    }
+});
+
+test('实际检查在首次未命中时停止，预览完整匹配且复用相同文本的判定', () => {
+    const rules = ['pwd'];
+    let scans = 0;
+    rules[Symbol.iterator] = function () {
+        scans++;
+        return Array.prototype[Symbol.iterator].call(this);
+    };
+    checkWhitelist('missing;pwd;missing', rules);
+    assert.equal(scans, 1);
+    scans = 0;
+    explainWhitelist('missing;pwd;missing', rules);
+    assert.equal(scans, 2);
+    assert.equal(parseWhitelistRegex('/[unterminated/'), null);
+    assert.equal(parseWhitelistRegex('pwd'), null);
+    assert.equal(parseWhitelistRegex('/^sample$/i')?.test('SAMPLE'), true);
 });

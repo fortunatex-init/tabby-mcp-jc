@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { FileDownload, FileUpload } from 'tabby-core';
+import { withCleanup } from './async-cleanup';
 
 const CHUNK_SIZE = 64 * 1024;
 // Tabby 的 SFTP open 接收 SFTP v3 标志位。
@@ -18,9 +19,6 @@ interface SftpHandle {
 
 /** 注册给 Tabby 原生传输列表的宿主实例，保留原生进度、速度和取消接口。 */
 export type NativeTransfer = FileUpload | FileDownload;
-
-/** SFTP 所需的数据接口；状态接口兼容不同 Tabby 版本的类型声明。 */
-export type SftpTransfer = NativeTransfer;
 
 /** 只复用已认证会话的 SFTP API，不建立连接，也不持有 SSH 凭据。 */
 export interface SftpSession {
@@ -121,9 +119,11 @@ class NativeUpload extends FileUpload {
     getMode(): number {
         return this.mode;
     }
+    //noinspection JSUnusedGlobalSymbols
     getStatus(): string {
         return this.state.getStatus();
     }
+    //noinspection JSUnusedGlobalSymbols
     setStatus(status: string): void {
         this.state.setStatus(status);
     }
@@ -192,9 +192,11 @@ class NativeDownload extends FileDownload {
     getMode(): number {
         return this.mode;
     }
+    //noinspection JSUnusedGlobalSymbols
     getStatus(): string {
         return this.state.getStatus();
     }
+    //noinspection JSUnusedGlobalSymbols
     setStatus(status: string): void {
         this.state.setStatus(status);
     }
@@ -230,23 +232,6 @@ class NativeDownload extends FileDownload {
             this.increaseProgress(bytesWritten);
         }
         this.state.assertActive();
-    }
-}
-
-/** 清理仍会执行，但清理失败不能掩盖先发生的取消或传输错误。 */
-async function withCleanup<T>(run: () => Promise<T>, cleanup: () => Promise<void>): Promise<T> {
-    let failed = false;
-    try {
-        return await run();
-    } catch (error) {
-        failed = true;
-        throw error;
-    } finally {
-        try {
-            await cleanup();
-        } catch (error) {
-            if (!failed) throw error;
-        }
     }
 }
 
@@ -402,6 +387,14 @@ export async function downloadFile(
                         transfer.assertActive();
                         if (transfer.getCompletedBytes() !== stat.size)
                             throw new Error('下载字节数与远端文件大小不一致，原目标文件未替换');
+                        // 原子替换会更换 inode，覆盖普通文件时继承目标的读写和执行权限。
+                        let target: fs.Stats | undefined;
+                        try {
+                            target = await fs.promises.lstat(localPath);
+                        } catch (error: any) {
+                            if (error.code !== 'ENOENT') throw error;
+                        }
+                        if (target?.isFile()) await file.chmod(target.mode & 0o777);
                     },
                     () => file.close(),
                 );

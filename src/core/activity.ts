@@ -7,8 +7,6 @@ export type ActivityKind =
     | 'await_enter'
     | 'upload_file'
     | 'download_file'
-    | 'connect'
-    | 'disconnect'
     | 'pause'
     | 'resume'
     | 'rotate_token'
@@ -19,7 +17,6 @@ export interface ActivityEntry {
     at: number;
     kind: ActivityKind;
     summary: string;
-    client?: string;
     tabId?: string;
     result?: string;
 }
@@ -36,7 +33,6 @@ export function pushActivity(
         at: entry.at,
         kind: entry.kind,
         summary: entry.summary,
-        client: entry.client,
         tabId: entry.tabId,
         result: entry.result,
     };

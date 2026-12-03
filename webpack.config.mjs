@@ -88,4 +88,5 @@ const httpServer = {
     },
 };
 
+//noinspection JSUnusedGlobalSymbols
 export default [plugin, shim, httpServer];

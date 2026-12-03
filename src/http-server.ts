@@ -5,7 +5,6 @@ import {
     resolveHttpBindHost,
     writeHttpPort,
 } from './core/http-endpoint';
-import { clearPauseOnStartup } from './core/pause-flag';
 import { logPipe } from './core/pipe-client';
 import { createStreamableHttpServer, tryListen } from './core/streamable-http';
 
@@ -14,8 +13,6 @@ function log(msg: string): void {
 }
 
 async function main(): Promise<void> {
-    clearPauseOnStartup();
-
     const preferred = preferredHttpPort();
     const bindHost = resolveHttpBindHost(process.env.TABBY_MCP_HTTP_HOST);
     const server = createStreamableHttpServer(log);

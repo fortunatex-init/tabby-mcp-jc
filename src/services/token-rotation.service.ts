@@ -13,7 +13,6 @@ import { ClaudeDesktopService } from '../clients/claude-desktop.service';
 import { CodexService } from '../clients/codex.service';
 import { CursorService } from '../clients/cursor.service';
 import { McpServerService } from './mcp-server.service';
-import { HttpProcessService } from './http-process.service';
 import { McpControlService } from './mcp-control.service';
 import { AuditService } from './audit.service';
 import { t } from '../i18n/t';
@@ -43,17 +42,12 @@ export class TokenRotationService {
 
     constructor(
         private mcp: McpServerService,
-        private http: HttpProcessService,
         private codex: CodexService,
         private cursor: CursorService,
         private claudeDesktop: ClaudeDesktopService,
         private control: McpControlService,
         private audit: AuditService,
     ) {}
-
-    get rotating(): boolean {
-        return this.busy;
-    }
 
     previewClients(): {
         codex: RotateClientPlan;
@@ -130,12 +124,6 @@ export class TokenRotationService {
             } catch {}
 
             this.mcp.applyRotatedToken(newToken);
-
-            try {
-                void this.http.restartServing();
-            } catch (e: any) {
-                this.control.record('rotate_token', `HTTP 重启跳过: ${e?.message || e}`);
-            }
 
             const codexResult = this.applyBearerReset(
                 opts?.codexConfigPath || this.codex.configPath,

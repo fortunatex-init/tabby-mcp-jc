@@ -9,7 +9,6 @@ test('一次实时回车只完成一个并发等待，下一次等待需要新�
     const registry = new TabRegistryService({});
     const tools = new ToolsService(registry, {}, {}, {}, {}, { cancelWaits$: new Subject() });
     const tab = { destroyed$: new Subject() };
-    tools.waitForIdle = async () => {};
     const first = tools.waitForEnter(tab, 'test', Date.now() + 1000);
     const concurrent = tools.waitForEnter(tab, 'test', Date.now() + 1000);
     registry.markEnter(tab);
@@ -19,6 +18,132 @@ test('一次实时回车只完成一个并发等待，下一次等待需要新�
     assert.equal(tick.timedOut, true);
     registry.markEnter(tab);
     assert.equal((await concurrent).enterDetected, true);
+});
+
+/** 用真实工具入口与独立的终端输入流检查断线后重试的订阅生命周期。 */
+test('断开的等待不消费回车，回车后断开的等待也不返回输出', async () => {
+    const { TabRegistryService } = loadService('src/services/tab-registry.service.ts');
+    const { ToolsService } = loadService('src/services/tools.service.ts');
+    const registry = new TabRegistryService({});
+    const tab = {
+        destroyed$: new Subject(),
+        frontendIsReady: true,
+        frontend: { xterm: {}, contentUpdated$: new Subject() },
+    };
+    const tab_id = registry.register(tab);
+    const tools = new ToolsService(
+        registry,
+        { store: { tabbyMcp: { waitForEnter: true } } },
+        { write() {} },
+        {},
+        {},
+        {
+            syncFromFlag() {},
+            record() {},
+            paused: false,
+            cancelWaits$: new Subject(),
+        },
+    );
+    const abandoned = new AbortController();
+    const oldWait = tools.call('await_enter', { tab_id }, { signal: abandoned.signal });
+    abandoned.abort();
+    await assert.rejects(oldWait, { code: 'client_cancelled' });
+
+    const current = new AbortController();
+    const idleWait = tools.call('await_enter', { tab_id }, { signal: current.signal });
+    registry.markEnter(tab);
+    assert.equal(registry.takePendingEnter(tab), false);
+    current.abort();
+    await assert.rejects(idleWait, { code: 'client_cancelled' });
+    assert.equal(tab.frontend.contentUpdated$.observed, false);
+    const next = tools.call('await_enter', { tab_id });
+    registry.markEnter(tab);
+    assert.equal((await next).submitted, true);
+});
+
+test('已确认的写入在共享暂停标志生效后不再送入终端', async () => {
+    const config = loadService('src/services/config.ts');
+    const { ToolsService } = loadService('src/services/tools.service.ts', { './config': config });
+    const control = { paused: false, syncFromFlag() {}, record() {}, cancelWaits$: new Subject() };
+    let inputs = 0;
+    const tab = {
+        session: { open: true },
+        //noinspection JSUnusedGlobalSymbols
+        sendInput() {
+            inputs++;
+        },
+    };
+    const tools = new ToolsService(
+        { get: () => tab, judgeLine: () => null },
+        { store: { tabbyMcp: { whitelist: [] } } },
+        { write() {} },
+        {},
+        {},
+        control,
+    );
+    tools.confirm = async () => {
+        control.paused = true;
+        return { confirmed: true };
+    };
+    await assert.rejects(
+        tools.call('write_terminal', { tab_id: 'test', text: 'echo testing', explanation: '检查' }),
+        { code: 'paused' },
+    );
+    assert.equal(inputs, 0);
+});
+
+test('缓冲区已满且新旧提示符相同时，写入锚点及增量游标都随真实行移动', () => {
+    const { TabRegistryService } = loadService('src/services/tab-registry.service.ts');
+    const { ToolsService } = loadService('src/services/tools.service.ts');
+    const registry = new TabRegistryService({});
+    const lines = ['a', 'b', 'c', 'd', 'prompt'];
+    const markers = new Set<{ line: number; dispose(): void }>();
+    const active = {
+        type: 'normal',
+        length: 5,
+        baseY: 3,
+        cursorY: 1,
+        cursorX: 0,
+        getLine: (i: number) => ({ translateToString: () => lines[i] }),
+    };
+    const xterm = {
+        rows: 2,
+        buffer: { active },
+        registerMarker() {
+            const marker = {
+                line: 4,
+                //noinspection JSUnusedGlobalSymbols
+                dispose() {
+                    this.line = -1;
+                    markers.delete(this);
+                },
+            };
+            markers.add(marker);
+            return marker;
+        },
+    };
+    const tab = { frontendIsReady: true, frontend: { xterm } };
+    const tools = new ToolsService(registry, {}, {}, {}, {}, {});
+    registry.markReadAnchor(tab);
+    const before = tools.snapshot(tab, 5, true);
+    const append = (output: string[]) => {
+        for (const line of output) {
+            lines.shift();
+            lines.push(line);
+            for (const m of markers) if (--m.line < 0) m.dispose();
+        }
+    };
+    append(['one', 'two', 'prompt']);
+    assert.equal(tools.snapshot(tab, 5, true).text, 'prompt\none\ntwo\nprompt');
+    const delta = tools.snapshot(tab, 5, true, before.cursor);
+    assert.equal(delta.cursor_invalid, undefined);
+    assert.equal(delta.text, 'one\ntwo\nprompt');
+    append(['one', 'two', 'three', 'four', 'prompt']);
+    const trimmed = tools.snapshot(tab, 5, true, delta.cursor);
+    assert.equal(trimmed.cursor_invalid, true);
+    assert.equal(trimmed.lines_returned, 5);
+    registry.resetSession(tab);
+    assert.equal(markers.size, 0);
 });
 
 test('AI 写入之前的回车失效，同毫秒内之后的回车仍可消费', t => {

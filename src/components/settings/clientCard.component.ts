@@ -57,7 +57,9 @@ export type ClientBrand = 'claude' | 'codex' | 'cursor';
 
             <div class="mcp-client-actions">
                 <button
-                    class="btn btn-primary btn-sm"
+                    class="btn btn-sm"
+                    [class.btn-primary]="promoteInstall"
+                    [class.btn-outline-secondary]="!promoteInstall"
                     (click)="install.emit()"
                     [disabled]="busy || !!status.parseError"
                 >
@@ -67,7 +69,7 @@ export type ClientBrand = 'claude' | 'codex' | 'cursor';
                         aria-hidden="true"
                         *ngIf="busy"
                     ></span>
-                    {{ status.entryExists ? ('common.overwrite' | mcpT) : ('card.connect' | mcpT) }}
+                    {{ installLabel | mcpT }}
                 </button>
                 <button
                     class="btn btn-outline-danger btn-sm"
@@ -111,5 +113,16 @@ export class McpClientCardComponent {
 
     get pillTone(): 'on' | 'off' | 'warn' | 'err' {
         return clientStatusTone(this.status);
+    }
+
+    /** 待接入和端点过期时突出下一步，覆盖现有配置保留为次操作。 */
+    get promoteInstall(): boolean {
+        return !this.status.conflict && (!this.status.entryExists || this.status.stale);
+    }
+
+    /** 端点过期提示更新。同名冲突仍使用覆盖文案。 */
+    get installLabel(): string {
+        if (this.status.stale && !this.status.conflict) return 'card.updateConfig';
+        return this.status.entryExists ? 'common.overwrite' : 'card.connect';
     }
 }

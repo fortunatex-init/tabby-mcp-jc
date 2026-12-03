@@ -9,16 +9,16 @@ import { t } from '../i18n/t';
 
 const SETTINGS_TAB_ID = 'tabby-mcp';
 
-const SPARK_ICON =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 20 20" fill="none"' +
-    ' stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M12 3 14.5 9.5 21 12 14.5 14.5 12 21 9.5 14.5 3 12 9.5 9.5Z"/>' +
-    '</svg>';
+/** Tabby 的主题为工具栏 path 设置统一填充和透明度，局部内联样式保留图标颜色。 */
+const SPARK_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+    <path style="fill:#71B6FF;fill-opacity:1" d="M8.5 2 11 8l6 2.5-6 2.5-2.5 6L6 13l-6-2.5L6 8Z"/>
+    <path style="fill:#A889FA;fill-opacity:1" d="M8.5 10.5 17 10.5 11 13l-2.5 6Z"/>
+    <path style="fill:#49DBCA;fill-opacity:1" d="M16.5 0 17.6 2.4 20 3.5l-2.4 1.1L16.5 7l-1.1-2.4L13 3.5l2.4-1.1Z"/>
+</svg>`;
 
-const PAUSE_ICON =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">' +
-    '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>' +
-    '</svg>';
+const PAUSE_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" style="fill:#F5CA76;fill-opacity:1">
+    <rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>
+</svg>`;
 
 @Injectable()
 export class TabbyMcpToolbarButtonProvider extends ToolbarButtonProvider {

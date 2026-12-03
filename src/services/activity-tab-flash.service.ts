@@ -21,14 +21,6 @@ export class ActivityTabFlashService implements OnDestroy {
         this.sub = this.control.activities$.pipe(skip(1)).subscribe(list => {
             const newest = list[0];
             if (!newest?.tabId) return;
-            if (
-                newest.kind === 'pause' ||
-                newest.kind === 'resume' ||
-                newest.kind === 'connect' ||
-                newest.kind === 'disconnect'
-            ) {
-                return;
-            }
             const tab = this.registry.get(newest.tabId) as any;
             if (!tab) return;
             this.flash(tab);

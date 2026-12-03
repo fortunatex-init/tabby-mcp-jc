@@ -1,38 +1,50 @@
 import * as http from 'http';
+import { watchFile, unwatchFile } from 'fs';
 import { randomUUID } from 'crypto';
 
 import { isAllowedOrigin, isAuthorized } from './http-auth';
-import { isPaused } from './pause-flag';
+import { syncPauseState, watchPauseState } from './pause-flag';
+import { getTokenPath } from './paths';
 import { MCP_HTTP_PATH, readBearerToken } from './http-endpoint';
-import { httpProbeProof, PROBE_CHALLENGE, PROBE_PROOF } from './http-probe';
-import { handleMcpMessage } from './mcp-handlers';
+import { httpProbeProof, PROBE_BIND_HOST, PROBE_CHALLENGE, PROBE_PROOF } from './http-probe';
+import { handleMcpMessage, McpHandlerContext } from './mcp-handlers';
+import { permitsBeforeInitialize } from './mcp-interceptors';
 
-const sessions = new Map<string, string>();
-let lastCaller = '未知';
+interface HttpSession {
+    caller: string;
+    clientInfo: McpHandlerContext['clientInfo'];
+    pending: Map<string | number, AbortController>;
+}
 
 function headerSessionId(req: http.IncomingMessage): string | undefined {
     const raw = req.headers['mcp-session-id'];
     return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
 
-function callerForRequest(req: http.IncomingMessage): string {
-    const sid = headerSessionId(req);
-    if (sid && sessions.has(sid)) {
-        return sessions.get(sid)!;
+/** 会话只属于签发它的 HTTP 监听器，注销时一并取消其在途工具调用。 */
+class HttpSessions {
+    private readonly active = new Map<string, HttpSession>();
+
+    get(id: string): HttpSession | undefined {
+        return this.active.get(id);
     }
-    return lastCaller;
-}
 
-function rememberCaller(req: http.IncomingMessage, label: string): string {
-    lastCaller = label;
-    const sid = headerSessionId(req) || randomUUID();
-    sessions.set(sid, label);
-    return sid;
-}
+    create(caller: string, clientInfo: HttpSession['clientInfo']): string {
+        const id = randomUUID();
+        this.active.set(id, { caller, clientInfo, pending: new Map() });
+        return id;
+    }
 
-export function clearHttpSessions(): void {
-    sessions.clear();
-    lastCaller = '未知';
+    end(id: string): void {
+        const session = this.active.get(id);
+        if (!session) return;
+        this.active.delete(id);
+        for (const controller of session.pending.values()) controller.abort();
+    }
+
+    clear(): void {
+        for (const id of this.active.keys()) this.end(id);
+    }
 }
 
 function sendJson(
@@ -93,10 +105,27 @@ function normalizePath(urlPath: string): string {
 
 export type StreamableHttpLog = (msg: string) => void;
 
-export async function handleStreamableHttpRequest(
+/** MCP HTTP 传输用不同状态码指示首次握手、或对失效会话重新握手。 */
+function rejectSession(
+    res: http.ServerResponse,
+    sid: string | undefined,
+    id: unknown = null,
+): void {
+    sendJson(res, sid ? 404 : 400, {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32002, message: sid ? 'session not found' : 'Mcp-Session-Id required' },
+    });
+}
+
+async function handleStreamableHttpRequest(
     req: http.IncomingMessage,
     res: http.ServerResponse,
-    _log: StreamableHttpLog = () => undefined,
+    token: string,
+    signal: AbortSignal,
+    sessions: HttpSessions,
+    paused: boolean,
+    bindHost?: string,
 ): Promise<void> {
     const origin = req.headers.origin;
     const hostHdr = req.headers.host;
@@ -126,7 +155,6 @@ export async function handleStreamableHttpRequest(
         return;
     }
 
-    const token = readBearerToken();
     if (!isAuthorized(req.headers.authorization, token)) {
         // 本机窗口只能取得本次挑战的证明，MCP 请求仍需独立通过 Bearer 鉴权。
         const challenge = req.headers[PROBE_CHALLENGE];
@@ -138,6 +166,7 @@ export async function handleStreamableHttpRequest(
             /^[0-9a-f]{32}$/.test(challenge)
         ) {
             res.setHeader(PROBE_PROOF, httpProbeProof(token, challenge));
+            if (bindHost) res.setHeader(PROBE_BIND_HOST, bindHost);
         }
         res.writeHead(401, {
             'Content-Type': 'text/plain; charset=utf-8',
@@ -147,8 +176,7 @@ export async function handleStreamableHttpRequest(
         return;
     }
 
-    if (isPaused()) {
-        sessions.clear();
+    if (paused) {
         sendText(res, 503, 'Service Unavailable: MCP paused by user');
         return;
     }
@@ -159,11 +187,10 @@ export async function handleStreamableHttpRequest(
         return;
     }
 
+    let sid = headerSessionId(req);
     if (req.method === 'DELETE') {
-        const sid = headerSessionId(req);
-        if (sid) {
-            sessions.delete(sid);
-        }
+        if (!sessions.get(sid)) return rejectSession(res, sid);
+        sessions.end(sid);
         sendText(res, 200, 'ok');
         return;
     }
@@ -198,98 +225,113 @@ export async function handleStreamableHttpRequest(
         return;
     }
 
-    const buildCtx = (incoming: http.IncomingMessage) => {
-        let issuedSessionId: string | undefined;
-        const ctx = {
-            caller: callerForRequest(incoming),
-            onInitialize: (label: string) => {
-                issuedSessionId = rememberCaller(incoming, label);
-                ctx.caller = label;
+    const responses = [];
+    const batch = Array.isArray(msg);
+    const items = batch ? msg : [msg];
+    // 首次握手必须单独完成；后续请求须回传已签发的 ID，包括批量请求。
+    if (!items.length) {
+        sendJson(res, 400, {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32600, message: 'empty batch' },
+        });
+        return;
+    }
+    if (!sid && !(items.length === 1 && permitsBeforeInitialize(items[0]?.method))) {
+        return rejectSession(res, sid, batch ? null : (msg?.id ?? null));
+    }
+    for (const item of items) {
+        if (signal.aborted) return;
+        // 接收正文或等待上一条批请求期间可能发生轮换，派发前复核认证。
+        if (token !== readBearerToken()) {
+            res.destroy();
+            return;
+        }
+        const pause = syncPauseState();
+        if (signal.aborted) return;
+        if (pause.paused) {
+            sendText(res, 503, 'Service Unavailable: MCP paused by user');
+            return;
+        }
+        // 读取正文或等待上一条调用期间，会话可能已注销。
+        const session = sessions.get(sid);
+        if (sid && !session) return rejectSession(res, sid, item?.id ?? null);
+        const ctx: McpHandlerContext = session ?? {
+            onInitialize: (caller, clientInfo) => {
+                sid = sessions.create(caller, clientInfo);
             },
         };
-        return { ctx, getIssued: () => issuedSessionId };
-    };
-
-    const gone = listenForClientGone(res);
-    try {
-        if (Array.isArray(msg)) {
-            const { ctx, getIssued } = buildCtx(req);
-            const out: any[] = [];
-            for (const item of msg) {
-                if (gone.signal.aborted) {
-                    break;
-                }
-                ctx.caller = callerForRequest(req);
-                if (item?.method === 'initialize') {
-                } else if (headerSessionId(req) && sessions.has(headerSessionId(req)!)) {
-                    ctx.caller = sessions.get(headerSessionId(req)!)!;
-                }
-                const r = await handleMcpMessage(item, ctx, gone.signal);
-                if (r) {
-                    out.push(r);
-                }
-            }
-            if (gone.signal.aborted || res.writableEnded) {
-                return;
-            }
-            if (!out.length) {
-                res.writeHead(202);
-                res.end();
-                return;
-            }
-            const extra: Record<string, string> = {};
-            const sid = getIssued() || headerSessionId(req);
-            if (sid) {
-                extra['Mcp-Session-Id'] = sid;
-            }
-            sendJson(res, 200, out, extra);
-            return;
-        }
-
-        const { ctx, getIssued } = buildCtx(req);
-        const response = await handleMcpMessage(msg, ctx, gone.signal);
-        if (gone.signal.aborted || res.writableEnded) {
-            return;
-        }
-        if (!response) {
-            res.writeHead(202);
-            res.end();
-            return;
-        }
-        const extra: Record<string, string> = {};
-        const sid = getIssued() || headerSessionId(req);
-        if (sid) {
-            extra['Mcp-Session-Id'] = sid;
-        }
-        sendJson(res, 200, response, extra);
-    } finally {
-        gone.stop();
+        const response = await handleMcpMessage(item, ctx, session?.pending, signal);
+        if (response) responses.push(response);
     }
+    if (signal.aborted || res.writableEnded) return;
+    if (!responses.length) {
+        res.writeHead(202).end();
+        return;
+    }
+    const headers = sid && sessions.get(sid) ? { 'Mcp-Session-Id': sid } : {};
+    sendJson(res, 200, batch ? responses : responses[0], headers);
 }
 
-function listenForClientGone(res: http.ServerResponse): { signal: AbortSignal; stop: () => void } {
-    const ac = new AbortController();
-    const onClose = () => {
-        if (!res.writableFinished) {
-            ac.abort();
+export function createStreamableHttpServer(log: StreamableHttpLog = () => undefined) {
+    const sessions = new HttpSessions();
+    let token = readBearerToken();
+    const pending = new Map<http.ServerResponse, AbortController>();
+    const disconnect = () => {
+        sessions.clear();
+        for (const [response, controller] of pending) {
+            controller.abort();
+            response.destroy();
         }
+        pending.clear();
     };
-    res.on('close', onClose);
-    return {
-        signal: ac.signal,
-        stop: () => res.off('close', onClose),
+    // 共享 Token 在任一窗口轮换时，终止原凭证下的请求，无需重新分配监听端口。
+    const refreshToken = () => {
+        const current = readBearerToken();
+        if (current === token) return;
+        token = current;
+        disconnect();
     };
-}
-
-export function createStreamableHttpServer(log: StreamableHttpLog = () => undefined): http.Server {
-    return http.createServer((req, res) => {
-        handleStreamableHttpRequest(req, res, log).catch(e => {
+    const server = http.createServer((req, res) => {
+        // 先撤销旧请求再登记当前请求，让暂停期间的新连接能正常获得 503。
+        const { paused } = syncPauseState();
+        refreshToken();
+        const controller = new AbortController();
+        pending.set(res, controller);
+        res.once('close', () => {
+            if (!res.writableFinished) controller.abort();
+            pending.delete(res);
+        });
+        const address = server.address();
+        const bindHost = address && typeof address !== 'string' ? address.address : undefined;
+        handleStreamableHttpRequest(
+            req,
+            res,
+            token,
+            controller.signal,
+            sessions,
+            paused,
+            bindHost,
+        ).catch(e => {
             log(`请求处理失败: ${e?.message ?? e}`);
-            if (!res.headersSent) {
+            if (!res.headersSent && !res.destroyed) {
                 sendText(res, 500, 'Internal Server Error');
             }
         });
     });
+    server.once('listening', () => {
+        const unwatchPause = watchPauseState((_state, revoked) => {
+            if (revoked) disconnect();
+        });
+        const tokenPath = getTokenPath();
+        watchFile(tokenPath, { interval: 250, persistent: false }, refreshToken);
+        server.once('close', () => {
+            unwatchPause();
+            unwatchFile(tokenPath, refreshToken);
+        });
+    });
+    server.once('close', () => sessions.clear());
+    return Object.assign(server, { clearSessions: () => sessions.clear() });
 }
 
 /** 优先绑定端口；并发启动时允许调用方识别并复用已经开始监听的同配置服务。 */
@@ -300,8 +342,16 @@ export async function tryListen(
     maxAttempts: number,
     log: StreamableHttpLog = () => undefined,
     canReuse?: (port: number) => Promise<boolean>,
+    previousPort?: number,
 ): Promise<number> {
-    for (let candidate = port; ; candidate++) {
+    const candidates = Array.from(
+        { length: Math.max(1, Math.min(maxAttempts, 65536 - port)) },
+        (_, offset) => port + offset,
+    );
+    // 仅在原候选范围内优先恢复已公布的端口；若它被占用，仍会尝试其余地址。
+    const previousIndex = candidates.indexOf(previousPort);
+    if (previousIndex > 0) candidates.unshift(...candidates.splice(previousIndex, 1));
+    for (const [index, candidate] of candidates.entries()) {
         try {
             await new Promise<void>((resolve, reject) => {
                 const onError = (err: Error) => {
@@ -318,10 +368,14 @@ export async function tryListen(
             });
             return candidate;
         } catch (e: any) {
-            if (e?.code !== 'EADDRINUSE') throw e;
+            // Windows 的保留端口或独占绑定也可能返回 EACCES，其它地址仍可正常监听。
+            const unavailable =
+                e?.code === 'EADDRINUSE' || (process.platform === 'win32' && e?.code === 'EACCES');
+            if (!unavailable) throw e;
             if (canReuse && (await canReuse(candidate))) return candidate;
-            if (candidate + 1 >= port + maxAttempts || candidate === 65535) throw e;
-            log(`端口 ${candidate} 占用,尝试 ${candidate + 1}`);
+            const next = candidates[index + 1];
+            if (next === undefined) throw e;
+            log(`端口 ${candidate} 占用,尝试 ${next}`);
         }
     }
 }

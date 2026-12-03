@@ -1,6 +1,6 @@
 import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 
-export const VERSION = '0.4.1';
+export const VERSION = '0.5.0';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -23,9 +23,9 @@ export const SERVER_INFO = {
 export const SERVER_INSTRUCTIONS = `
 通过 Tabby 终端观察和输入命令。
 
-关键语义:write_terminal **只是把文本打进终端,不会按回车**。命令不会执行,
-光标停在行尾,必须由用户自己在 Tabby 里按回车。每次调用 write_terminal 成功后,
-都要明确告诉用户"命令已经打好了,请按回车执行"。
+write_terminal 默认只填入命令，用户在 Tabby 中按回车。需要直接提交时可以显式传 submit: true。
+自动回车由 Tabby 的全局模型权限控制。白名单外命令默认仍需用户确认。
+auto_enter_disabled 表示本次未写入，请按人工回车流程操作。
 
 命令组织与写入节奏:
 - 每次 write_terminal 最多 3 条命令，优先写 1 条短命令。同一个排查目的下的多条命令也要分别计数。
@@ -33,14 +33,14 @@ export const SERVER_INSTRUCTIONS = `
 - sh -c 等内联脚本、循环体和命令替换中的命令也要计入本批。命令难以一眼看懂时，即使未满 3 条也要拆开。
 - 调用前先用用户的语言逐条说明本批命令要看什么、为什么需要。
   这段解释必须先发给用户，不能只填在工具的 explanation 参数里。
-- 需要更多命令时，等用户按回车执行并确认当前结果，再解释和写入下一批。
+- 需要更多命令时，等当前命令提交并确认结果，再解释和写入下一批。
 
 典型流程:
 1. list_tabs 找到目标标签页(本地终端和 SSH 会话都在列表里)
-2. 先解释本批命令及原因，再告诉用户"命令马上打好,请到 Tabby 按回车"
-3. write_terminal 写入简短、便于阅读的命令，explanation 概括已向用户说明的目的(用户审批时看得到)
-4. 同一轮立刻调用 await_enter(tab_id) 等用户按回车;需要屏幕内容就带 include_output: true
-5. 返回 timed_out: true / submitted: false 说明用户还没按:再调 await_enter 接着等,别重新 write_terminal
+2. 先解释本批命令及原因，再调用 write_terminal，explanation 概括已向用户说明的目的
+3. 返回 submitted: false 时，提醒用户在 Tabby 中按回车。需要等待时，同一轮调用 await_enter(tab_id)，需要屏幕内容可带 include_output: true
+4. await_enter 返回 timed_out: true / submitted: false 时可以继续等待，不要重新写入命令
+5. write_terminal 返回 submitted: true 时，回车已发送。需要结果且读取权限开启时使用 read_terminal；提交成功不代表命令已运行完毕
 
 读取终端内容和等待响应(等用户按回车)是两个独立的开关,用户随时可以关,默认都是关的:
 - 读取关着时 read_terminal / include_output 返回 read_disabled,你**看不到**执行结果 —— 别去猜输出,
@@ -65,7 +65,7 @@ read_skill 返回 revision；修改已读文件时建议原样传入 expected_re
 write_terminal 返回 pending_input 说明目标命令行上已经有没提交的内容(用户打到一半、
 你上一次写入的命令还没执行、或者用户正在用输入法打字),插件没有写入,免得拼成一条错命令。
 你没有办法替用户清空这一行:照实告诉用户先按回车执行或清空,等用户说好了再调用。
-每次只写一行，用户按回车之前不要再调 write_terminal。
+每次只写一行，已有待提交输入时请等待用户处理。
 
 await_enter 单次最多约 30 秒;超时会正常返回,带 timed_out: true / submitted: false 表示用户还没按回车。
 这不是错误:可以告诉用户你还在等,然后再调一次接着等。
