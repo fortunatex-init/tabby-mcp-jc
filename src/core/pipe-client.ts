@@ -4,6 +4,8 @@ import * as net from 'net';
 import { getSocketPath, getTokenPath, listSocketPaths } from './paths';
 import { TOOL_DEFINITIONS } from './tool-definitions';
 import { onLines } from './stream-lines';
+import { PREFERRED_PROTOCOL_VERSION } from './protocol';
+import type { ClientInfoLike } from './caller';
 
 export { onLines } from './stream-lines';
 
@@ -45,14 +47,7 @@ interface Conn {
     pending: Map<number, { resolve: (msg: any) => void; reject: (e: Error) => void }>;
 }
 
-const conns = new Map<number, Promise<Conn | null>>();
-
-export function connect(pid: number): Promise<Conn | null> {
-    const existing = conns.get(pid);
-    if (existing) {
-        return existing;
-    }
-
+function connect(pid: number, signal?: AbortSignal): Promise<Conn | null> {
     let token = '';
     try {
         token = fs.readFileSync(getTokenPath(), 'utf8').trim();
@@ -63,13 +58,17 @@ export function connect(pid: number): Promise<Conn | null> {
     }
 
     const socketPath = getSocketPath(pid);
-    const p = new Promise<Conn | null>(resolve => {
+    return new Promise<Conn | null>(resolve => {
         const s = net.createConnection(socketPath);
+        const abortConnect = () => s.destroy();
+        signal?.addEventListener('abort', abortConnect, { once: true });
+        if (signal?.aborted) abortConnect();
         const conn: Conn = { sock: s, seq: 0, pending: new Map() };
         let gotData = false;
         let settled = false;
 
         s.on('connect', () => {
+            signal?.removeEventListener('abort', abortConnect);
             s.write(JSON.stringify({ auth: token }) + '\n');
             settled = true;
             resolve(conn);
@@ -88,9 +87,7 @@ export function connect(pid: number): Promise<Conn | null> {
         });
 
         s.on('close', () => {
-            if (conns.get(pid) === p) {
-                conns.delete(pid);
-            }
+            signal?.removeEventListener('abort', abortConnect);
             if (!settled) {
                 settled = true;
                 resolve(null);
@@ -131,23 +128,58 @@ export function connect(pid: number): Promise<Conn | null> {
             () => s.destroy(),
         );
     });
-    conns.set(pid, p);
-    return p;
 }
 
-export function callTool(
+/** 每次路由使用专属连接，握手成功后才转交业务，连接不会按客户端名称长期驻留。 */
+async function openSession(
+    pid: number,
+    caller?: string | ClientInfoLike,
+    signal?: AbortSignal,
+): Promise<Conn | null> {
+    const clientInfo = typeof caller === 'string' ? { name: caller } : caller;
+    if (typeof clientInfo?.name !== 'string' || !clientInfo.name.trim())
+        throw new PipeError('client_not_initialized', '缺少已握手的客户端来源', false);
+    const conn = await connect(pid, signal);
+    if (signal?.aborted) {
+        conn?.sock.destroy();
+        throw new PipeError('client_cancelled', '调用方已经断开', false);
+    }
+    if (!conn) return null;
+    try {
+        await callRequest(
+            conn,
+            'initialize',
+            {
+                protocolVersion: PREFERRED_PROTOCOL_VERSION,
+                capabilities: {},
+                clientInfo,
+            },
+            LIST_TABS_TIMEOUT_MS,
+            signal,
+        );
+        conn.sock.write(
+            JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n',
+        );
+        return conn;
+    } catch (error) {
+        conn.sock.destroy();
+        throw error;
+    }
+}
+
+/** 等已排队的取消通知写完再释放管道。 */
+function closeSession(conn?: Conn | null): void {
+    if (conn && !conn.sock.destroyed) conn.sock.end(() => conn.sock.destroy());
+}
+
+function callTool(
     conn: Conn,
     name: string,
     args: any,
     timeoutMs?: number,
-    caller?: string,
     signal?: AbortSignal,
 ): Promise<any> {
-    const params: any = { name, arguments: args };
-    if (caller) {
-        params.caller = caller;
-    }
-    return callRequest(conn, 'tools/call', params, timeoutMs, signal);
+    return callRequest(conn, 'tools/call', { name, arguments: args }, timeoutMs, signal);
 }
 
 /** 复用认证管道发送协议请求；取消通知使用实际管道请求 ID。 */
@@ -243,16 +275,18 @@ function callRequest(
 const TAB_ID_RE = /^(\d+):(.+)$/;
 const LIST_TABS_TIMEOUT_MS = 5000;
 
-export async function listTabsMerged(caller?: string): Promise<any> {
+export async function listTabsMerged(
+    caller?: string | ClientInfoLike,
+    signal?: AbortSignal,
+): Promise<any> {
     const perWindow = (
         await Promise.all(
             listSocketPaths().map(async ({ pid }) => {
-                const conn = await connect(pid);
-                if (!conn) {
-                    return null;
-                }
+                let conn: Conn | null;
                 try {
-                    const r = await callTool(conn, 'list_tabs', {}, LIST_TABS_TIMEOUT_MS, caller);
+                    conn = await openSession(pid, caller, signal);
+                    if (!conn) return null;
+                    const r = await callTool(conn, 'list_tabs', {}, LIST_TABS_TIMEOUT_MS, signal);
                     if (r?.isError) {
                         logPipe(
                             `窗口 ${pid} 的 list_tabs 返回错误: ${r?.content?.[0]?.text ?? ''}`,
@@ -270,11 +304,14 @@ export async function listTabsMerged(caller?: string): Promise<any> {
                 } catch (e: any) {
                     logPipe(`窗口 ${pid} 的 list_tabs 失败: ${e.message}`);
                     return { pid, tabs: null };
+                } finally {
+                    closeSession(conn);
                 }
             }),
         )
     ).filter((w): w is { pid: number; tabs: any[] | null } => w !== null);
 
+    if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
     const answered = perWindow.filter(w => w.tabs !== null);
     const unavailable = perWindow.filter(w => w.tabs === null).map(w => w.pid);
     if (!perWindow.length) {
@@ -300,7 +337,7 @@ export async function listTabsMerged(caller?: string): Promise<any> {
 export async function routeByTab(
     name: string,
     args: any,
-    caller?: string,
+    caller?: string | ClientInfoLike,
     signal?: AbortSignal,
 ): Promise<any> {
     if (typeof args?.tab_id !== 'string' || !args.tab_id) {
@@ -310,17 +347,20 @@ export async function routeByTab(
     if (!m) {
         return toolErrorBody('unknown_tab', `找不到标签页 ${args.tab_id},请重新调用 list_tabs`);
     }
-    const conn = await connect(Number(m[1]));
-    if (!conn) {
-        return toolErrorBody(
-            'window_closed',
-            `标签页 ${args.tab_id} 所在的 Tabby 窗口已经关闭或不可用,请重新调用 list_tabs`,
-        );
-    }
+    let conn: Conn | null;
     try {
-        return await callTool(conn, name, { ...args, tab_id: m[2] }, undefined, caller, signal);
+        conn = await openSession(Number(m[1]), caller, signal);
+        if (!conn) {
+            return toolErrorBody(
+                'window_closed',
+                `标签页 ${args.tab_id} 所在的 Tabby 窗口已经关闭或不可用,请重新调用 list_tabs`,
+            );
+        }
+        return await callTool(conn, name, { ...args, tab_id: m[2] }, undefined, signal);
     } catch (e: any) {
         return toolErrorBody(e instanceof PipeError ? e.code : 'internal', e?.message ?? String(e));
+    } finally {
+        closeSession(conn);
     }
 }
 
@@ -331,12 +371,12 @@ export function isSharedTool(name: string): boolean {
 
 /**
  * 优先在当前 HTTP 所在窗口执行共享工具，再选择其它可用窗口。
- * 只有只读 ping 探测失败或明确尚未发送时可以换窗；确认/写入开始后不得自动重放。
+ * 握手失败或明确尚未发送时可以换窗；确认/写入开始后不得自动重放。
  */
 export async function routeSharedTool(
     name: string,
     args: any,
-    caller?: string,
+    caller?: string | ClientInfoLike,
     signal?: AbortSignal,
 ): Promise<any> {
     if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
@@ -348,27 +388,20 @@ export async function routeSharedTool(
         if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
         let conn: Conn | null;
         try {
-            conn = await connect(pid);
+            conn = await openSession(pid, caller, signal);
             if (!conn) continue;
-            // 探测不是业务调用，可有短超时；真正的技能确认没有此时间限制。
-            await callRequest(conn, 'ping', {}, LIST_TABS_TIMEOUT_MS, signal);
+            return await callTool(conn, name, args, undefined, signal);
         } catch (e: any) {
             if (signal?.aborted || e?.code === 'client_cancelled') {
                 return toolErrorBody('client_cancelled', '调用方已经断开');
             }
-            continue;
-        }
-        try {
-            return await callTool(conn, name, args, undefined, caller, signal);
-        } catch (e: any) {
-            if (signal?.aborted || e?.code === 'client_cancelled') {
-                return toolErrorBody('client_cancelled', '调用方已经断开');
-            }
-            if (e instanceof PipeError && e.requestSent === false) continue;
+            if (!conn || (e instanceof PipeError && e.requestSent === false)) continue;
             return toolErrorBody(
                 e instanceof PipeError ? e.code : 'internal',
                 e?.message || String(e),
             );
+        } finally {
+            closeSession(conn);
         }
     }
     return toolErrorBody(
@@ -382,6 +415,7 @@ export async function dispatchToolCall(
     args: any,
     caller?: string,
     signal?: AbortSignal,
+    clientInfo?: ClientInfoLike,
 ): Promise<any> {
     if (signal?.aborted) {
         return toolErrorBody('client_cancelled', '调用方已经断开');
@@ -389,11 +423,12 @@ export async function dispatchToolCall(
     if (!TOOL_DEFINITIONS.some(d => d.name === name)) {
         return toolErrorBody('unknown_tool', `unknown tool: ${name}`);
     }
+    const source = clientInfo ?? caller;
     if (name === 'list_tabs') {
-        return listTabsMerged(caller);
+        return listTabsMerged(source, signal);
     }
     if (isSharedTool(name)) {
-        return routeSharedTool(name, args, caller, signal);
+        return routeSharedTool(name, args, source, signal);
     }
-    return routeByTab(name, args, caller, signal);
+    return routeByTab(name, args, source, signal);
 }

@@ -11,8 +11,6 @@ export {
 } from '../core/confirm-non-whitelisted';
 
 export interface TabbyMcpConfig {
-    enabled: boolean;
-
     whitelist: string[];
 
     confirmNonWhitelisted: boolean;
@@ -20,6 +18,9 @@ export interface TabbyMcpConfig {
     auditLog: boolean;
 
     allowReadTerminal: boolean;
+
+    /** 允许 write_terminal 在模型显式请求时提交一次回车，缺省只填入文本。 */
+    allowAutoEnter: boolean;
 
     /** 允许模型通过已连接 SSH 会话上传本机文件，缺省关闭。 */
     allowUploadFile: boolean;
@@ -44,8 +45,6 @@ export class TabbyMcpConfigProvider extends ConfigProvider {
         },
 
         tabbyMcp: {
-            enabled: true,
-
             whitelist: DEFAULT_WHITELIST,
 
             confirmNonWhitelisted: DEFAULT_CONFIRM_NON_WHITELISTED,
@@ -53,6 +52,7 @@ export class TabbyMcpConfigProvider extends ConfigProvider {
             auditLog: true,
 
             allowReadTerminal: false,
+            allowAutoEnter: false,
 
             allowUploadFile: false,
             allowDownloadFile: false,

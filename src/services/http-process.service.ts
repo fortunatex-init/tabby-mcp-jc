@@ -1,9 +1,7 @@
 import * as fs from 'fs';
-import * as http from 'http';
-import * as path from 'path';
 import { Injectable } from '@angular/core';
 import { ConfigService } from 'tabby-core';
-import { Observable, Subject } from 'rxjs';
+import { Observable, Subject, Subscription } from 'rxjs';
 import { ToastService } from './toast.service';
 
 import { getStateDir } from '../core/paths';
@@ -17,13 +15,9 @@ import {
 } from '../core/http-endpoint';
 import { probeMcpHttpPort } from '../core/http-probe';
 import { t } from '../i18n/t';
-import { clearHttpSessions, createStreamableHttpServer, tryListen } from '../core/streamable-http';
+import { createStreamableHttpServer, tryListen } from '../core/streamable-http';
 
 export type HttpProcessStatus = 'stopped' | 'running' | 'starting' | 'error';
-
-export function getHttpServerScriptPath(): string {
-    return path.join(__dirname, 'http-server.js');
-}
 
 function isPidAlive(pid: number): boolean {
     if (!Number.isInteger(pid) || pid <= 0) {
@@ -74,10 +68,15 @@ export class HttpProcessService {
     readonly changed$: Observable<void> = this.changed.asObservable();
 
     private owning = false;
-    private server: http.Server | null = null;
+    private server: ReturnType<typeof createStreamableHttpServer> | null = null;
     private boundPort: number | null = null;
+    /** 重绑时沿用本窗口验证过的端口，以便现有客户端继续使用已配置的地址。 */
+    private confirmedPort?: { port: number; preferred: number };
+    /** 当前监听套接字的地址。共享窗口通过已验证的本机探测更新它。 */
+    private boundHost: string | null = null;
     private starting: Promise<void> | null = null;
     private takeoverTimer: ReturnType<typeof setInterval> | null = null;
+    private configChanges?: Subscription;
     private closed = false;
     /** 连续重启或关闭窗口时，只有最新的一次重启可以重新开放监听。 */
     private lifecycle = 0;
@@ -89,10 +88,6 @@ export class HttpProcessService {
         this.startTakeoverWatch();
     }
 
-    get scriptPath(): string {
-        return getHttpServerScriptPath();
-    }
-
     get mcpUrl(): string {
         return getLocalMcpUrl(this.boundPort ?? readHttpPort());
     }
@@ -101,9 +96,16 @@ export class HttpProcessService {
         return this.boundPort;
     }
 
-    get recordedPid(): number | null {
-        const pid = readPidFile();
-        return pid && isPidAlive(pid) ? pid : null;
+    get liveBindHost(): string | null {
+        return this.boundHost;
+    }
+
+    /** 环境变量优先级与独立 HTTP 入口相同。 */
+    get configuredBindHost(): string {
+        return resolveHttpBindHost(
+            process.env.TABBY_MCP_HTTP_HOST,
+            this.config.store?.tabbyMcp?.httpBindHost,
+        );
     }
 
     get isOwner(): boolean {
@@ -155,13 +157,37 @@ export class HttpProcessService {
         this.lifecycle++;
         this.closed = true;
         this.stopTakeoverWatch();
+        this.boundHost = null;
         this.setStatus('stopped', '');
         await Promise.all([this.closeOwnedServer(), this.starting]);
     }
 
     /** 只检查当前配置对客户端公布的端口。 */
     isServing(): Promise<boolean> {
-        return probeMcpHttpPort(readHttpPort());
+        return this.probeSharedPort(readHttpPort());
+    }
+
+    /** 只有通过本配置的身份验证，才能用远端返回的实际监听地址更新界面。 */
+    private probeSharedPort(port: number): Promise<boolean> {
+        return probeMcpHttpPort(port, host => {
+            if (this.closed || this.owning) return;
+            this.confirmedPort = { port, preferred: preferredHttpPort() };
+            if (this.boundHost !== host) {
+                this.boundHost = host;
+                this.notify();
+            }
+        });
+    }
+
+    /** 调用方等到真实绑定生效后才结束设置操作，旧版窗口或监听失败也会得到明确结果。 */
+    async waitForConfiguredBinding(): Promise<void> {
+        const deadline = Date.now() + 6000;
+        while (Date.now() < deadline) {
+            if ((await this.isServing()) && this.liveBindHost === this.configuredBindHost) return;
+            if (this.status === 'error') throw new Error(this.statusMessage);
+            await new Promise(resolve => setTimeout(resolve, 150));
+        }
+        throw new Error(t('config.bindNotApplied', { host: this.configuredBindHost }));
     }
 
     private async startOwner(): Promise<void> {
@@ -175,11 +201,13 @@ export class HttpProcessService {
 
             this.setStatus('starting', '');
             this.reapStalePid();
-            const bindHost = resolveHttpBindHost(
-                process.env.TABBY_MCP_HTTP_HOST,
-                this.config.store?.tabbyMcp?.httpBindHost,
-            );
+            const bindHost = this.configuredBindHost;
             const preferred = preferredHttpPort();
+            const previous =
+                this.confirmedPort?.preferred === preferred &&
+                this.confirmedPort.port === readHttpPort()
+                    ? this.confirmedPort.port
+                    : undefined;
             const server = createStreamableHttpServer(logHttp);
             const port = await tryListen(
                 server,
@@ -187,7 +215,8 @@ export class HttpProcessService {
                 bindHost,
                 20,
                 logHttp,
-                probeMcpHttpPort,
+                candidate => this.probeSharedPort(candidate),
+                previous,
             );
             if (this.closed) {
                 if (server.listening)
@@ -203,25 +232,22 @@ export class HttpProcessService {
 
             this.server = server;
             this.boundPort = port;
+            this.confirmedPort = { port, preferred };
+            this.boundHost = bindHost;
             this.owning = true;
             server.once('close', () => {
                 if (this.server === server) {
                     this.server = null;
                     this.owning = false;
                     this.boundPort = null;
+                    this.boundHost = null;
                     this.notify();
                 }
             });
 
-            try {
-                writeHttpPort(port);
-                writePidFile(process.pid);
-            } catch (e) {
-                await this.closeOwnedServer();
-                throw e;
-            }
+            await this.recordOwnership(port);
             logHttp(`listening in-process on ${bindHost}:${port} (pid ${process.pid})`);
-            if (port !== preferred) {
+            if (port !== preferred && port !== previous) {
                 this.toast.notice(t('settings.portFallback', { old: preferred, new: port }));
             }
             this.setStatus('running', '');
@@ -232,13 +258,25 @@ export class HttpProcessService {
         }
     }
 
+    /** 地址或进程记录写入失败时，释放刚启动的监听器。 */
+    private async recordOwnership(port: number): Promise<void> {
+        try {
+            writeHttpPort(port);
+            writePidFile(process.pid);
+        } catch (error) {
+            await this.closeOwnedServer();
+            throw error;
+        }
+    }
+
     private async closeOwnedServer(): Promise<void> {
         const server = this.server;
         if (!server) return;
-        clearHttpSessions();
+        server.clearSessions();
         this.server = null;
         this.owning = false;
         this.boundPort = null;
+        this.boundHost = null;
         this.notify();
         const pid = readPidFile();
         if (pid === process.pid) {
@@ -271,18 +309,27 @@ export class HttpProcessService {
         if (this.takeoverTimer) {
             return;
         }
+        // Tabby 重新载入其它窗口保存的配置后也会发送 changed$，由实际监听者重绑。
+        this.configChanges = this.config.changed$.subscribe(() => this.refreshOwnedBinding());
         this.takeoverTimer = setInterval(() => {
-            if (this.closed || this.owning || this.starting) {
-                return;
-            }
-            void this.ensureRunning();
+            if (this.closed || this.starting) return;
+            if (this.owning) this.refreshOwnedBinding();
+            else void this.ensureRunning();
         }, 2000);
         try {
             (this.takeoverTimer as any).unref?.();
         } catch {}
     }
 
+    /** 比对真实监听地址，普通配置修改不会打断正在使用的 HTTP 服务。 */
+    private refreshOwnedBinding(): void {
+        if (this.owning && this.boundHost !== this.configuredBindHost) {
+            void this.restartServing();
+        }
+    }
+
     private stopTakeoverWatch(): void {
+        this.configChanges?.unsubscribe();
         if (this.takeoverTimer) {
             clearInterval(this.takeoverTimer);
             this.takeoverTimer = null;

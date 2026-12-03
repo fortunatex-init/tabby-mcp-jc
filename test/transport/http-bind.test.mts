@@ -1,6 +1,9 @@
 import { test } from 'node:test';
+import os from 'node:os';
 
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { loadService } from '../helpers/load-service.mjs';
 
 import {
     DEFAULT_HTTP_BIND_HOST,
@@ -37,6 +40,26 @@ test('客户端展示 URL 约定为本机回环(与绑定解耦)', () => {
 
     assert.equal(`http://127.0.0.1:${port}/mcp`, 'http://127.0.0.1:18765/mcp');
 });
+
+test(
+    'Windows 独占端口返回 EACCES 时继续尝试下一个端口',
+    { skip: os.platform() !== 'win32' },
+    async () => {
+        const { tryListen } = loadService('src/core/streamable-http.ts');
+        const attempts: number[] = [];
+        const listener = Object.assign(new EventEmitter(), {
+            //noinspection JSUnusedGlobalSymbols
+            listen(port: number) {
+                attempts.push(port);
+                if (port === 20000)
+                    this.emit('error', Object.assign(new Error('reserved'), { code: 'EACCES' }));
+                else this.emit('listening');
+            },
+        });
+        assert.equal(await tryListen(listener, 20000, '127.0.0.1', 2), 20001);
+        assert.deepEqual(attempts, [20000, 20001]);
+    },
+);
 
 test('非回环绑定下 Bearer 仍强制(逻辑与 host 解耦)', () => {
     const token = 'a'.repeat(64);

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { randomUUID } from 'crypto';
 import trimEnd from 'lodash/trimEnd';
 
 import { t } from '../i18n/t';
@@ -43,10 +44,19 @@ export function samePath(a: string | undefined, b: string): boolean {
     return norm(a) === norm(b);
 }
 
+/** 先以私有权限创建独立的临时文件，再原子替换；POSIX 已有文件保留其权限。 */
 export function writeAtomic(p: string, text: string): void {
-    const tmp = p + TMP_SUFFIX;
-    fs.writeFileSync(tmp, text, 'utf8');
+    const mode =
+        process.platform === 'win32' ? undefined : fs.statSync(p, { throwIfNoEntry: false })?.mode;
+    const tmp = p + TMP_SUFFIX + '-' + randomUUID();
+    const fd = fs.openSync(tmp, 'wx', 0o600);
     try {
+        try {
+            fs.writeFileSync(fd, text, 'utf8');
+            if (mode !== undefined) fs.fchmodSync(fd, mode & 0o777);
+        } finally {
+            fs.closeSync(fd);
+        }
         fs.renameSync(tmp, p);
     } catch (e) {
         try {

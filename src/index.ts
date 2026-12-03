@@ -1,4 +1,4 @@
-import { ApplicationRef, Injector, NgModule } from '@angular/core';
+import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DragDropModule } from '@angular/cdk/drag-drop';
@@ -24,6 +24,8 @@ import { McpClientCardComponent } from './components/settings/clientCard.compone
 import { McpUiStateComponent } from './components/uiState.component';
 import { TabbyMcpConfigTabComponent } from './components/settings/configTab.component';
 import { TabbyMcpWhitelistTabComponent } from './components/settings/whitelistTab.component';
+import { WhitelistTestModalComponent } from './components/whitelistTestModal.component';
+import { WhitelistRuleModalComponent } from './components/whitelistRuleModal.component';
 import {
     TabbyMcpSettingsTabComponent,
     TabbyMcpSettingsTabProvider,
@@ -53,6 +55,8 @@ import { TabbyMcpSkillsTabComponent } from './components/settings/skillsTab.comp
         McpClientCardComponent,
         McpUiStateComponent,
         TabbyMcpWhitelistTabComponent,
+        WhitelistTestModalComponent,
+        WhitelistRuleModalComponent,
         TabbyMcpAuditTabComponent,
         McpTPipe,
         SkillConfirmModalComponent,
@@ -67,8 +71,6 @@ export default class TabbyMcpModule {
         _flash: ActivityTabFlashService,
         _i18n: McpI18nService,
         toastHost: ToastHostService,
-        _appRef: ApplicationRef,
-        _injector: Injector,
         skills: SkillService,
     ) {
         toastHost.mount();

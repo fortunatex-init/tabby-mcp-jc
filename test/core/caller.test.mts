@@ -25,10 +25,8 @@ test('未知客户端保留原名,有 version 就附上', () => {
     assert.equal(callerLabel({ name: 'my-bot', version: '2.1' }), 'my-bot 2.1');
 });
 
-test('没有名字 → 未知', () => {
-    assert.equal(callerLabel(undefined), '未知');
-    assert.equal(callerLabel(null), '未知');
-    assert.equal(callerLabel({}), '未知');
-    assert.equal(callerLabel({ name: '  ' }), '未知');
-    assert.equal(callerLabel({ name: 123 }), '未知');
+test('缺少有效名称时无法建立有来源的会话', () => {
+    for (const info of [undefined, null, {}, { name: '  ' }, { name: 123 }]) {
+        assert.equal(callerLabel(info), undefined);
+    }
 });

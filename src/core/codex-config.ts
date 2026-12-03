@@ -1,19 +1,8 @@
 import { OWNERSHIP_MARKER, isOurPath, sameUrl } from './config-io';
+import { type CodexSection, readCodexSections } from './codex-toml';
 import { t } from '../i18n/t';
 
 export const CODEX_SERVER_KEY = 'tabby-mcp-jc';
-
-const OUR_HEADER =
-    /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*][ \t]*(?:#.*)?$/;
-
-const TABBY_SUB_HEADER =
-    /^[ \t]*\[\[?[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*\.[^\][]+[ \t]*\]\]?[ \t]*(?:#.*)?$/;
-
-// 新配置使用内联 http_headers，旧的独立同名子表必须一并替换以免 TOML 重复定义。
-const HTTP_HEADERS_SUB_HEADER =
-    /^[ \t]*\[[ \t]*mcp_servers[ \t]*\.[ \t]*(?:"tabby-mcp-jc"|'tabby-mcp-jc'|tabby-mcp-jc)[ \t]*\.[ \t]*(?:"http_headers"|'http_headers'|http_headers)[ \t]*][ \t]*(?:#.*)?$/;
-
-const ANY_HEADER = /^[ \t]*\[\[?[^\][]*]]?[ \t]*(?:#.*)?$/;
 
 export interface CodexInspect {
     installed: boolean;
@@ -33,12 +22,6 @@ export interface CodexRewrite {
     removed?: boolean;
 }
 
-interface Section {
-    start: number;
-    end: number;
-    body: string;
-}
-
 export function splitToml(raw: string): { lines: string[]; eol: string } {
     return {
         lines: raw.length ? raw.split(/\r?\n/) : [],
@@ -46,37 +29,7 @@ export function splitToml(raw: string): { lines: string[]; eol: string } {
     };
 }
 
-function findHeaderRanges(lines: string[], headerRe: RegExp): Section[] {
-    const ranges: Section[] = [];
-    for (let i = 0; i < lines.length; i++) {
-        if (!headerRe.test(lines[i])) {
-            continue;
-        }
-        let end = lines.length;
-        for (let j = i + 1; j < lines.length; j++) {
-            if (ANY_HEADER.test(lines[j])) {
-                end = j;
-                break;
-            }
-        }
-        ranges.push({
-            start: i,
-            end,
-            body: lines.slice(i, end).join('\n'),
-        });
-    }
-    return ranges;
-}
-
-function findSection(lines: string[]): Section | null {
-    return findHeaderRanges(lines, OUR_HEADER)[0] ?? null;
-}
-
-function findSubTables(lines: string[]): Section[] {
-    return findHeaderRanges(lines, TABBY_SUB_HEADER);
-}
-
-function removeRanges(lines: string[], ranges: Section[]): string[] {
+function removeRanges(lines: string[], ranges: CodexSection[]): string[] {
     const kill = new Set<number>();
     for (const r of ranges) {
         for (let i = r.start; i < r.end; i++) {
@@ -152,14 +105,16 @@ export function inspectCodexConfig(raw: string, currentUrl: string): CodexInspec
         conflict: false,
     };
     const { lines } = splitToml(raw);
-    if (lines.filter(l => OUR_HEADER.test(l)).length > 1) {
+    const sections = readCodexSections(lines);
+    const main = sections.filter(s => s.kind === 'main');
+    if (main.length > 1) {
         s.parseError = t('install.codexDuplicate', { name: CODEX_SERVER_KEY });
         return s;
     }
-    const section = findSection(lines);
+    const section = main[0];
     s.entryExists = !!section;
     if (!section) {
-        if (findSubTables(lines).length) {
+        if (sections.length) {
             s.orphans = true;
             s.parseError = t('install.codexOrphanSubtables', {
                 name: CODEX_SERVER_KEY,
@@ -167,17 +122,14 @@ export function inspectCodexConfig(raw: string, currentUrl: string): CodexInspec
         }
         return s;
     }
-    if (!isCodexSectionOurs(section.body)) {
+    const body = lines.slice(section.start, section.end).join('\n');
+    if (!isCodexSectionOurs(body)) {
         s.conflict = true;
         return s;
     }
     s.installed = true;
-    s.recordedEndpoint = extractUrl(section.body) ?? extractShimPath(section.body);
-    if (extractShimPath(section.body) && !extractUrl(section.body)) {
-        s.stale = true;
-    } else {
-        s.stale = !sameUrl(s.recordedEndpoint, currentUrl);
-    }
+    s.recordedEndpoint = extractUrl(body) ?? extractShimPath(body);
+    s.stale = !sameUrl(s.recordedEndpoint, currentUrl);
     return s;
 }
 
@@ -192,14 +144,16 @@ export function renderCodexInstall(
         return { ok: false, text: raw, message: t('install.noToken') };
     }
     const { lines, eol } = splitToml(raw);
-    if (lines.filter(l => OUR_HEADER.test(l)).length > 1) {
+    const sections = readCodexSections(lines);
+    const main = sections.filter(s => s.kind === 'main');
+    if (main.length > 1) {
         return {
             ok: false,
             text: raw,
             message: t('install.codexDuplicate', { name: CODEX_SERVER_KEY }),
         };
     }
-    const section = findSection(lines);
+    const section = main[0];
     if (section && !overwrite) {
         return {
             ok: false,
@@ -208,8 +162,11 @@ export function renderCodexInstall(
         };
     }
     const rendered = renderCodexSection(url, token);
-    const retained = removeRanges(lines, findHeaderRanges(lines, HTTP_HEADERS_SUB_HEADER));
-    const target = findSection(retained);
+    const retained = removeRanges(
+        lines,
+        sections.filter(s => s.kind === 'headers'),
+    );
+    const target = readCodexSections(retained).find(s => s.kind === 'main');
     let next: string[];
     if (target) {
         next = [...retained.slice(0, target.start), ...rendered, ...retained.slice(target.end)];
@@ -228,8 +185,8 @@ export function renderCodexInstall(
     }
     next.push('');
     const text = next.join(eol);
-    const check = findSection(splitToml(text).lines);
-    if (!check || !isCodexSectionOurs(check.body) || !sameUrl(extractUrl(check.body), url)) {
+    const check = inspectCodexConfig(text, url);
+    if (!check.installed || check.stale) {
         return { ok: false, text: raw, message: t('install.unrecognized') };
     }
     return { ok: true, text, message: '' };
@@ -237,16 +194,23 @@ export function renderCodexInstall(
 
 export function renderCodexUninstall(raw: string): CodexRewrite {
     const { lines, eol } = splitToml(raw);
-    const section = findSection(lines);
-    const subs = findSubTables(lines);
-    if (section && !isCodexSectionOurs(section.body)) {
+    const sections = readCodexSections(lines);
+    const section = sections.find(s => s.kind === 'main');
+    if (sections.filter(s => s.kind === 'main').length > 1) {
+        return {
+            ok: false,
+            text: raw,
+            message: t('install.codexDuplicate', { name: CODEX_SERVER_KEY }),
+        };
+    }
+    if (section && !isCodexSectionOurs(lines.slice(section.start, section.end).join('\n'))) {
         return {
             ok: false,
             text: raw,
             message: t('install.codexNotOurs', { name: CODEX_SERVER_KEY }),
         };
     }
-    if (!section && !subs.length) {
+    if (!sections.length) {
         return {
             ok: true,
             text: raw,
@@ -254,14 +218,13 @@ export function renderCodexUninstall(raw: string): CodexRewrite {
             removed: false,
         };
     }
-    const ranges = section ? [section, ...subs] : subs;
-    const next = removeRanges(lines, ranges);
+    const next = removeRanges(lines, sections);
     while (next.length && !next[next.length - 1].trim()) {
         next.pop();
     }
     const text = next.length ? next.join(eol) + eol : '';
     const after = splitToml(text).lines;
-    if (findSection(after) || findSubTables(after).length) {
+    if (readCodexSections(after).length) {
         return { ok: false, text: raw, message: t('install.stillThere') };
     }
     return {

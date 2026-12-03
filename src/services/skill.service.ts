@@ -170,8 +170,7 @@ export class SkillService implements OnDestroy {
             assertActive();
             await this.initialize();
             const relativePath = this.store.modelSavePath(args.path);
-            const entry = await this.store.stat(relativePath);
-            const current = entry ? await this.store.read(relativePath) : null;
+            const current = await this.store.readIfExists(relativePath);
             if (args.expected_revision !== undefined && args.expected_revision !== current?.hash) {
                 throw this.error('skill_conflict', t('skills.conflict'));
             }
@@ -256,7 +255,7 @@ export class SkillService implements OnDestroy {
             if (signal?.aborted || this.destroyed) return false;
             ref = this.zone.run(() => {
                 const opened = this.modal.open(SkillConfirmModalComponent, {
-                    ...mcpModalOptions('warning'),
+                    ...mcpModalOptions('warning', 'mcp-skill-confirm-title'),
                     size: 'xl',
                     keyboard: false,
                 });

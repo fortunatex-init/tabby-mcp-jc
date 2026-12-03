@@ -28,6 +28,13 @@ export const CURSOR_PREFIX = 'v1.';
 export interface CursorParts {
     end: number;
     sig: string;
+    history?: string;
+}
+
+/** 同一段滚动历史中已从缓冲区首端移除的行数，以便将物理行号换算为稳定位置。 */
+export interface ReadCursorFrame {
+    history: string;
+    offset: number;
 }
 
 export interface ResolveWithCursorResult {
@@ -48,20 +55,17 @@ function lineSig(line: string): string {
     return ('00000000' + (h >>> 0).toString(16)).slice(-8);
 }
 
-export function encodeCursor(end: number, lastLine: string): string {
+export function encodeCursor(end: number, lastLine: string, frame?: ReadCursorFrame): string {
     const e = Math.max(0, Math.floor(end));
+    if (frame) return `v2.${frame.history}.${frame.offset + e}.${lineSig(lastLine)}`;
     return CURSOR_PREFIX + e + '.' + lineSig(lastLine);
 }
 
 export function decodeCursor(raw: unknown): CursorParts | null {
-    if (typeof raw !== 'string' || !raw.startsWith(CURSOR_PREFIX)) return null;
-    const rest = raw.slice(CURSOR_PREFIX.length);
-    const dot = rest.indexOf('.');
-    if (dot <= 0) return null;
-    const end = Number(rest.slice(0, dot));
-    const sig = rest.slice(dot + 1);
-    if (!Number.isFinite(end) || end < 0 || !/^[0-9a-f]{8}$/.test(sig)) return null;
-    return { end: Math.floor(end), sig };
+    if (typeof raw !== 'string') return null;
+    const match = /^(?:v1|v2\.([\w-]+))\.(\d+)\.([0-9a-f]{8})$/.exec(raw);
+    if (!match || !Number.isSafeInteger(Number(match[2]))) return null;
+    return { end: Number(match[2]), sig: match[3], ...(match[1] ? { history: match[1] } : {}) };
 }
 
 /** 校验增量位置并生成后续游标；没有新增行时也保留当前位置的签名。 */
@@ -71,6 +75,7 @@ export function resolveReadWithCursor(
     want: number,
     writeAnchor: number | null | undefined,
     cursorRaw: unknown,
+    frame?: ReadCursorFrame,
 ): ResolveWithCursorResult {
     const end = Math.max(0, Math.floor(contentEnd));
     const cap = Math.max(1, Math.floor(want));
@@ -82,7 +87,7 @@ export function resolveReadWithCursor(
     ): ResolveWithCursorResult => {
         // 空增量仍指向缓冲区末行，不能用空文本覆盖该位置的签名。
         const lastLine = range.end > 0 ? lineAt(range.end - 1) : '';
-        const nextCursor = encodeCursor(range.end, lastLine);
+        const nextCursor = encodeCursor(range.end, lastLine, frame);
         const out: ResolveWithCursorResult = { range, nextCursor, incremental };
         if (invalid) {
             out.cursor_invalid = true;
@@ -102,18 +107,29 @@ export function resolveReadWithCursor(
     }
 
     if (decoded) {
-        if (decoded.end > end) {
+        if (decoded.history !== frame?.history) {
+            return finish(resolveReadRange(writeAnchor, end, cap), false, {
+                reason: 'scrollback_trimmed_or_changed',
+            });
+        }
+        const previousEnd = decoded.end - (frame?.offset ?? 0);
+        if (previousEnd < 0 || (previousEnd === 0 && decoded.end > 0)) {
+            return finish(resolveReadRange(writeAnchor, end, cap), false, {
+                reason: 'scrollback_trimmed_or_changed',
+            });
+        }
+        if (previousEnd > end) {
             const range = resolveReadRange(writeAnchor, end, cap);
             return finish(range, false, { reason: 'cursor_ahead_of_buffer' });
         }
-        if (decoded.end > 0) {
-            const prev = lineAt(decoded.end - 1);
+        if (previousEnd > 0) {
+            const prev = lineAt(previousEnd - 1);
             if (lineSig(prev) !== decoded.sig) {
                 const range = resolveReadRange(writeAnchor, end, cap);
                 return finish(range, false, { reason: 'scrollback_trimmed_or_changed' });
             }
         }
-        const start = Math.max(decoded.end, end - cap);
+        const start = Math.max(previousEnd, end - cap);
         const range: ReadRange = { start, end, usedAnchor: false };
         return finish(range, true);
     }

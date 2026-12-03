@@ -34,6 +34,7 @@ function closeFailureFs() {
                     stat: handle.stat.bind(handle),
                     read: handle.read.bind(handle),
                     write: handle.write.bind(handle),
+                    chmod: handle.chmod.bind(handle),
                     async close() {
                         await handle.close();
                         throw new Error('injected close cleanup failure');

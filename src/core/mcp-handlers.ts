@@ -1,13 +1,17 @@
 import { negotiateProtocolVersion } from './protocol';
-import { dispatchToolCall } from './pipe-client';
-import { callerLabel } from './caller';
+import { dispatchToolCall, toolErrorBody } from './pipe-client';
+import { callerLabel, type ClientInfoLike } from './caller';
+import { checkMcpRequest, McpSessionContext } from './mcp-interceptors';
 import { SERVER_INFO, SERVER_INSTRUCTIONS } from './server-info';
 import { TOOL_DEFINITIONS } from './tool-definitions';
 
-export type McpHandlerContext = {
-    caller?: string;
-    onInitialize?: (caller: string) => void;
-};
+export interface McpHandlerContext extends McpSessionContext {
+    /** 转发时保留名称与版本的边界，避免对显示标签二次归一。 */
+    clientInfo?: ClientInfoLike;
+    onInitialize?: (caller: string, clientInfo: ClientInfoLike) => void;
+    /** 管道终点执行本窗口工具；外部入口默认通过管道转发。 */
+    dispatchTool?: typeof dispatchToolCall;
+}
 
 export type JsonRpcResponse = {
     jsonrpc: '2.0';
@@ -16,17 +20,17 @@ export type JsonRpcResponse = {
     error?: { code: number; message: string };
 };
 
+/** 同一 stdio 连接或 HTTP 会话独占请求编号；取消及断开均使用管道调用本身的信号。 */
 export async function handleMcpMessage(
     msg: any,
-    ctx?: McpHandlerContext,
-    signal?: AbortSignal,
+    ctx: McpHandlerContext,
+    pending?: Map<string | number, AbortController>,
+    disconnected?: AbortSignal,
 ): Promise<JsonRpcResponse | null> {
-    if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
-        return {
-            jsonrpc: '2.0',
-            id: msg?.id ?? null,
-            error: { code: -32600, message: 'invalid request' },
-        };
+    const error = checkMcpRequest(msg, ctx);
+    if (error) {
+        if (error.code !== -32600 && msg.id === undefined) return null;
+        return { jsonrpc: '2.0', id: msg?.id ?? null, error };
     }
 
     const id = msg.id ?? null;
@@ -38,8 +42,15 @@ export async function handleMcpMessage(
     });
 
     if (msg.method === 'initialize') {
-        const label = callerLabel(msg.params?.clientInfo);
-        ctx?.onInitialize?.(label);
+        const info = msg.params?.clientInfo;
+        const label = callerLabel(info);
+        if (!label) return fail(-32602, 'clientInfo.name must be a non-empty string');
+        ctx.caller = label;
+        ctx.clientInfo = {
+            name: info.name,
+            version: typeof info.version === 'string' ? info.version : undefined,
+        };
+        ctx.onInitialize?.(label, ctx.clientInfo);
         return reply({
             protocolVersion: negotiateProtocolVersion(msg.params?.protocolVersion),
             serverInfo: SERVER_INFO,
@@ -49,7 +60,12 @@ export async function handleMcpMessage(
     }
 
     if (msg.method === 'ping') {
-        return reply({});
+        return msg.id === undefined ? null : reply({});
+    }
+
+    if (msg.method === 'notifications/cancelled') {
+        pending?.get(msg.params?.requestId)?.abort();
+        return null;
     }
 
     if (msg.id === undefined || msg.method.startsWith('notifications/')) {
@@ -61,24 +77,28 @@ export async function handleMcpMessage(
     }
 
     if (msg.method === 'tools/call') {
-        const name = msg.params?.name;
-        const args = msg.params?.arguments ?? {};
+        if (pending?.has(id)) return fail(-32600, 'request id already in use');
+        const controller = new AbortController();
+        const abort = () => controller.abort();
+        pending?.set(id, controller);
+        disconnected?.addEventListener('abort', abort, { once: true });
+        if (disconnected?.aborted) abort();
         try {
-            const result = await dispatchToolCall(name, args, ctx?.caller, signal);
-            return reply(result);
-        } catch (e: any) {
-            return reply({
-                content: [
-                    {
-                        type: 'text',
-                        text: JSON.stringify({
-                            error: 'internal',
-                            message: e?.message ?? String(e),
-                        }),
-                    },
-                ],
-                isError: true,
-            });
+            const result = await (ctx.dispatchTool ?? dispatchToolCall)(
+                msg.params?.name,
+                msg.params?.arguments ?? {},
+                ctx.caller,
+                controller.signal,
+                ctx.clientInfo,
+            );
+            return controller.signal.aborted ? null : reply(result);
+        } catch (error: any) {
+            return controller.signal.aborted
+                ? null
+                : reply(toolErrorBody('internal', error?.message ?? String(error)));
+        } finally {
+            disconnected?.removeEventListener('abort', abort);
+            pending?.delete(id);
         }
     }
 

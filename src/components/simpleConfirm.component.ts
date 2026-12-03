@@ -8,7 +8,7 @@ import { MCP_MODAL_STYLES } from './modal-style';
     styles: [MCP_MODAL_STYLES],
     template: `
         <div class="modal-header py-2">
-            <h5 class="modal-title fs-6">
+            <h5 class="modal-title fs-6" [id]="titleId">
                 <i
                     class="fas fa-fw mcp-modal-title-icon"
                     [ngClass]="danger ? 'fa-exclamation-triangle' : 'fa-question-circle'"
@@ -43,6 +43,7 @@ import { MCP_MODAL_STYLES } from './modal-style';
     `,
 })
 export class SimpleConfirmComponent {
+    titleId = 'mcp-simple-confirm-title';
     @Input() title = 'common.confirm';
     @Input() message = '';
     @Input() confirmText = 'common.ok';

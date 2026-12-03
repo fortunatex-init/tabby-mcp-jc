@@ -5,8 +5,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { Subject } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
+import type { SkillStore as SkillStoreType } from '../../src/core/skill-store.js';
+import type { SkillService as SkillServiceType } from '../../src/services/skill.service.js';
 
-const { SkillStore } = loadService('src/core/skill-store.ts');
+const { SkillStore } = loadService('src/core/skill-store.ts') as {
+    SkillStore: typeof SkillStoreType;
+};
 
 /** 使用真实临时文件存储，仅替换宿主弹窗与 Angular 边界。 */
 function fixture(options: { stateDir?: string; baseSkill?: string } = {}) {
@@ -22,11 +26,11 @@ function fixture(options: { stateDir?: string; baseSkill?: string } = {}) {
         '../components/modal-style': loadService('src/components/modal-style.ts'),
     });
     const refs: any[] = [];
-    const control = { paused: false, cancelWaits$: new Subject() };
+    const control = { paused: false, cancelWaits$: new Subject<void>() };
     const errors: string[] = [];
     let insideZone = false;
     const assignments: Array<{ key: PropertyKey; insideZone: boolean }> = [];
-    const service = new SkillService(
+    const service: SkillServiceType = new SkillService(
         {
             run: fn => {
                 insideZone = true;
@@ -268,7 +272,7 @@ test('传入过期revision时不弹窗；用户手动保存也不能覆盖别的
             }),
             { code: 'skill_conflict' },
         );
-        await assert.rejects(f.service.save('a.md', 'manual', old.revision), {
+        await assert.rejects(() => f.service.save('a.md', 'manual', old.revision), {
             code: 'skill_conflict',
         });
         assert.equal(f.refs.length, 0);
@@ -315,15 +319,11 @@ for (const accepted of [true, false]) {
             assert.equal(f.refs[0].componentInstance.currentContent, '# User');
             assert.equal(f.refs[0].componentInstance.proposedContent, '# New');
             assert.ok(f.refs[0].componentInstance.description);
+            const baselinePath = path.join(dir, 'base-skill.json');
+            const previousBaseline = fs.readFileSync(baselinePath, 'utf8');
             f.refs[0].close(accepted);
-            await until(
-                () =>
-                    fs
-                        .readFileSync(path.join(dir, 'base-skill.json'), 'utf8')
-                        .includes('templateHash') && f.service.pendingCount === 0,
-            );
-            // 弹窗关闭与磁盘提交分别排队，等待状态写回后再断言。
-            await until(() => !fs.readdirSync(dir).some(n => n.endsWith('.lock')));
+            // 模态关闭只代表用户作出选择，等新模板基线真正写入后再读文件。
+            await until(() => fs.readFileSync(baselinePath, 'utf8') !== previousBaseline);
             assert.equal((await f.service.read('SKILL.md')).content, accepted ? '# New' : '# User');
             assert.equal(
                 (await new SkillStore({ stateDir: dir, baseSkill: '# New' }).initialize()).status,

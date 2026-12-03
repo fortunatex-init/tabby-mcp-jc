@@ -11,6 +11,58 @@ const EXPECTED = 'http://127.0.0.1:18765/mcp';
 const OLD = 'OLDTOKEN1234567890abcdef';
 const NEW = 'NEWTOKEN999abcdef0123456789';
 
+test('保留已有的点分请求头写法及原认证范围', () => {
+    const raw = [
+        '[mcp_servers.tabby-mcp-jc]',
+        'url = "' + EXPECTED + '"',
+        'http_headers."Authorization" = "Bearer ' + OLD + '"',
+        'env.Authorization = "Bearer KEEP"',
+    ].join('\n');
+    const result = updateCodexBearer(raw, { newToken: NEW, oldToken: OLD, expectedUrl: EXPECTED });
+    assert.equal(result.text, raw.replace(OLD, NEW));
+});
+
+test('独立认证子表可位于主表前后，只轮换本插件的真实 Authorization 值', () => {
+    const main = '[mcp_servers.tabby-mcp-jc]\r\n# tabby-mcp-jc\r\nurl = "' + EXPECTED + '"\r\n';
+    const headers = [
+        '[mcp_servers."tabby-mcp-jc"."http_headers"]',
+        '# Authorization = "Bearer KEEP"',
+        '"Authorization" = \'Bearer ' + OLD + "' # retained",
+        'Other = "custom"',
+        '',
+    ].join('\r\n');
+    const other = '[projects."D:/work/[draft]"]\r\nAuthorization = "Bearer OTHER"\r\n';
+    for (const raw of [main + other + headers, headers + other + main]) {
+        const updated = updateCodexBearer(raw, {
+            newToken: NEW,
+            oldToken: OLD,
+            expectedUrl: EXPECTED,
+        });
+        assert.equal(updated.status, 'updated');
+        assert.equal(updated.text, raw.replace(OLD, NEW));
+        const declined = updateCodexBearer(raw, {
+            newToken: NEW,
+            oldToken: 'foreign',
+            expectedUrl: EXPECTED,
+        });
+        assert.equal(declined.status, 'skipped_foreign_token');
+        assert.equal(declined.text, raw);
+    }
+});
+
+test('只替换内联请求头中的认证字段，保留其他字符串和行尾注释', () => {
+    const raw = [
+        '[mcp_servers.tabby-mcp-jc]',
+        'url = "' + EXPECTED + '"',
+        'http_headers = { Other = \'Authorization = "Bearer KEEP"\', "Authorization" = \'Bearer ' +
+            OLD +
+            '\' } # Authorization = "Bearer KEEP"',
+        '',
+    ].join('\n');
+    const result = updateCodexBearer(raw, { newToken: NEW, oldToken: OLD, expectedUrl: EXPECTED });
+    assert.equal(result.text, raw.replace(OLD, NEW));
+});
+
 function sample(opts: { url?: string; token?: string; marker?: boolean } = {}): string {
     const url = opts.url ?? EXPECTED;
     const token = opts.token ?? OLD;

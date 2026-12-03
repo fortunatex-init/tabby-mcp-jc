@@ -8,9 +8,10 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Window ID',
     },
     'settings.restart': {
-        zh: '重启',
-        en: 'Restart',
+        zh: '重启 MCP',
+        en: 'Restart MCP',
     },
+    'settings.navigation': { zh: 'MCP 设置页面', en: 'MCP settings pages' },
     'settings.config': {
         zh: '配置',
         en: 'Settings',
@@ -24,8 +25,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Whitelist',
     },
     'settings.audit': {
-        zh: '最近调用',
-        en: 'Recent calls',
+        zh: '日志',
+        en: 'Logs',
     },
     'settings.running': {
         zh: '运行中',
@@ -34,10 +35,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'settings.stopped': {
         zh: '已停止',
         en: 'Stopped',
-    },
-    'settings.disabled': {
-        zh: '已禁用',
-        en: 'Disabled',
     },
     'settings.startFailed': {
         zh: '启动失败',
@@ -76,21 +73,22 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'HTTP endpoint',
     },
     'settings.lanChip': {
-        zh: '局域网可访问',
-        en: 'LAN accessible',
+        zh: '监听局域网',
+        en: 'LAN listener',
     },
     'settings.pauseBadge': {
         zh: '已暂停',
         en: 'Paused',
     },
     'settings.pauseBarBody': {
-        zh: '已暂停 — HTTP 返回 503；本会话有效，重启服务会解除暂停',
-        en: 'Paused — HTTP returns 503; lasts for this session, and restarting clears the pause',
+        zh: 'MCP 请求已暂停。恢复后，客户端需重新连接。',
+        en: 'MCP requests are paused. Clients must reconnect after resuming.',
     },
     'settings.resumeService': {
         zh: '恢复服务',
         en: 'Resume service',
     },
+    'settings.pauseService': { zh: '暂停服务', en: 'Pause service' },
     'settings.portChipTitle': {
         zh: '当前 HTTP 入口实际端口（占用时会顺延）',
         en: 'Actual HTTP endpoint port (falls back if the preferred port is busy)',
@@ -98,6 +96,10 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'clients.otherPill': {
         zh: '其他',
         en: 'Other',
+    },
+    'clients.pageTitle': {
+        zh: '客户端接入',
+        en: 'Client setup',
     },
     'clients.otherName': {
         zh: '其他客户端',
@@ -108,16 +110,20 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Connect over Streamable HTTP',
     },
     'clients.otherAvailable': {
-        zh: '可用',
-        en: 'Available',
+        zh: 'HTTP 入口运行中',
+        en: 'HTTP listener running',
     },
     'clients.otherUnavailable': {
-        zh: '不可用',
-        en: 'Unavailable',
+        zh: 'HTTP 入口未就绪',
+        en: 'HTTP listener not ready',
+    },
+    'clients.otherPaused': {
+        zh: 'HTTP 入口已暂停',
+        en: 'HTTP listener paused',
     },
     'clients.copyPrompt': {
-        zh: '复制接入提示词',
-        en: 'Copy connection prompt',
+        zh: '复制接入信息（含 Token）',
+        en: 'Copy setup instructions with Token',
     },
     'clients.previewPrompt': {
         zh: '预览',
@@ -151,6 +157,10 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '访问凭证',
         en: 'Credentials',
     },
+    'clients.manageCredentials': {
+        zh: '凭证维护',
+        en: 'Credential maintenance',
+    },
     'clients.httpError': {
         zh: 'HTTP 入口异常',
         en: 'HTTP listener error',
@@ -168,6 +178,13 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '模型权限',
         en: 'Model permissions',
     },
+    'config.modelPermissionsScope': {
+        zh: '对所有 Tabby 终端生效',
+        en: 'Applies to all Tabby terminals',
+    },
+    'config.terminalOperations': { zh: '终端操作', en: 'Terminal operations' },
+    'config.fileTransfer': { zh: '文件传输', en: 'File transfers' },
+    'config.fileTransferScope': { zh: '仅 SSH 会话', en: 'SSH sessions only' },
     'config.allowUpload': { zh: '上传文件', en: 'Upload files' },
     'config.allowUploadHelp': {
         zh: '允许模型使用 Tabby 原生 SFTP 上传本机文件。',
@@ -179,16 +196,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: "Allow the model to download remote files using Tabby's native SFTP.",
     },
     'config.networkSection': {
-        zh: '网络',
-        en: 'Network',
+        zh: '高级网络',
+        en: 'Advanced network',
     },
     'config.networkBadge': {
         zh: 'HTTP 监听策略',
         en: 'HTTP listen policy',
     },
     'config.bindAddress': {
-        zh: '监听地址',
-        en: 'Listen address',
+        zh: 'HTTP 监听范围',
+        en: 'HTTP listener scope',
     },
     'config.bindLoopback': {
         zh: '仅本机',
@@ -202,13 +219,21 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '本机客户端仍使用 127.0.0.1。更改后会重启 HTTP 入口。',
         en: 'Local clients still use 127.0.0.1. Changing this restarts the HTTP listener.',
     },
+    'config.bindNotApplied': {
+        zh: '未能确认 HTTP 入口已监听 {host}，请检查持有监听的 Tabby 窗口。',
+        en: 'Could not confirm that HTTP is listening on {host}. Check the Tabby window hosting the listener.',
+    },
+    'config.bindEnvOverride': {
+        zh: '环境变量 TABBY_MCP_HTTP_HOST 已将监听地址设为 {host}。',
+        en: 'TABBY_MCP_HTTP_HOST overrides this setting with {host}.',
+    },
     'config.lanWarning': {
         zh: '局域网会把终端控制暴露到网络。请保管好 Token，并限制可访问的网段。',
         en: 'LAN mode exposes terminal control on the network. Keep the Token private and limit which networks can reach it.',
     },
     'config.allowRead': {
-        zh: '读取终端',
-        en: 'Read the terminal',
+        zh: '读取终端输出',
+        en: 'Read terminal output',
     },
     'config.allowReadHelp': {
         zh: '终端可能含密钥，默认关闭。关闭时读取请求会被拒绝。',
@@ -219,36 +244,52 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Max lines per read',
     },
     'config.maxLinesHelp': {
-        zh: '上限,防止把整个回滚缓冲灌给模型',
-        en: 'Cap, so the whole scrollback is not sent to the model',
+        zh: '可设为 1 至 5000 行。',
+        en: 'Set between 1 and 5,000 lines.',
     },
     'config.allowWait': {
-        zh: '等待回车后再继续',
-        en: 'Wait for Enter before continuing',
+        zh: '等待用户按回车',
+        en: 'Wait for you to press Enter',
+    },
+    'config.allowAutoEnter': {
+        zh: '允许模型自动按回车',
+        en: 'Allow the model to press Enter',
+    },
+    'config.allowAutoEnterHelp': {
+        zh: '默认由你按回车。开启后，模型可在写入命令时请求立即提交。白名单规则仍然适用。',
+        en: 'By default, you press Enter. Turn this on to let the model request immediate submission when it types a command. Whitelist rules still apply.',
+    },
+    'config.confirmAutoEnterTitle': {
+        zh: '允许模型自动按回车？',
+        en: 'Allow the model to press Enter?',
+    },
+    'config.confirmAutoEnterBody': {
+        zh: '开启后，模型可以在所有 Tabby 终端中按回车，立即提交它输入的命令。白名单内的命令无需逐条确认。如果已开启“白名单外需确认”，白名单外的命令仍需你确认。',
+        en: 'The model will be able to press Enter in all Tabby terminals and immediately submit commands it types. Whitelisted commands need no individual approval. If “Confirm outside the whitelist” is on, other commands still require your approval.',
+    },
+    'config.confirmAutoEnterEnable': {
+        zh: '确认开启',
+        en: 'Enable automatic Enter',
+    },
+    'config.autoEnterChangeFailed': {
+        zh: '无法更改自动回车设置：{error}',
+        en: 'Could not change the automatic Enter setting: {error}',
     },
     'config.allowWaitHelp': {
-        zh: '写入后最多等待约 30 秒；你按回车后继续并读取输出。',
-        en: 'After a write, waits up to about 30 seconds; after you press Enter it continues and reads the output.',
+        zh: '写入后最多等待约 30 秒，由你按回车提交。',
+        en: 'Waits up to about 30 seconds after writing for you to press Enter.',
     },
     'config.waitNeedsRead': {
-        zh: '拿结果要读终端,上面那项关着的时候,只能知道你按了回车,看不到输出。',
-        en: 'Seeing the result requires reading the terminal. While that switch is off, it only learns that you pressed Enter, not what was printed.',
-    },
-    'config.safety': {
-        zh: '安全',
-        en: 'Safety',
+        zh: '开启「读取终端输出」后，模型也可以查看提交后的输出。',
+        en: 'Enable “Read terminal output” to let the model read the result as well.',
     },
     'config.confirmOutside': {
         zh: '白名单外需确认',
         en: 'Confirm outside the whitelist',
     },
     'config.confirmHelp': {
-        zh: '关闭后直接写入终端。倒计时仅前台累计 30 秒。不会代按回车。',
-        en: 'When off, text is written straight to the terminal. The countdown runs only while this window is in front, for 30 seconds total. Never presses Enter for you.',
-    },
-    'config.log': {
-        zh: '记录',
-        en: 'Log',
+        zh: '对所有终端生效。未命中的命令在填入或自动回车前都需确认，确认框在前台累计 30 秒后自动拒绝。',
+        en: 'Applies to all terminals. Unmatched commands need approval before typing or automatic Enter. Requests expire after 30 seconds in the foreground.',
     },
     'config.audit': {
         zh: '审计日志',
@@ -259,36 +300,108 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'One file per day, kept for {days} days, then deleted.',
     },
     'whitelist.help': {
-        zh: '每行一条。写 <code>git status</code> 是命令前缀匹配(按词边界,所以 <code>ls</code> 不会匹配 <code>lsof</code>);写 <code>/^kubectl (get|describe) /</code> 是正则。命中的命令免确认直接写入。<br />用 <code>;</code> <code>|</code> <code>&amp;&amp;</code> 串起来的命令会按段拆开(引号里的不算),<strong>每一段</strong>都命中才免确认;确认框里会指出是哪一段没命中。<code>2&gt;/dev/null</code> <code>2&gt;&amp;1</code> <code>&gt;$null</code> 这类不写文件的重定向不影响判断。<br />含有 <code>&#96;</code> <code>$(</code> <code>(</code> <code>{</code> <code>&lt;</code>、或者写文件的 <code>&gt;</code> 的命令一律强制确认 —— 它们能把一条只读命令变成任意命令。',
-        en: 'One rule per line. <code>git status</code> is a command prefix (on a word boundary, so <code>ls</code> does not match <code>lsof</code>). <code>/^kubectl (get|describe) /</code> is a regular expression. A match is written with no dialog.<br />Commands joined with <code>;</code> <code>|</code> <code>&amp;&amp;</code> are split into segments (not inside quotes). <strong>Every</strong> segment must match. The dialog names the one that did not.<br />Redirects that do not write a file, such as <code>2&gt;/dev/null</code>, <code>2&gt;&amp;1</code>, and <code>&gt;$null</code>, are ignored.<br />Anything with <code>&#96;</code>, <code>$(</code>, <code>(</code>, <code>{</code>, <code>&lt;</code>, or a file-writing <code>&gt;</code> always asks — those can turn a read-only command into an arbitrary one.',
+        zh: '批量编辑时每行一条规则。<code>git status</code> 按完整词匹配命令前缀，<code>/^kubectl (get|describe) /</code> 按正则匹配。<br />引号外的 <code>;</code>、<code>|</code> 和 <code>&amp;&amp;</code> 会分隔命令。所有片段都命中时，整行才命中白名单。<code>2&gt;/dev/null</code>、<code>2&gt;&amp;1</code> 和 <code>&gt;$null</code> 等重定向不参与匹配。<br />命令替换、子表达式、脚本块和文件重定向会使整行无法命中。开启「白名单外需确认」时，未命中的命令会弹窗。',
+        en: 'In bulk edit, enter one rule per line. <code>git status</code> matches a command prefix at a word boundary. <code>/^kubectl (get|describe) /</code> matches a regular expression.<br />Outside quotes, <code>;</code>, <code>|</code> and <code>&amp;&amp;</code> separate commands. Every segment must match for the full line to match. Redirects such as <code>2&gt;/dev/null</code>, <code>2&gt;&amp;1</code> and <code>&gt;$null</code> are ignored during matching.<br />Command substitutions, subexpressions, script blocks and file redirections prevent a match for the whole line. Unmatched commands prompt when “Confirm outside the whitelist” is on.',
+    },
+    'whitelist.testCommand': { zh: '命令测试', en: 'Test command' },
+    'whitelist.rulesTitle': { zh: '白名单规则', en: 'Whitelist rules' },
+    'whitelist.addRule': { zh: '添加规则', en: 'Add rule' },
+    'whitelist.groupHint': {
+        zh: '分组仅用于浏览，匹配时仍按原顺序逐条检查规则。',
+        en: 'Groups are for browsing. Rules match in their original order.',
+    },
+    'whitelist.simpleGroup': { zh: '单命令', en: 'Commands' },
+    'whitelist.regexGroup': { zh: '正则表达式', en: 'Regular expressions' },
+    'whitelist.syntax': { zh: '匹配规则说明', en: 'How rules match' },
+    'whitelist.editRule': { zh: '编辑规则', en: 'Edit rule' },
+    'whitelist.bulk': { zh: '批量编辑', en: 'Bulk edit' },
+    'whitelist.ruleText': { zh: '规则原文', en: 'Rule text' },
+    'whitelist.onePerLine': { zh: '每行一条规则', en: 'One rule per line' },
+    'whitelist.deleteRule': { zh: '删除', en: 'Delete' },
+    'whitelist.saveRule': { zh: '保存', en: 'Save' },
+    'whitelist.singleLine': {
+        zh: '请输入一条完整的单行规则。',
+        en: 'Enter one rule on a single line.',
+    },
+    'whitelist.editConflict': {
+        zh: '白名单已在其他窗口更改。请重新打开最新规则再编辑。',
+        en: 'The whitelist changed in another window. Reopen the latest rules to edit them.',
+    },
+    'whitelist.saveFailed': {
+        zh: '白名单保存失败：{error}',
+        en: 'Could not save the whitelist: {error}',
+    },
+    'whitelist.confirmationSaveFailed': {
+        zh: '无法更改白名单确认设置：{error}',
+        en: 'Could not change the whitelist confirmation setting: {error}',
+    },
+    'whitelist.testInput': { zh: '命令', en: 'Command' },
+    'whitelist.testConfirmationOn': {
+        zh: '白名单外需确认：已开启',
+        en: 'Confirmation outside the whitelist is on',
+    },
+    'whitelist.testConfirmationOff': {
+        zh: '白名单外需确认：已关闭',
+        en: 'Confirmation outside the whitelist is off',
+    },
+    'whitelist.testHint': {
+        zh: '输入命令，预览当前规则的匹配结果',
+        en: 'Enter a command to preview how the current rules match',
+    },
+    'whitelist.testMatch': { zh: '检查匹配', en: 'Check match' },
+    'whitelist.testCleaned': { zh: '清理后的命令', en: 'Command after input cleanup' },
+    'whitelist.testBlank': { zh: '（空）', en: '(empty)' },
+    'whitelist.testEmpty': {
+        zh: '没有可测试的命令，请输入命令文本。',
+        en: 'Enter some command text to check its rules.',
+    },
+    'whitelist.testAllowed': {
+        zh: '命中白名单，可跳过确认。',
+        en: 'Whitelist match. No whitelist confirmation is needed.',
+    },
+    'whitelist.testConfirm': {
+        zh: '未命中白名单，写入前会请求确认。',
+        en: 'No whitelist match. Writing this command would require confirmation.',
+    },
+    'whitelist.testNoConfirm': {
+        zh: '未命中白名单。「白名单外需确认」已关闭，写入时不会因白名单弹窗。',
+        en: 'No whitelist match. “Confirm outside the whitelist” is off, so writing this command would skip the whitelist prompt.',
+    },
+    'whitelist.testNoSegments': {
+        zh: '没有可匹配的命令片段。',
+        en: 'There are no command segments to match.',
+    },
+    'whitelist.testSegment': { zh: '命令片段', en: 'Command segment' },
+    'whitelist.testRule': { zh: '匹配规则', en: 'Matching rule' },
+    'whitelist.testMiss': { zh: '未命中', en: 'No match' },
+    'whitelist.testAddRule': { zh: '添加到白名单', en: 'Add to whitelist' },
+    'whitelist.testReason.substitution': {
+        zh: '整行包含命令替换，无法通过白名单匹配。',
+        en: 'Command substitution prevents a whitelist match for the whole line.',
+    },
+    'whitelist.testReason.subshell': {
+        zh: '整行包含子表达式或子 Shell，无法通过白名单匹配。',
+        en: 'A subexpression or subshell prevents a whitelist match for the whole line.',
+    },
+    'whitelist.testReason.group': {
+        zh: '整行包含脚本块或命令组，无法通过白名单匹配。',
+        en: 'A script block or command group prevents a whitelist match for the whole line.',
+    },
+    'whitelist.testReason.redirect': {
+        zh: '整行包含白名单不接受的重定向。',
+        en: 'The line contains a redirection that the whitelist does not accept.',
+    },
+    'whitelist.testReason.unclosed-quote': {
+        zh: '引号未闭合，无法确定命令片段。',
+        en: 'An unclosed quote makes the command boundaries ambiguous.',
     },
     'whitelist.restore': {
         zh: '恢复默认',
         en: 'Restore defaults',
     },
-    'whitelist.hintPrefix': {
-        zh: '前缀匹配',
-        en: 'Prefix match',
-    },
-    'whitelist.hintRegex': {
-        zh: '/regex/flags',
-        en: '/regex/flags',
-    },
-    'whitelist.hintForce': {
-        zh: '匹配则跳过确认',
-        en: 'Skip confirmation on a match',
-    },
     'whitelist.countPill': {
         zh: '{n} 条规则',
         en: '{n} rules',
-    },
-    'whitelist.saveHint': {
-        zh: '失焦 / 防抖保存',
-        en: 'Saved on blur / debounce',
-    },
-    'whitelist.count': {
-        zh: '当前 {n} 条规则,改动即时保存',
-        en: '{n} rules, saved as you type',
     },
     'whitelist.restoreTitle': {
         zh: '恢复默认白名单',
@@ -297,10 +410,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'whitelist.restoreBody': {
         zh: '将用默认的 {after} 条替换现有的 {before} 条。此操作无法撤销。',
         en: 'Replace the current {before} rules with the {after} defaults. This cannot be undone.',
-    },
-    'whitelist.cancelled': {
-        zh: '已取消，未更改白名单',
-        en: 'Cancelled. The whitelist was not changed.',
     },
     'whitelist.savedCount': {
         zh: '{before} 条 → {after} 条,已保存',
@@ -314,10 +423,18 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '刷新',
         en: 'Refresh',
     },
+    'audit.settings': { zh: '日志设置', en: 'Log settings' },
     'audit.clear': {
-        zh: '清空',
-        en: 'Clear',
+        zh: '清空全部日志',
+        en: 'Clear all logs',
     },
+    'audit.pageSize': { zh: '每页条数', en: 'Entries per page' },
+    'audit.pageCount': {
+        zh: '第 {page} / {pages} 页，共 {total} 条',
+        en: 'Page {page} of {pages} · {total} entries',
+    },
+    'audit.previousPage': { zh: '上一页', en: 'Previous' },
+    'audit.nextPage': { zh: '下一页', en: 'Next' },
     'audit.searchPlaceholder': {
         zh: '搜索命令 / 说明…',
         en: 'Search command / note…',
@@ -331,44 +448,32 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'All results',
     },
     'audit.emptyHint': {
-        zh: '模型调用工具后，记录会出现在这里。',
-        en: 'Entries appear here after the model calls a tool.',
+        zh: '模型调用工具后，日志会出现在这里。',
+        en: 'Logs appear here after the model calls a tool.',
+    },
+    'audit.emptyDisabled': {
+        zh: '审计日志已关闭。可在「日志设置」中开启记录。',
+        en: 'Audit logging is off. Enable it in Log settings to record new calls.',
     },
     'audit.filterEmpty': {
-        zh: '没有匹配的记录',
-        en: 'No matching entries',
+        zh: '没有匹配的日志',
+        en: 'No matching logs',
     },
     'audit.filterEmptyHint': {
         zh: '试试清空筛选条件。',
         en: 'Try clearing the filters.',
     },
-    'audit.justNow': {
-        zh: '刚刚',
-        en: 'Just now',
-    },
-    'audit.minutesAgo': {
-        zh: '{n} 分钟前',
-        en: '{n}m ago',
-    },
-    'audit.hoursAgo': {
-        zh: '{n} 小时前',
-        en: '{n}h ago',
-    },
-    'audit.daysAgo': {
-        zh: '{n} 天前',
-        en: '{n}d ago',
-    },
     'audit.loadingHint': {
-        zh: '正在读取审计日志…',
-        en: 'Reading the audit log…',
+        zh: '正在读取日志…',
+        en: 'Reading logs…',
     },
     'audit.empty': {
-        zh: '暂无记录',
-        en: 'No entries yet',
+        zh: '暂无日志',
+        en: 'No logs yet',
     },
     'audit.time': {
-        zh: '时间',
-        en: 'Time',
+        zh: '执行时间',
+        en: 'Execution time',
     },
     'audit.caller': {
         zh: '来源',
@@ -378,6 +483,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '工具',
         en: 'Tool',
     },
+    'audit.toolCommand': { zh: '工具 / 命令', en: 'Tool / command' },
     'audit.tab': {
         zh: '标签页',
         en: 'Tab',
@@ -394,6 +500,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '结果',
         en: 'Result',
     },
+    'audit.testWhitelist': { zh: '测试白名单', en: 'Test whitelist' },
     'audit.reason': {
         zh: '原因：{reason}',
         en: 'Reason: {reason}',
@@ -406,29 +513,17 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '调用方已断开,确认框已关闭',
         en: 'The caller disconnected and the dialog was closed',
     },
-    'audit.refreshedDelta': {
-        zh: '已刷新,共 {n} 条(新增 {delta} 条)',
-        en: 'Refreshed, {n} entries ({delta} new)',
-    },
     'audit.refreshed': {
-        zh: '已刷新,共 {n} 条',
-        en: 'Refreshed, {n} entries',
-    },
-    'audit.nothingToClear': {
-        zh: '没有可清空的记录',
-        en: 'Nothing to clear',
+        zh: '日志已刷新，共 {n} 条匹配记录',
+        en: 'Logs refreshed. {n} matching entries.',
     },
     'audit.clearTitle': {
-        zh: '清空审计日志？',
-        en: 'Clear the audit log?',
+        zh: '清空全部日志？',
+        en: 'Clear all logs?',
     },
     'audit.clearBody': {
-        zh: '将删除保留期内的全部日志（当前 {n} 条），无法恢复。',
-        en: 'Deletes every log still inside the retention window ({n} shown). This cannot be undone.',
-    },
-    'audit.clearCancelled': {
-        zh: '已取消,日志没有改动',
-        en: 'Cancelled. The log was not changed.',
+        zh: '将永久删除保留期内的全部日志（共 {n} 条），包括其他页和被筛选隐藏的记录。',
+        en: 'This permanently deletes all {n} retained log entries, including other pages and entries hidden by filters.',
     },
     'audit.clearStillThere': {
         zh: '清空后仍读到 {n} 条,日志文件可能删不掉(权限或被占用)',
@@ -439,17 +534,30 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Clear failed',
     },
     'audit.cleared': {
-        zh: '审计日志已清空',
-        en: 'Audit log cleared',
+        zh: '日志已清空',
+        en: 'Logs cleared',
     },
     'confirm.title': {
         zh: '写入终端？',
         en: 'Write to the terminal?',
     },
+    'confirm.submitTitle': {
+        zh: '写入命令并按回车？',
+        en: 'Type this command and press Enter?',
+    },
+    'confirm.submitPromise': {
+        zh: '确认后，模型会在目标终端写入这条命令并立即按回车。',
+        en: 'If you approve, the model will type this command in the target terminal and immediately press Enter.',
+    },
+    'confirm.submitWrite': {
+        zh: '写入并按回车',
+        en: 'Type and press Enter',
+    },
     'confirm.target': {
         zh: '目标',
         en: 'Target',
     },
+    'confirm.localTerminal': { zh: '本地', en: 'Local' },
     'confirm.modelNote': {
         zh: '模型的说明(仅供参考,请以命令本身为准)',
         en: 'The model’s note (a hint only — judge the command itself)',
@@ -510,6 +618,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '取消',
         en: 'Cancel',
     },
+    'common.close': { zh: '关闭', en: 'Close' },
     'common.confirm': {
         zh: '确认',
         en: 'Confirm',
@@ -581,6 +690,10 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'card.connect': {
         zh: '接入',
         en: 'Connect',
+    },
+    'card.updateConfig': {
+        zh: '更新配置',
+        en: 'Update configuration',
     },
     'card.remove': {
         zh: '移除',
@@ -655,20 +768,20 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Another mcpServers.{name} entry exists. Click Overwrite and confirm to replace it.',
     },
     'clients.stale': {
-        zh: '已接入,但记录的端点已过期',
-        en: 'Connected, but the recorded endpoint is out of date',
+        zh: '配置端点已过期',
+        en: 'Saved endpoint is out of date',
     },
     'clients.connected': {
-        zh: '已接入',
-        en: 'Connected',
+        zh: '已配置',
+        en: 'Configured',
     },
     'clients.notConnectedYet': {
-        zh: '未接入（接入时会创建配置文件）',
-        en: 'Not connected (connecting will create the config file)',
+        zh: '未配置（接入时会创建配置文件）',
+        en: 'Not configured (setup creates the config file)',
     },
     'clients.notConnected': {
-        zh: '未接入',
-        en: 'Not connected',
+        zh: '未配置',
+        en: 'Not configured',
     },
     'clients.cancelled': {
         zh: '已取消,配置文件没有改动',
@@ -879,8 +992,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Prompt',
     },
     'clients.publicWarning': {
-        zh: '会把终端控制暴露到网络。请限制访问范围并保管好 Token。',
-        en: 'This exposes terminal control on the network. Limit who can reach it and keep the Token private.',
+        zh: '请从接入端验证公网或隧道地址，并保管好 Token。',
+        en: 'Verify the public or tunnel address from the connecting client and keep the Token private.',
     },
     'common.address': {
         zh: '地址',
@@ -911,8 +1024,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: '(not created yet)',
     },
     'clients.pausedWarning': {
-        zh: '服务已暂停，地址会返回 503。请先在工具栏恢复。',
-        en: 'The service is paused; the address returns 503. Resume it from the toolbar first.',
+        zh: '服务已暂停。请在顶部恢复服务后继续。',
+        en: 'The service is paused. Resume it at the top to continue.',
     },
     'clients.httpDown': {
         zh: 'HTTP 未运行。确认插件已加载后再试。',
@@ -1311,24 +1424,28 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'MCP service restarted',
     },
     'settings.httpChipIdleTitle': {
-        zh: 'HTTP 入口未在运行；地址暂不可用。点「重启」可一并拉起。',
-        en: 'HTTP entry is not running; this address is not live. Use Restart to bring it up.',
+        zh: 'HTTP 入口未在运行，地址暂不可用。可点「重启 MCP」启动。',
+        en: 'HTTP is stopped. Select Restart MCP to bring it up.',
     },
     'clients.httpHeading': {
         zh: 'Streamable HTTP',
         en: 'Streamable HTTP',
     },
     'clients.bindReadonly': {
-        zh: '监听',
-        en: 'Listening',
+        zh: '实际监听范围',
+        en: 'Active listener scope',
     },
-    'clients.bindChangeInConfig': {
-        zh: '在配置中更改',
-        en: 'Change in Config',
+    'clients.viewBindScope': {
+        zh: '查看监听范围',
+        en: 'View listener settings',
     },
-    'clients.bindPromptNote': {
-        zh: '地址选择仅用于接入信息，不改变实际监听。',
-        en: 'The selected address is used for connection details only; it does not change the HTTP listener.',
+    'clients.lanLoopbackOnly': {
+        zh: 'HTTP 入口当前仅监听本机。请查看监听范围后再使用局域网地址。',
+        en: 'The HTTP listener is limited to this machine. Check its settings before using a LAN address.',
+    },
+    'clients.bindUnknown': {
+        zh: '待确认',
+        en: 'Awaiting confirmation',
     },
     'clients.bindSummaryLoopback': {
         zh: '仅本机 · 端口 {port}',
@@ -1367,16 +1484,12 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'No rules yet',
     },
     'whitelist.emptyWarning': {
-        zh: '添加规则前，每次写入都会先确认。',
-        en: 'Until you add rules, every write will ask for confirmation first.',
+        zh: '添加规则后，命令片段就可以匹配白名单。',
+        en: 'Add a rule to start matching command segments.',
     },
     'whitelist.invalidRegex': {
-        zh: '第 {lines} 行的正则写法无效，保存后不会当作匹配规则。',
-        en: 'Invalid regex on line(s) {lines}; those lines will not match.',
-    },
-    'whitelist.saved': {
-        zh: '已保存',
-        en: 'Saved',
+        zh: '第 {lines} 行未识别为正则，将按命令前缀匹配。',
+        en: 'Line(s) {lines} will match as command prefixes because they are not valid regular expressions.',
     },
     'skills.title': { zh: '技能管理', en: 'Skill management' },
     'skills.pendingCount': { zh: '{n} 个待确认', en: '{n} pending review' },
@@ -1403,11 +1516,9 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '基础技能模板已更新，你的文件也有修改。请比较内容，选择保留当前或使用新版。',
         en: 'The bundled base skill changed and your file has local changes. Compare them and keep the current file or use the new template.',
     },
-    'skills.help': {
-        zh: '在专属目录中管理和编辑 Markdown 技能文件。',
-        en: 'Manage and edit Markdown skill files in the dedicated directory.',
-    },
     'skills.files': { zh: '技能文件', en: 'Skill files' },
+    'skills.expandFiles': { zh: '展开文件树', en: 'Expand file tree' },
+    'skills.collapseFiles': { zh: '折叠文件树', en: 'Collapse file tree' },
     'skills.create': { zh: '新建', en: 'Create' },
     'skills.parentDirectory': { zh: '父目录：', en: 'Parent directory:' },
     'skills.createKind': { zh: '创建类型', en: 'Create type' },

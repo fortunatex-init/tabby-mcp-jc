@@ -1,13 +1,12 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import * as path from 'path';
 import { Injectable, NgZone } from '@angular/core';
-import { firstValueFrom, merge, of, race, timer } from 'rxjs';
-import { debounceTime, filter, map } from 'rxjs/operators';
+import { NEVER, firstValueFrom, fromEvent, merge, of, race, timer } from 'rxjs';
+import { debounceTime, filter, map, switchMap, take } from 'rxjs/operators';
 import { ConfigService, PlatformService } from 'tabby-core';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { BaseTerminalTabComponent } from 'tabby-terminal';
 
-import { McpToolDefinition, TOOL_DEFINITIONS } from '../core/tool-definitions';
 import { BASE_SKILL_PATH } from '../core/base-skill';
 
 import { AuditEntry, AuditService } from './audit.service';
@@ -35,12 +34,13 @@ const WAIT_DISABLED_REASON =
 const CONFIRM_TIMEOUT_SEC = 30;
 const AWAIT_ENTER_TIMEOUT_SEC = 30;
 
-type WaitOutcome = 'enter' | 'timeout' | 'destroyed' | 'cancelled';
+type WaitOutcome = 'idle' | 'timeout' | 'destroyed' | 'paused' | 'client_cancelled';
 
 interface ConfirmOutcome {
     confirmed: boolean;
     timedOut?: boolean;
     clientGone?: boolean;
+    paused?: boolean;
     feedback?: string;
 }
 
@@ -74,16 +74,16 @@ export class ToolsService {
         return this.config.store.tabbyMcp;
     }
 
-    get definitions(): McpToolDefinition[] {
-        return TOOL_DEFINITIONS;
-    }
-
     get readTerminalEnabled(): boolean {
         return this.settings?.allowReadTerminal === true;
     }
 
     get waitForEnterEnabled(): boolean {
         return this.settings?.waitForEnter === true;
+    }
+
+    private get autoEnterAllowed(): boolean {
+        return this.settings?.allowAutoEnter === true;
     }
 
     async call(
@@ -97,45 +97,31 @@ export class ToolsService {
     }
 
     private async dispatch(name: string, args: any): Promise<any> {
-        this.control.syncFromFlag();
         if (this.control.paused) {
             throw new ToolError(
                 'paused',
                 '用户已「全部断开并暂停」MCP 服务。这不是故障 —— 等用户在 Tabby 里点「恢复服务」后再重试。',
             );
         }
-        const started = Date.now();
+        const kind =
+            name === 'list_tabs' ||
+            name === 'read_terminal' ||
+            name === 'write_terminal' ||
+            name === 'await_enter' ||
+            name === 'upload_file' ||
+            name === 'download_file'
+                ? name
+                : 'other';
         try {
             const result = await this.dispatchInner(name, args);
-            this.control.record(
-                name === 'list_tabs' ||
-                    name === 'read_terminal' ||
-                    name === 'write_terminal' ||
-                    name === 'await_enter' ||
-                    name === 'upload_file' ||
-                    name === 'download_file'
-                    ? name
-                    : 'other',
-                `${name}`,
-                { tabId: args?.tab_id, result: 'ok' },
-            );
+            this.control.record(kind, `${name}`, { tabId: args?.tab_id, result: 'ok' });
             return result;
         } catch (e: any) {
-            this.control.record(
-                name === 'list_tabs' ||
-                    name === 'read_terminal' ||
-                    name === 'write_terminal' ||
-                    name === 'await_enter' ||
-                    name === 'upload_file' ||
-                    name === 'download_file'
-                    ? name
-                    : 'other',
-                `${name} 失败`,
-                { tabId: args?.tab_id, result: e?.code || 'error' },
-            );
+            this.control.record(kind, `${name} 失败`, {
+                tabId: args?.tab_id,
+                result: e?.code || 'error',
+            });
             throw e;
-        } finally {
-            void started;
         }
     }
 
@@ -170,6 +156,9 @@ export class ToolsService {
 
     /** 技能工具与终端标签无关，所有 MCP 客户端共享同一个本地技能目录。 */
     private async skillTool(name: string, args: any): Promise<any> {
+        if (name === 'read_skill' && (typeof args.path !== 'string' || !args.path.trim())) {
+            throw new ToolError('invalid_args', 'path 必须是技能目录下的相对文件路径');
+        }
         try {
             if (name === 'list_skills') {
                 return {
@@ -179,9 +168,6 @@ export class ToolsService {
                 };
             }
             if (name === 'read_skill') {
-                if (typeof args.path !== 'string' || !args.path.trim()) {
-                    throw new ToolError('invalid_args', 'path 必须是技能目录下的相对文件路径');
-                }
                 const file = await this.skills.read(args.path);
                 return { path: args.path, content: file.content, revision: file.revision };
             }
@@ -208,30 +194,15 @@ export class ToolsService {
                 );
             }
         };
-        let localPath: string | undefined;
+        let localPath: string | undefined = undefined;
         let tab: BaseTerminalTabComponent<any> | undefined;
         let cancelled: 'paused' | 'tab_closed' | undefined;
         const subscriptions: Array<{ unsubscribe(): void }> = [];
         try {
             permission();
-            if (uploading && args.resume !== undefined && typeof args.resume !== 'boolean') {
-                throw new ToolError('invalid_args', 'resume 必须是布尔值');
-            }
-            for (const field of ['local_path', 'remote_path']) {
-                if (
-                    typeof args[field] !== 'string' ||
-                    !args[field].trim() ||
-                    args[field].includes('\0')
-                ) {
-                    throw new ToolError('invalid_args', `${field} 必须是非空文件路径`);
-                }
-            }
-            localPath = path.resolve(args.local_path);
+            localPath = this.resolveTransferPath(args, uploading);
             tab = this.requireTab(args.tab_id);
-            const ssh = (tab as any).sshSession;
-            if (tab.profile?.type !== 'ssh' || !ssh || typeof ssh.openSFTP !== 'function') {
-                throw new ToolError('not_ssh', '文件传输需要一个已连接的 Tabby SSH 标签页');
-            }
+            const ssh = this.requireSshSession(tab);
             const signal = toolCallCtx.getStore()?.signal;
             const check = () => {
                 permission();
@@ -309,6 +280,35 @@ export class ToolsService {
         }
     }
 
+    /** 验证两端路径和上传选项后，返回本机绝对路径供传输和审计复用。 */
+    private resolveTransferPath(args: any, uploading: boolean): string {
+        if (uploading && args.resume !== undefined && typeof args.resume !== 'boolean') {
+            throw new ToolError('invalid_args', 'resume 必须是布尔值');
+        }
+        for (const field of ['local_path', 'remote_path']) {
+            if (
+                typeof args[field] !== 'string' ||
+                !args[field].trim() ||
+                args[field].includes('\0')
+            ) {
+                throw new ToolError('invalid_args', `${field} 必须是非空文件路径`);
+            }
+        }
+        return path.resolve(args.local_path);
+    }
+
+    /** 文件传输只借用宿主已连接的 SSH 会话。 */
+    private requireSshSession(tab: BaseTerminalTabComponent<any>): {
+        open: boolean;
+        openSFTP(): Promise<SftpSession>;
+    } {
+        const ssh = (tab as any).sshSession;
+        if (tab.profile?.type !== 'ssh' || !ssh || typeof ssh.openSFTP !== 'function') {
+            throw new ToolError('not_ssh', '文件传输需要一个已连接的 Tabby SSH 标签页');
+        }
+        return ssh;
+    }
+
     /** 将受控传输交给宿主原生列表，进度与取消共享同一个传输对象。 */
     private registerFileTransfer(transfer: NativeTransfer): void {
         // Electron 的注册入口未包含在旧版抽象 SDK 中，运行时校验避免悄悄丢失列表。
@@ -334,7 +334,7 @@ export class ToolsService {
             queue = new Map();
             this.uploadQueues.set(ssh, queue);
         }
-        const previous = queue.get(lockKey) || Promise.resolve();
+        const previous = queue.get(lockKey);
         let release!: () => void;
         const current = new Promise<void>(resolve => {
             release = resolve;
@@ -345,6 +345,8 @@ export class ToolsService {
             return await upload();
         } finally {
             release();
+            // 有后续上传时，队尾已由下一次调用接管。
+            //noinspection ES6MissingAwait
             if (queue.get(lockKey) === current) queue.delete(lockKey);
         }
     }
@@ -443,18 +445,25 @@ export class ToolsService {
             while (end > 0 && !lineAt(end - 1).trim()) {
                 end--;
             }
+            const frame = this.registry.readCursorFrame(tab);
+            // 不支持行标记的宿主无法验证两次读取之间是否发生滚动，回退到当前快照。
+            const cursorUntracked =
+                !frame && cursorRaw !== undefined && cursorRaw !== null && cursorRaw !== '';
             const resolved = resolveReadWithCursor(
                 lineAt,
                 end,
                 want,
                 this.registry.getReadAnchor(tab),
-                cursorRaw,
+                cursorUntracked ? undefined : cursorRaw,
+                frame,
             );
             start = resolved.range.start;
             end = resolved.range.end;
             nextCursor = resolved.nextCursor;
-            cursorInvalid = resolved.cursor_invalid;
-            cursorInvalidReason = resolved.cursor_invalid_reason;
+            cursorInvalid = cursorUntracked || resolved.cursor_invalid;
+            cursorInvalidReason = cursorUntracked
+                ? 'cursor_tracking_unavailable'
+                : resolved.cursor_invalid_reason;
         }
 
         const out: string[] = [];
@@ -490,62 +499,59 @@ export class ToolsService {
         tabId: string,
         deadline: number = Date.now() + AWAIT_ENTER_TIMEOUT_SEC * 1000,
     ): Promise<{ enterDetected: boolean; timedOut: boolean }> {
-        let outcome: WaitOutcome;
-        if (this.registry.takePendingEnter(tab)) {
-            outcome = 'enter';
-        } else {
-            outcome = await firstValueFrom(
-                race(
-                    this.registry.enter$.pipe(
-                        // 实时事件也要消费缓存；并发等待时只有一个调用能拿到该回车。
-                        filter(t => t === tab && this.registry.takePendingEnter(tab)),
-                        map((): WaitOutcome => 'enter'),
-                    ),
-                    tab.destroyed$.pipe(map((): WaitOutcome => 'destroyed')),
-                    this.control.cancelWaits$.pipe(map((): WaitOutcome => 'cancelled')),
-                    timer(this.remaining(deadline)).pipe(map((): WaitOutcome => 'timeout')),
-                ),
-            );
+        const signal = toolCallCtx.getStore()?.signal;
+        if (signal?.aborted) {
+            throw new ToolError('client_cancelled', '调用方已断开，已停止等待回车');
         }
-
+        let enterDetected = this.registry.takePendingEnter(tab);
+        const enter = enterDetected
+            ? of(tab)
+            : this.registry.enter$.pipe(
+                  filter(t => t === tab && this.registry.takePendingEnter(tab)),
+              );
+        // 等回车及等待输出稳定共用取消订阅，断开的调用不能再消费回车或读取屏幕。
+        const outcome = await firstValueFrom(
+            race(
+                signal
+                    ? fromEvent(signal, 'abort').pipe(map((): WaitOutcome => 'client_cancelled'))
+                    : NEVER,
+                tab.destroyed$.pipe(map((): WaitOutcome => 'destroyed')),
+                this.control.cancelWaits$.pipe(map((): WaitOutcome => 'paused')),
+                timer(Math.max(0, deadline - Date.now())).pipe(map((): WaitOutcome => 'timeout')),
+                enter.pipe(
+                    take(1),
+                    switchMap(() => {
+                        enterDetected = true;
+                        const frontend = tab.frontend;
+                        return frontend
+                            ? merge(of(null), frontend.contentUpdated$).pipe(debounceTime(IDLE_MS))
+                            : of(null);
+                    }),
+                    map((): WaitOutcome => 'idle'),
+                ),
+            ),
+        );
+        if (outcome === 'client_cancelled' || signal?.aborted) {
+            throw new ToolError('client_cancelled', '调用方已断开，已停止等待回车');
+        }
         if (outcome === 'destroyed') {
             throw new ToolError('tab_closed', `标签页 ${tabId} 在等待回车的过程中被关闭了`);
         }
-        if (outcome === 'cancelled') {
+        if (outcome === 'paused' || this.control.paused) {
             throw new ToolError('paused', '等待回车时服务被「全部断开并暂停」取消');
         }
-        if (outcome === 'timeout') {
-            return { enterDetected: false, timedOut: true };
-        }
-
-        await this.waitForIdle(tab, deadline);
-        return { enterDetected: true, timedOut: Date.now() >= deadline };
-    }
-
-    private async waitForIdle(tab: BaseTerminalTabComponent<any>, deadline: number): Promise<void> {
-        const frontend = tab.frontend;
-        if (!frontend) {
-            return;
-        }
-        await firstValueFrom(
-            race(
-                merge(of(null), frontend.contentUpdated$).pipe(
-                    debounceTime(IDLE_MS),
-                    map(() => undefined),
-                ),
-                timer(this.remaining(deadline)).pipe(map(() => undefined)),
-            ),
-        );
-    }
-
-    private remaining(deadline: number): number {
-        return Math.max(0, deadline - Date.now());
+        return { enterDetected, timedOut: outcome === 'timeout' };
     }
 
     private async writeTerminal(args: any): Promise<any> {
         const tab = this.requireTab(args.tab_id);
+        const session = tab.session;
         const tabTitle = tab.customTitle || tab.title || '(untitled)';
 
+        if (args.submit !== undefined && typeof args.submit !== 'boolean') {
+            throw new ToolError('invalid_args', 'submit 必须是布尔值');
+        }
+        const submit = args.submit === true;
         if (typeof args.text !== 'string') {
             throw new ToolError('invalid_args', 'text 必须是字符串');
         }
@@ -566,20 +572,40 @@ export class ToolsService {
             throw new ToolError('empty_command', '清洗之后没有可写入的内容');
         }
 
-        this.refusePendingLine(tab, args.tab_id, tabTitle, clean.text);
-
+        const assertSubmitAllowed = () => {
+            if (submit && !this.autoEnterAllowed) {
+                this.writeAudit({
+                    tool: 'write_terminal',
+                    tabId: args.tab_id,
+                    tabTitle,
+                    text: clean.text,
+                    explanation,
+                    submitted: false,
+                    result: 'denied',
+                    error: 'auto_enter_disabled',
+                });
+                throw new ToolError(
+                    'auto_enter_disabled',
+                    '用户未开启“允许模型自动回车”，命令没有写入。',
+                );
+            }
+        };
         const check = checkWhitelist(clean.text, this.settings?.whitelist);
-        let neededConfirmation = false;
+        const neededConfirmation =
+            !check.allowed && isConfirmNonWhitelisted(this.settings?.confirmNonWhitelisted);
         let confirmed: boolean | undefined;
 
-        if (!check.allowed && isConfirmNonWhitelisted(this.settings?.confirmNonWhitelisted)) {
-            neededConfirmation = true;
+        if (neededConfirmation) {
+            // 弹窗之前先拒绝已经无法写入的请求，再在等待结束后检查最新权限和输入行。
+            assertSubmitAllowed();
+            this.refusePendingLine(tab, args.tab_id, tabTitle, clean.text);
             const outcome = await this.confirm(
                 tabTitle,
                 tab.profile?.type ?? '',
                 clean.text,
                 explanation,
                 check,
+                submit,
                 toolCallCtx.getStore()?.signal,
             );
             confirmed = outcome.confirmed;
@@ -601,6 +627,11 @@ export class ToolsService {
                 );
             }
             if (!confirmed) {
+                const error = outcome.paused
+                    ? 'paused'
+                    : outcome.timedOut
+                      ? 'confirm_timeout'
+                      : undefined;
                 this.writeAudit({
                     tool: 'write_terminal',
                     tabId: args.tab_id,
@@ -611,22 +642,26 @@ export class ToolsService {
                     confirmed: false,
                     result: 'denied',
                     feedback: outcome.feedback,
-                    error: outcome.timedOut ? 'confirm_timeout' : undefined,
+                    error,
                 });
                 throw new ToolError(
-                    outcome.timedOut ? 'confirm_timeout' : 'user_declined',
-                    this.describeDecline(outcome),
+                    error ?? 'user_declined',
+                    outcome.paused ? '服务已暂停，命令没有写入。' : this.describeDecline(outcome),
                 );
             }
         }
 
         assertNoSubmit(clean.text);
 
+        if (this.control.paused) {
+            throw new ToolError('paused', '服务已暂停，命令没有写入。');
+        }
         if (toolCallCtx.getStore()?.signal?.aborted) {
             throw new ToolError('client_cancelled', '调用方已经断开,命令没有写入。');
         }
 
-        const gone = this.notWritable(args.tab_id, tab);
+        assertSubmitAllowed();
+        const gone = this.notWritable(args.tab_id, tab, session);
         if (gone) {
             this.writeAudit({
                 tool: 'write_terminal',
@@ -650,18 +685,12 @@ export class ToolsService {
         if (frontend?.supportsBracketedPaste?.()) {
             payload = `\x1b[200~${clean.text}\x1b[201~`;
         }
+        // 只在通过权限检查后由插件追加一个 CR，置于粘贴边界外并随文本一次发送。
+        if (submit) payload += '\r';
 
         this.registry.recordInput(tab, Buffer.from(payload, 'utf-8'), 'ai');
 
-        const xtermForAnchor = this.xtermOf(tab);
-        const bufForAnchor = xtermForAnchor?.buffer?.active;
-        if (
-            bufForAnchor &&
-            Number.isFinite(bufForAnchor.baseY) &&
-            Number.isFinite(bufForAnchor.cursorY)
-        ) {
-            this.registry.markReadAnchor(tab, bufForAnchor.baseY + bufForAnchor.cursorY);
-        }
+        this.registry.markReadAnchor(tab);
 
         this.registry.runAiWrite(tab, () => this.zone.run(() => tab.sendInput(payload)));
 
@@ -676,6 +705,7 @@ export class ToolsService {
             whitelisted: check.allowed,
             matchedRule: check.matchedRule,
             confirmed,
+            submitted: submit,
             result: 'ok',
         });
 
@@ -687,12 +717,18 @@ export class ToolsService {
             whitelisted: check.allowed,
             matched_rule: check.matchedRule,
             needed_confirmation: neededConfirmation,
-            submitted: false,
-            hint: '命令已写入终端但未执行,请用户在 Tabby 里按回车。',
-            next_step: this.waitForEnterEnabled
-                ? '告诉用户去 Tabby 按回车之后,在同一轮里立刻调用 await_enter(tab_id)' +
-                  '(需要屏幕内容就带 include_output: true)。不要结束回复等用户回消息。'
-                : undefined,
+            submitted: submit,
+            hint: submit
+                ? '命令已写入终端并已发送回车。'
+                : '命令已写入终端但未执行,请用户在 Tabby 里按回车。',
+            next_step: submit
+                ? this.readTerminalEnabled
+                    ? '需要查看执行结果时直接调用 read_terminal(tab_id)。'
+                    : '用户已关闭终端读取，需要输出时请用户提供。'
+                : this.waitForEnterEnabled
+                  ? '告诉用户去 Tabby 按回车之后,在同一轮里立刻调用 await_enter(tab_id)' +
+                    '(需要屏幕内容就带 include_output: true)。不要结束回复等用户回消息。'
+                  : undefined,
         };
     }
 
@@ -806,7 +842,11 @@ export class ToolsService {
         return tab;
     }
 
-    private notWritable(tabId: string, tab: BaseTerminalTabComponent<any>): ToolError | null {
+    private notWritable(
+        tabId: string,
+        tab: BaseTerminalTabComponent<any>,
+        session: BaseTerminalTabComponent<any>['session'],
+    ): ToolError | null {
         if (this.registry.get(tabId) !== tab) {
             return new ToolError(
                 'tab_closed',
@@ -817,6 +857,12 @@ export class ToolsService {
             return new ToolError(
                 'session_closed',
                 `标签页 ${tabId} 的会话已经结束(进程退出或连接断开),命令没有写入`,
+            );
+        }
+        if (tab.session !== session) {
+            return new ToolError(
+                'session_changed',
+                '目标标签页已切换会话，命令没有写入。请重新确认目标。',
             );
         }
         return null;
@@ -852,11 +898,11 @@ export class ToolsService {
         command: string,
         explanation: string,
         check: { reason?: string; detail?: string },
-
+        submit: boolean,
         signal?: AbortSignal,
     ): Promise<ConfirmOutcome> {
         return this.zone.run(() =>
-            this.openConfirm(tabTitle, tabType, command, explanation, check, signal),
+            this.openConfirm(tabTitle, tabType, command, explanation, check, submit, signal),
         );
     }
 
@@ -866,13 +912,18 @@ export class ToolsService {
         command: string,
         explanation: string,
         check: { reason?: string; detail?: string },
+        submit: boolean,
         signal?: AbortSignal,
     ): Promise<ConfirmOutcome> {
         const previousFocus = document.activeElement as HTMLElement | null;
-        const modal = this.ngbModal.open(ConfirmModalComponent, mcpModalOptions('warning'));
+        const modal = this.ngbModal.open(
+            ConfirmModalComponent,
+            mcpModalOptions('warning', 'mcp-command-confirm-title'),
+        );
         const inst = modal.componentInstance as ConfirmModalComponent;
         const clock = new FocusCountdown(CONFIRM_TIMEOUT_SEC * 1000);
         inst.command = command;
+        inst.submit = submit;
         inst.explanation = explanation;
         inst.tabTitle = tabTitle;
         inst.tabType = tabType;
@@ -979,7 +1030,7 @@ export class ToolsService {
 
             cancelSub = this.control.cancelWaits$.subscribe(() => {
                 dismiss();
-                settle({ confirmed: false, feedback: '服务已暂停' });
+                settle({ confirmed: false, paused: true });
             });
 
             onAbort = () => {

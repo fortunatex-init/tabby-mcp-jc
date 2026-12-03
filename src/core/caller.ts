@@ -7,11 +7,11 @@ export type ClientInfoLike =
     | undefined;
 
 /** 将客户端握手名称归一为当前产品名，兼容更名前的 Cursor 标识。 */
-export function callerLabel(clientInfo: ClientInfoLike): string {
+export function callerLabel(clientInfo: ClientInfoLike): string | undefined {
     const name = typeof clientInfo?.name === 'string' ? clientInfo.name.trim() : '';
     const version = typeof clientInfo?.version === 'string' ? clientInfo.version.trim() : '';
     if (!name) {
-        return '未知';
+        return undefined;
     }
     const lower = name.toLowerCase();
     if (lower.includes('codex')) {

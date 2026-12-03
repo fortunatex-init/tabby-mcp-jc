@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { projectPath } from '../helpers/paths.mjs';
 import { loadService } from '../helpers/load-service.mjs';
+import { callerLabel } from '../../src/core/caller.ts';
 
 const TOKEN = 'skill-routing-test-token-0123456789abcdef';
 
@@ -22,7 +23,7 @@ async function until(predicate: () => unknown, label = 'condition'): Promise<any
     throw new Error('Timed out waiting for ' + label);
 }
 
-/** 真实管道服务模拟窗口协议，认证、ping、取消和确认写入均保留实际消息边界。 */
+/** 真实管道服务模拟窗口协议，认证、握手、取消和确认写入均保留实际消息边界。 */
 async function fixture(t: any, pids: number[], behavior: Record<number, string> = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-skill-routing-'));
     const tokenPath = path.join(dir, 'token');
@@ -34,7 +35,7 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
     const entries = pids.map(pid => ({
         pid,
         path:
-            process.platform === 'win32'
+            os.platform() === 'win32'
                 ? '\\\\.\\pipe\\tabby-skill-routing-' + process.pid + '-' + randomUUID()
                 : path.join(dir, String(pid) + '.sock'),
     }));
@@ -49,6 +50,7 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
         const server = net.createServer(socket => {
             sockets.add(socket);
             let authed = false;
+            let caller: string | undefined;
             let buffer = '';
             socket.setEncoding('utf8');
             socket.on('error', () => {});
@@ -79,18 +81,30 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                         continue;
                     }
                     traffic.push({ pid: entry.pid, ...message });
+                    if (message.method === 'initialize') {
+                        assert.equal(caller, undefined);
+                        caller = callerLabel(message.params.clientInfo);
+                        assert.ok(caller?.trim());
+                        reply(message.id, {
+                            protocolVersion: message.params.protocolVersion,
+                            capabilities: { tools: {} },
+                        });
+                        continue;
+                    }
                     if (message.method === 'ping') {
                         reply(message.id, {});
                         continue;
                     }
                     if (message.method === 'notifications/cancelled') {
                         const save = saves.find(
-                            item => item.pid === entry.pid && item.id === message.params.requestId,
+                            item => item.socket === socket && item.id === message.params.requestId,
                         );
                         if (save) save.cancelled = true;
                         continue;
                     }
                     if (message.method !== 'tools/call') continue;
+                    assert.ok(caller);
+                    assert.equal(message.params.caller, undefined);
                     if (
                         message.params.name === 'save_skill' &&
                         behavior[entry.pid] === 'disconnect-save'
@@ -99,8 +113,10 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                         continue;
                     }
                     if (
-                        message.params.name === 'save_skill' &&
-                        behavior[entry.pid] === 'confirm-save'
+                        (message.params.name === 'save_skill' &&
+                            behavior[entry.pid] === 'confirm-save') ||
+                        (message.params.name === 'write_terminal' &&
+                            behavior[entry.pid] === 'confirm-terminal')
                     ) {
                         saves.push({
                             pid: entry.pid,
@@ -123,7 +139,7 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                                   window: entry.pid,
                                   tool: message.params.name,
                                   args: message.params.arguments,
-                                  caller: message.params.caller,
+                                  caller,
                               };
                     reply(message.id, {
                         content: [{ type: 'text', text: JSON.stringify(result) }],
@@ -144,10 +160,10 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
         listSocketPaths: () => entries.map(e => ({ ...e })),
     };
     const api = loadService('src/core/pipe-client.ts', { './paths': paths });
-    return { dir, tokenPath, entries, traffic, saves, api };
+    return { dir, tokenPath, entries, traffic, saves, api, sockets };
 }
 
-/** 启动实际 shim 源码，只有窗口发现路径替换成专用测试管道。 */
+/** 启动实际 shim 源码，用专用管道和临时状态目录隔离凭据、暂停标记及其监听。 */
 function startShim(t: any, f: any) {
     const loader = new URL('../helpers/load-service.mjs', import.meta.url).href;
     const code =
@@ -159,7 +175,9 @@ function startShim(t: any, f: any) {
         ';const tokenPath=' +
         JSON.stringify(f.tokenPath) +
         ';' +
-        'const paths={getTokenPath:()=>tokenPath,getSocketPath:pid=>entries.find(e=>e.pid===pid).path,listSocketPaths:()=>entries};' +
+        'const paths={getStateDir:()=>' +
+        JSON.stringify(f.dir) +
+        ',getTokenPath:()=>tokenPath,getSocketPath:pid=>entries.find(e=>e.pid===pid).path,listSocketPaths:()=>entries};' +
         'loadService("src/shim.ts",{"./core/paths":paths,"./paths":paths});';
     const child = spawn(process.execPath, ['--input-type=module', '-e', code], {
         cwd: projectPath(),
@@ -180,15 +198,20 @@ function startShim(t: any, f: any) {
     child.stderr.resume();
     child.stdin.on('error', () => {});
     const send = (message: any) => child.stdin.write(JSON.stringify(message) + '\n');
-    const response = (id: number) =>
+    const response = (id: number | string | null) =>
         until(() => messages.find(message => message.id === id), 'stdio response ' + id);
+    /** 每个 stdio 子进程独立握手，来源只由该次成功的初始化设置。 */
+    const initialize = async (name = 'stdio test', id = 0) => {
+        send({ jsonrpc: '2.0', id, method: 'initialize', params: { clientInfo: { name } } });
+        assert.equal((await response(id)).result.serverInfo.name, 'tabby-mcp-jc');
+    };
     t.after(async () => {
         if (child.exitCode === null) {
             child.kill();
             await new Promise(resolve => child.once('close', resolve));
         }
     });
-    return { child, messages, send, response };
+    return { child, messages, send, response, initialize };
 }
 
 function errorOf(result: any) {
@@ -212,12 +235,37 @@ test('共享技能工具无需 tab_id，优先在当前 HTTP 窗口执行', asyn
     assert.equal(f.traffic.filter(item => item.pid !== process.pid).length, 0);
 });
 
+test('同一窗口的两个并发调用方独立握手，返回后释放物理连接', async t => {
+    const f = await fixture(t, [process.pid]);
+    const names = ['caller one', 'caller two'];
+    const responses = await Promise.all(
+        names.map(caller => f.api.dispatchToolCall('read_skill', { skill_name: 'sample' }, caller)),
+    );
+    assert.deepEqual(
+        responses.map(result => result.structuredContent.caller),
+        names,
+    );
+    assert.deepEqual(
+        f.traffic
+            .filter(item => item.method === 'initialize')
+            .map(item => item.params.clientInfo.name)
+            .sort(),
+        names,
+    );
+    await until(() => f.sockets.size === 0, 'released pipe connections');
+});
+
 test('共享路由认证探测失败后选择其它窗口，原终端标签路由保持不变', async t => {
     const first = process.pid,
         second = process.pid + 10000;
     const f = await fixture(t, [first, second], { [first]: 'reject-auth' });
-    const shared = await f.api.routeSharedTool('list_skills', {});
+    const shared = await f.api.routeSharedTool('list_skills', {}, 'fixture-client');
     assert.equal(shared.structuredContent.window, second);
+    const listed = await f.api.dispatchToolCall('list_tabs', {}, 'fixture-client');
+    assert.deepEqual(listed.structuredContent.tabs, [
+        { id: second + ':tab-7', title: 'test', type: 'local', window: second },
+    ]);
+    assert.equal('auto_enter_allowed' in listed.structuredContent, false);
     const terminal = await f.api.dispatchToolCall(
         'read_terminal',
         { tab_id: second + ':tab-7', lines: 3 },
@@ -233,7 +281,11 @@ test('保存技能一旦发送后断开，不在另一窗口重试或重复确�
     const first = process.pid,
         second = process.pid + 10000;
     const f = await fixture(t, [first, second], { [first]: 'disconnect-save' });
-    const result = await f.api.routeSharedTool('save_skill', { skill_name: 'once' });
+    const result = await f.api.routeSharedTool(
+        'save_skill',
+        { skill_name: 'once' },
+        'fixture-client',
+    );
     assert.equal(result.isError, true);
     assert.equal(errorOf(result), 'tabby_disconnected');
     assert.equal(
@@ -281,16 +333,107 @@ test('共享路由在调用开始前已取消时不连接窗口', async t => {
     assert.equal(f.traffic.length, 0);
 });
 
+test('stdio 握手前只响应探测；无效握手不授权，重复握手不能更改来源', async t => {
+    const f = await fixture(t, [process.pid]);
+    const shim = startShim(t, f);
+    const send = (method: string, id?: number, params?: unknown) =>
+        shim.send({ jsonrpc: '2.0', method, id, params });
+    const call = { name: 'list_skills' };
+    send('notifications/initialized');
+    send('notifications/cancelled', undefined, { requestId: 9 });
+    send('tools/call', undefined, call);
+    send('ping');
+    send('ping', 1);
+    assert.deepEqual((await shim.response(1)).result, {});
+    assert.deepEqual(
+        shim.messages.map(m => m.id),
+        [1],
+    );
+    send('initialize', undefined, { clientInfo: { name: 'sample' } });
+    assert.equal((await shim.response(null)).error.code, -32600);
+    let id = 2;
+    for (const name of [undefined, '', '  ', 3]) {
+        send('initialize', id, { clientInfo: { name } });
+        assert.equal((await shim.response(id++)).error.code, -32602);
+    }
+    for (const method of ['tools/list', 'tools/call', 'sample/unknown']) {
+        send(method, id, call);
+        assert.equal((await shim.response(id++)).error.code, -32002);
+    }
+    assert.deepEqual(f.traffic, []);
+    await shim.initialize('fixture-client');
+    send('initialize', id, { clientInfo: { name: 'other-client' } });
+    assert.equal((await shim.response(id++)).error.code, -32600);
+    send('sample/unknown', id);
+    assert.equal((await shim.response(id++)).error.code, -32601);
+    send('tools/list', id);
+    assert.ok((await shim.response(id++)).result.tools.some(tool => tool.name === 'list_skills'));
+    send('tools/call', id, call);
+    assert.equal((await shim.response(id)).result.structuredContent.caller, 'fixture-client');
+    assert.equal(f.traffic.filter(item => item.method === 'tools/call').length, 1);
+});
+
+test('持久 stdio 在暂停时取消在途调用，恢复必须重新握手并可复用请求编号', async t => {
+    const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
+    const shim = startShim(t, f);
+    const pause = loadService('src/core/pause-flag.ts', {
+        './paths': { getStateDir: () => f.dir, listSocketPaths: () => f.entries },
+    });
+    const send = (method: string, id?: number, params?: unknown) =>
+        shim.send({ jsonrpc: '2.0', method, id, params });
+    await shim.initialize('before-pause');
+    send('tools/call', 70, { name: 'save_skill', arguments: {} });
+    const previous = await until(() => f.saves[0], 'first pending request');
+    pause.setPaused(true);
+    // 即便 stdio 客户端一直没有发下一条消息，在途调用也须由跨进程监听主动取消。
+    await until(() => previous.cancelled, 'revocation without subsequent requests');
+    previous.approve();
+    assert.equal(fs.existsSync(path.join(f.dir, 'saved-skill.md')), false);
+    send('notifications/initialized');
+    send('initialize', 71, { clientInfo: { name: 'during-pause' } });
+    assert.equal((await shim.response(71)).error.code, -32000);
+    send('ping', 72);
+    assert.equal((await shim.response(72)).error.code, -32000);
+    pause.setPaused(false);
+    send('tools/list', 73);
+    assert.equal((await shim.response(73)).error.code, -32002);
+    await shim.initialize('after-pause', 74);
+    send('tools/call', 75, { name: 'list_skills', arguments: {} });
+    assert.equal((await shim.response(75)).result.structuredContent.caller, 'after-pause');
+    send('tools/call', 70, { name: 'save_skill', arguments: {} });
+    const current = await until(() => f.saves[1], 'new request using the same ID');
+    send('notifications/cancelled', undefined, { requestId: 70 });
+    await until(() => current.cancelled, 'cancellation in the new session');
+    assert.ok(!shim.messages.some(message => message.id === 70 || message.id === null));
+
+    // 两次操作均在下次轮询前完成时，也不能仅根据最终的运行状态继续使用旧来源。
+    pause.setPaused(true);
+    pause.setPaused(false);
+    send('tools/list', 76);
+    assert.equal((await shim.response(76)).error.code, -32002);
+    await shim.initialize('latest-client', 77);
+});
+
+test('转发原始客户端名称和版本，版本含产品名时与直接握手的来源完全一致', async t => {
+    const f = await fixture(t, [process.pid]);
+    const shim = startShim(t, f);
+    const clientInfo = { name: 'Lab console', version: '1.3-codex' };
+    shim.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo } });
+    assert.ok((await shim.response(1)).result);
+    shim.send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_skills' } });
+    const caller = (await shim.response(2)).result.structuredContent.caller;
+    assert.equal(caller, 'Lab console 1.3-codex');
+    assert.equal(caller, callerLabel(clientInfo));
+    assert.deepEqual(
+        f.traffic.find(item => item.method === 'initialize').params.clientInfo,
+        clientInfo,
+    );
+});
+
 test('stdio 实际子进程支持三个无标签技能工具，终端工具仍要求标签', async t => {
     const f = await fixture(t, [process.pid]);
     const shim = startShim(t, f);
-    shim.send({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: { clientInfo: { name: 'stdio skill caller' } },
-    });
-    assert.equal((await shim.response(1)).result.serverInfo.name, 'tabby-mcp-jc');
+    await shim.initialize('stdio skill caller');
     let id = 2;
     for (const name of ['list_skills', 'read_skill', 'save_skill']) {
         shim.send({
@@ -317,6 +460,7 @@ test('stdio 实际子进程支持三个无标签技能工具，终端工具仍�
 test('stdio cancelled 通知关闭待确认保存，之后仍能响应其它请求', async t => {
     const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
     const shim = startShim(t, f);
+    await shim.initialize();
     shim.send({
         jsonrpc: '2.0',
         id: 41,
@@ -344,6 +488,7 @@ test('stdio cancelled 通知关闭待确认保存，之后仍能响应其它请�
 test('stdio stdin 结束会取消待确认保存且不落盘', async t => {
     const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
     const shim = startShim(t, f);
+    await shim.initialize();
     shim.send({
         jsonrpc: '2.0',
         id: 51,
@@ -362,4 +507,31 @@ test('stdio stdin 结束会取消待确认保存且不落盘', async t => {
     );
     save.approve();
     assert.equal(fs.existsSync(path.join(f.dir, 'saved-skill.md')), false);
+});
+
+test('stdio 取消终端确认时转发实际管道请求编号，继续服务后续请求', async t => {
+    const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-terminal' });
+    const shim = startShim(t, f);
+    await shim.initialize();
+    shim.send({
+        jsonrpc: '2.0',
+        id: 'request-7',
+        method: 'tools/call',
+        params: { name: 'write_terminal', arguments: { tab_id: process.pid + ':tab-7' } },
+    });
+    const call = await until(() => f.saves[0], 'terminal confirmation');
+    shim.send({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: 'request-7' },
+    });
+    await until(() => call.cancelled, 'terminal cancel forwarding');
+    assert.ok(
+        f.traffic.some(
+            item => item.method === 'notifications/cancelled' && item.params.requestId === call.id,
+        ),
+    );
+    shim.send({ jsonrpc: '2.0', id: 8, method: 'ping' });
+    assert.deepEqual((await shim.response(8)).result, {});
+    assert.ok(!shim.messages.some(message => message.id === 'request-7'));
 });

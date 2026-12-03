@@ -3,6 +3,7 @@ import * as path from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { getStateDir } from './paths';
 import { BASE_SKILL_CONTENT, BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
+import { withCleanup } from './async-cleanup';
 
 const io = fs.promises;
 
@@ -60,6 +61,16 @@ function digest(value: string | Buffer): string {
 function missing(error: any): boolean {
     return error?.code === 'ENOENT';
 }
+
+/** 已原子重命名的临时文件无需再次删除。 */
+async function unlinkIfPresent(file: string): Promise<void> {
+    try {
+        await io.unlink(file);
+    } catch (error) {
+        if (!missing(error)) throw error;
+    }
+}
+
 function fail(code: string, message: string): never {
     throw new SkillStoreError(code, message);
 }
@@ -170,7 +181,7 @@ export class SkillStore {
             const target = await this.guard(rel);
             if (!target) return [];
             if (!target.isDirectory()) fail('invalid_path', '路径不是目录');
-            const children = (await this.entry(rel)).children ?? [];
+            const children = (await this.entry(rel, target)).children ?? [];
             return this.applyOrder(children, rel, await this.readOrders());
         });
     }
@@ -214,18 +225,23 @@ export class SkillStore {
             const info = await this.guard(rel);
             if (!info) return null;
             if (info.isFile()) this.markdown(rel);
-            return this.entry(rel);
+            return this.entry(rel, info);
         });
     }
 
     /** 读取单个 Markdown 文件及其内容摘要。 */
     async read(relative: string): Promise<SkillDocument> {
+        const result = await this.readIfExists(relative);
+        if (!result) fail('not_found', '技能文件不存在');
+        return result;
+    }
+
+    /** 编辑确认可一次读取当前正文与版本；新文件返回 null。 */
+    async readIfExists(relative: string): Promise<SkillDocument | null> {
         return this.checked(async () => {
             const rel = this.normalize(relative);
             this.markdown(rel);
-            const result = await this.optionalDocument(rel);
-            if (!result) fail('not_found', '技能文件不存在');
-            return result;
+            return this.optionalDocument(rel);
         });
     }
 
@@ -246,9 +262,9 @@ export class SkillStore {
         this.markdown(rel);
         return this.mutate(async () => {
             assertActive?.();
-            const created = await this.missingNodes(rel);
-            await this.atomicSkill(rel, content, expectedHash, assertActive);
-            await this.appendNodes(created);
+            await this.withNewNodeOrder(rel, () =>
+                this.atomicSkill(rel, content, expectedHash, assertActive),
+            );
             return { path: rel, content, hash: digest(content) };
         }, assertActive);
     }
@@ -258,10 +274,10 @@ export class SkillStore {
         const rel = this.normalize(relative);
         return this.mutate(async () => {
             if (await this.guard(rel)) fail('already_exists', '同名路径已存在');
-            const created = await this.missingNodes(rel);
-            await this.parents(rel);
-            await io.mkdir(this.absolute(rel));
-            await this.appendNodes(created);
+            await this.withNewNodeOrder(rel, async () => {
+                await this.parents(rel);
+                await io.mkdir(this.absolute(rel));
+            });
             return this.entry(rel);
         });
     }
@@ -278,26 +294,33 @@ export class SkillStore {
         return this.mutate(async () => {
             if ((await this.isGuide(source)) || (await this.isGuide(destination)))
                 fail('invalid_path', `${BASE_SKILL_NAME}的名称和位置固定`);
-            const original = await this.stat(source);
-            if (!original) fail('not_found', '源路径不存在');
-            if (original.type === 'file') this.markdown(destination);
+            const info = await this.guard(source);
+            if (!info) fail('not_found', '源路径不存在');
+            if (info.isFile()) {
+                this.markdown(source);
+                this.markdown(destination);
+            }
             if (source === destination) {
-                await this.expect(source, expectedHash);
+                const original = await this.entry(source, info);
+                if (original.hash !== expectedHash)
+                    fail('skill_conflict', '技能内容已变化，请重新读取后确认');
                 return original;
             }
             if (destination.startsWith(source + '/'))
                 fail('invalid_path', '不能将目录移动到自身内部');
-            await this.expect(source, expectedHash);
-            await this.expect(destination, expectedDestinationHash);
             const parent = path.posix.dirname(destination);
             const parentInfo = await this.guard(parent === '.' ? '' : parent);
             if (!parentInfo?.isDirectory()) fail('not_found', '目标父目录不存在');
-            await this.expect(source, expectedHash);
-            await this.expect(destination, expectedDestinationHash);
             const orders = await this.readOrders();
-            await io.rename(this.absolute(source), this.absolute(destination));
-            if (Object.keys(orders).length)
-                await this.writeOrders(this.relocateOrder(orders, source, destination));
+            await this.withOrderChange(
+                orders,
+                this.relocateOrder(orders, source, destination),
+                async () => {
+                    await this.expect(source, expectedHash);
+                    await this.expect(destination, expectedDestinationHash);
+                    await io.rename(this.absolute(source), this.absolute(destination));
+                },
+            );
             return this.entry(destination);
         });
     }
@@ -307,10 +330,11 @@ export class SkillStore {
         const rel = this.normalize(relative);
         return this.mutate(async () => {
             if (await this.isGuide(rel)) fail('invalid_path', `${BASE_SKILL_NAME}不能删除`);
-            await this.expect(rel, expectedHash);
             const orders = await this.readOrders();
-            await this.remove(this.absolute(rel));
-            if (Object.keys(orders).length) await this.writeOrders(this.relocateOrder(orders, rel));
+            await this.withOrderChange(orders, this.relocateOrder(orders, rel), async () => {
+                await this.expect(rel, expectedHash);
+                await this.remove(this.absolute(rel));
+            });
         });
     }
 
@@ -346,22 +370,49 @@ export class SkillStore {
     }
 
     /** 新节点追加到所在同级末尾；首次创建前已有的节点保留当前名称顺序。 */
-    private async appendNodes(created: string[]): Promise<void> {
-        if (!created.length) return;
+    private async withNewNodeOrder(
+        relativePath: string,
+        create: () => Promise<void>,
+    ): Promise<void> {
+        const created = await this.missingNodes(relativePath);
+        if (!created.length) return create();
         const orders = await this.readOrders();
-        for (const relative of created) {
+        const next: SkillOrders = Object.assign(Object.create(null), orders);
+        for (const [index, relative] of created.entries()) {
             const parent = this.parentOf(relative);
-            const entries = this.applyOrder(
-                (await this.entry(parent)).children ?? [],
-                parent,
-                orders,
-            );
-            orders[parent] = entries
-                .filter(entry => entry.path !== relative)
-                .map(entry => entry.name);
-            orders[parent].push(path.posix.basename(relative));
+            // 仅需直接子节点的名称。尚待创建的父目录没有旧同级项。
+            const names =
+                index > 0
+                    ? []
+                    : (await io.readdir(this.absolute(parent), { withFileTypes: true }))
+                          .filter(
+                              entry =>
+                                  entry.isDirectory() ||
+                                  (entry.isFile() && /\.md$/i.test(entry.name)),
+                          )
+                          .map(entry => entry.name)
+                          .sort();
+            const remaining = new Set(names);
+            const ranked = (orders[parent] ?? []).filter(name => remaining.delete(name));
+            next[parent] = [...ranked, ...remaining, path.posix.basename(relative)];
         }
-        await this.writeOrders(orders);
+        await this.withOrderChange(orders, next, create);
+    }
+
+    /** 在同一把跨窗口锁下先持久化顺序；排序写入失败时不提交文件操作。 */
+    private async withOrderChange(
+        previous: SkillOrders,
+        next: SkillOrders,
+        commit: () => Promise<void>,
+    ): Promise<void> {
+        if (!Object.keys(next).length && !Object.keys(previous).length) return commit();
+        await this.writeOrders(next);
+        try {
+            await commit();
+        } catch (error) {
+            await this.writeOrders(previous);
+            throw error;
+        }
     }
 
     /** 在技能状态目录内原子替换排序记录，写入失败时清理临时文件。 */
@@ -449,41 +500,42 @@ export class SkillStore {
                 '.skills-lock-' + process.pid + '-' + token + '.tmp',
             );
             let acquired = false;
-            try {
-                await io.writeFile(candidate, JSON.stringify({ pid: process.pid, token }), {
-                    flag: 'wx',
-                    mode: 0o600,
-                });
-                for (;;) {
+            return withCleanup(
+                async () => {
+                    await io.writeFile(candidate, JSON.stringify({ pid: process.pid, token }), {
+                        flag: 'wx',
+                        mode: 0o600,
+                    });
+                    for (;;) {
+                        assertActive?.();
+                        try {
+                            await io.link(candidate, this.lockPath);
+                            acquired = true;
+                            break;
+                        } catch (error: any) {
+                            if (error.code !== 'EEXIST') throw error;
+                            await this.clearAbandonedLock();
+                            await new Promise(resolve => setTimeout(resolve, 25));
+                        }
+                    }
                     assertActive?.();
-                    try {
-                        await io.link(candidate, this.lockPath);
-                        acquired = true;
-                        break;
-                    } catch (error: any) {
-                        if (error.code !== 'EEXIST') throw error;
-                        await this.clearAbandonedLock();
-                        await new Promise(resolve => setTimeout(resolve, 25));
-                    }
-                }
-                assertActive?.();
-                await this.ensureRoot();
-                return await operation();
-            } finally {
-                if (acquired) {
-                    try {
-                        const lock = JSON.parse(await io.readFile(this.lockPath, 'utf8'));
-                        if (lock.token === token) await io.unlink(this.lockPath);
-                    } catch (error) {
-                        if (!missing(error)) throw error;
-                    }
-                }
-                try {
-                    await io.unlink(candidate);
-                } catch (error) {
-                    if (!missing(error)) throw error;
-                }
-            }
+                    await this.ensureRoot();
+                    return await operation();
+                },
+                () =>
+                    withCleanup(
+                        async () => {
+                            if (!acquired) return;
+                            try {
+                                const lock = JSON.parse(await io.readFile(this.lockPath, 'utf8'));
+                                if (lock.token === token) await io.unlink(this.lockPath);
+                            } catch (error) {
+                                if (!missing(error)) throw error;
+                            }
+                        },
+                        () => unlinkIfPresent(candidate),
+                    ),
+            );
         });
     }
 
@@ -554,23 +606,27 @@ export class SkillStore {
     }
 
     /** 逐级检查已有祖先；缺失路径返回 null，读取预检不创建任何目录。 */
-    private async guard(relative: string): Promise<fs.Stats | null> {
+    private async guard(relative: string, allowLeafLink = false): Promise<fs.BigIntStats | null> {
         let current = this.rootPath;
+        const target = this.absolute(relative);
         let canonical: string | undefined;
         for (const segment of ['', ...relative.split('/').filter(Boolean)]) {
             if (segment) current = path.join(current, segment);
-            let info: fs.Stats;
+            let info: fs.BigIntStats;
             try {
-                info = await io.lstat(current);
+                info = await io.lstat(current, { bigint: true });
             } catch (error) {
                 if (missing(error)) return null;
                 throw error;
             }
-            if (info.isSymbolicLink()) fail('invalid_path', '技能路径不能使用符号链接');
+            if (info.isSymbolicLink()) {
+                if (allowLeafLink && current === target) return info;
+                fail('invalid_path', '技能路径不能使用符号链接');
+            }
             const real = await io.realpath(current);
             if (!canonical) canonical = real;
             if (!this.inside(canonical, real)) fail('invalid_path', '技能路径越出根目录');
-            if (current === this.absolute(relative)) return info;
+            if (current === target) return info;
             if (!info.isDirectory()) fail('invalid_path', '路径祖先不是目录');
         }
         return null;
@@ -612,54 +668,71 @@ export class SkillStore {
         }
     }
 
-    /** 目录摘要包含全部后代；非 Markdown 内容也参与校验但不展示。 */
-    private async entry(relative: string): Promise<SkillEntry> {
-        const info = await this.guard(relative);
+    /** 一趟遍历同时构造树和各级摘要，不在父目录重新读取已经处理的文件。 */
+    private async entry(relative: string, info?: fs.BigIntStats): Promise<SkillEntry> {
+        const result = await this.scanNode(relative, info ?? (await this.guard(relative)));
+        if (!result.entry) fail('unsupported_file', '只支持 Markdown 文件及目录');
+        return result.entry;
+    }
+
+    /** 不展示的文件和链接仍参与目录摘要；链接只读取链接自身。 */
+    private async scanNode(
+        relative: string,
+        info: fs.BigIntStats | null,
+    ): Promise<{ hash: string; entry?: SkillEntry }> {
         if (!info) fail('not_found', '路径不存在');
+        const target = this.absolute(relative);
+        if (info.isSymbolicLink())
+            return { hash: digest(`link:${await io.readlink(target)}:${info.ctimeNs}`) };
         if (info.isFile()) {
-            this.markdown(relative);
-            if (await this.isGuide(relative)) relative = BASE_SKILL_PATH;
-            return {
-                path: relative,
-                name: path.posix.basename(relative),
-                type: 'file',
-                hash: (await this.optionalDocument(relative))!.hash,
-            };
-        }
-        if (!info.isDirectory()) fail('unsupported_file', '不支持此文件类型');
-        const children: SkillEntry[] = [];
-        const names = (await io.readdir(this.absolute(relative))).sort();
-        for (const name of names) {
-            const child = relative ? `${relative}/${name}` : name;
-            const childInfo = await io.lstat(this.absolute(child));
-            if (
-                !childInfo.isSymbolicLink() &&
-                (childInfo.isDirectory() || (childInfo.isFile() && /\.md$/i.test(name)))
-            ) {
-                children.push(await this.entry(child));
+            const handle = await io.open(
+                target,
+                fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0),
+            );
+            try {
+                const bytes = await handle.readFile();
+                const hash = digest(bytes);
+                if (!/\.md$/i.test(relative)) return { hash };
+                // 目录使用原始字节摘要，文件修订与 read() 的 UTF-8 文本摘要兼容。
+                const text = bytes.toString('utf8');
+                const revision = text.includes('\uFFFD') ? digest(text) : hash;
+                const filePath = (await this.isGuide(relative)) ? BASE_SKILL_PATH : relative;
+                return {
+                    hash,
+                    entry: {
+                        path: filePath,
+                        name: path.posix.basename(filePath),
+                        type: 'file',
+                        hash: revision,
+                    },
+                };
+            } finally {
+                await handle.close();
             }
         }
+        if (!info.isDirectory())
+            return { hash: digest(`${info.mode}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`) };
+        const parts = [`directory:${info.mtimeNs}:${info.ctimeNs}`];
+        const children: SkillEntry[] = [];
+        for (const name of (await io.readdir(target)).sort()) {
+            const childPath = relative ? `${relative}/${name}` : name;
+            const child = await this.scanNode(childPath, await this.guard(childPath, true));
+            parts.push(`${name}:${child.hash}`);
+            if (child.entry) children.push(child.entry);
+        }
+        const hash = digest(parts.join('\0'));
         return {
-            path: relative,
-            name: path.posix.basename(relative) || path.basename(this.rootPath),
-            type: 'directory',
-            hash: await this.treeHash(this.absolute(relative)),
-            children,
+            hash,
+            entry: {
+                path: relative,
+                name: path.basename(target),
+                type: 'directory',
+                hash,
+                children,
+            },
         };
     }
-    private async treeHash(target: string): Promise<string> {
-        const info = await io.lstat(target, { bigint: true });
-        if (info.isSymbolicLink())
-            return digest(`link:${await io.readlink(target)}:${info.ctimeNs}`);
-        if (info.isDirectory()) {
-            const parts = [`directory:${info.mtimeNs}:${info.ctimeNs}`];
-            for (const name of (await io.readdir(target)).sort())
-                parts.push(`${name}:${await this.treeHash(path.join(target, name))}`);
-            return digest(parts.join('\0'));
-        }
-        if (info.isFile()) return digest(await io.readFile(target));
-        return digest(`${info.mode}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`);
-    }
+
     private async expect(relative: string, expectedHash: string | null): Promise<void> {
         const current = await this.stat(relative);
         if ((current?.hash ?? null) !== expectedHash)
@@ -677,27 +750,25 @@ export class SkillStore {
         await this.parents(relative);
         const target = this.absolute(relative);
         const temp = path.join(path.dirname(target), `.skill-${randomUUID()}.tmp`);
-        try {
-            const file = await io.open(temp, 'wx', 0o600);
-            try {
-                await file.writeFile(content, 'utf8');
-                await file.sync();
-            } finally {
-                await file.close();
-            }
-            await this.expect(relative, expectedHash);
-            await this.guard(
-                path.posix.dirname(relative) === '.' ? '' : path.posix.dirname(relative),
-            );
-            assertActive?.();
-            await io.rename(temp, target);
-        } finally {
-            try {
-                await io.unlink(temp);
-            } catch (error) {
-                if (!missing(error)) throw error;
-            }
-        }
+        await withCleanup(
+            async () => {
+                const file = await io.open(temp, 'wx', 0o600);
+                await withCleanup(
+                    async () => {
+                        await file.writeFile(content, 'utf8');
+                        await file.sync();
+                    },
+                    () => file.close(),
+                );
+                await this.expect(relative, expectedHash);
+                await this.guard(
+                    path.posix.dirname(relative) === '.' ? '' : path.posix.dirname(relative),
+                );
+                assertActive?.();
+                await io.rename(temp, target);
+            },
+            () => unlinkIfPresent(temp),
+        );
     }
     private async remove(target: string): Promise<void> {
         const info = await io.lstat(target);
@@ -708,30 +779,27 @@ export class SkillStore {
     }
     /** 基线只持久化分发版本的 hash，不保留用户内容。 */
     private async baseline(): Promise<string | null> {
+        let data: { templateHash?: unknown } | null = null;
         try {
-            const data = JSON.parse(await io.readFile(this.baselinePath, 'utf8'));
-            if (typeof data.templateHash !== 'string' || !/^[a-f0-9]{64}$/.test(data.templateHash))
-                throw new Error('invalid baseline');
-            return data.templateHash;
+            data = JSON.parse(await io.readFile(this.baselinePath, 'utf8'));
         } catch (error) {
             if (missing(error)) return null;
-            fail('skill_io_error', `${BASE_SKILL_NAME}的状态文件无法读取`);
         }
+        const hash = data?.templateHash;
+        if (typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) return hash;
+        fail('skill_io_error', `${BASE_SKILL_NAME}的状态文件无法读取`);
     }
     private async writeBaseline(hash: string): Promise<void> {
         const temp = path.join(this.stateDir, `.base-skill-${randomUUID()}.tmp`);
-        try {
-            await io.writeFile(temp, JSON.stringify({ templateHash: hash }), {
-                flag: 'wx',
-                mode: 0o600,
-            });
-            await io.rename(temp, this.baselinePath);
-        } finally {
-            try {
-                await io.unlink(temp);
-            } catch (error) {
-                if (!missing(error)) throw error;
-            }
-        }
+        await withCleanup(
+            async () => {
+                await io.writeFile(temp, JSON.stringify({ templateHash: hash }), {
+                    flag: 'wx',
+                    mode: 0o600,
+                });
+                await io.rename(temp, this.baselinePath);
+            },
+            () => unlinkIfPresent(temp),
+        );
     }
 }

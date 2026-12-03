@@ -64,6 +64,7 @@ function fixture(direction: Direction, options: { cancel?: boolean; unavailable?
         destroyed$: new Subject(),
         sshSession: {
             open: true,
+            //noinspection JSUnusedGlobalSymbols
             async openSFTP() {
                 operations.push('openSFTP');
                 return sftp;

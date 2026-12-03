@@ -5,29 +5,26 @@ import { Observable, Subject } from 'rxjs';
 import { ConfigService } from 'tabby-core';
 
 import { auditDayStamp, getAuditDir, getAuditPath } from '../core/paths';
+import {
+    AuditLogIndex,
+    type AuditEntry,
+    type AuditFilters,
+    type AuditPage,
+} from '../core/audit-index';
+
+export type { AuditEntry, AuditRow, AuditFilters, AuditPage } from '../core/audit-index';
 
 const RETENTION_DAYS = 30;
 
 const DATED_LOG = /^audit-(\d{4}-\d{2}-\d{2})\.log$/;
 
-export interface AuditEntry {
-    tool: string;
-    tabId?: string;
-    tabTitle?: string;
-    text?: string;
-    explanation?: string;
-    confirmed?: boolean;
-    whitelisted?: boolean;
-    matchedRule?: string;
-    result: 'ok' | 'denied' | 'error';
-    error?: string;
-    feedback?: string;
-    caller?: string;
-    /** 文件传输两端的路径；localPath 始终属于运行 Tabby 的电脑。 */
-    localPath?: string;
-    remotePath?: string;
-    /** 成功传输的字节数，不记录文件内容。 */
-    bytes?: number;
+/** 日期文件按名称倒序，尾读和历史分页使用相同的日志范围。 */
+function datedPaths(dir: string, names: string[]): string[] {
+    return names
+        .filter(name => DATED_LOG.test(name))
+        .sort()
+        .reverse()
+        .map(name => path.join(dir, name));
 }
 
 @Injectable({ providedIn: 'root' })
@@ -35,10 +32,24 @@ export class AuditService {
     private warned = false;
     private cleanedOn = '';
     private changed = new Subject<void>();
+    private readonly pages = new AuditLogIndex(async () => {
+        const dir = getAuditDir();
+        try {
+            return datedPaths(dir, await fs.promises.readdir(dir));
+        } catch (error: any) {
+            if (error.code === 'ENOENT') return [];
+            throw error;
+        }
+    });
 
     readonly changed$: Observable<void> = this.changed.asObservable();
 
     constructor(private config: ConfigService) {}
+
+    /** 分页使用一基页码，按执行时间倒序；筛选与计数覆盖所有保留的日期文件。 */
+    readPage(page = 1, pageSize = 10, filters: AuditFilters = {}): Promise<AuditPage> {
+        return this.pages.readPage(page, pageSize, filters);
+    }
 
     write(entry: AuditEntry): void {
         if (this.config.store?.tabbyMcp?.auditLog === false) {
@@ -64,32 +75,50 @@ export class AuditService {
         }
     }
 
+    /** 从最近的日志尾部倒读，只解析所需记录。按字节寻找换行以保留跨块的 UTF-8 字符。 */
     tail(lines = 50): AuditEntry[] {
-        const out: AuditEntry[] = [];
+        const latest: AuditEntry[] = [];
         for (const file of this.logFiles()) {
-            let raw: string;
+            if (latest.length >= lines) break;
+            let fd: number | undefined;
             try {
-                raw = fs.readFileSync(file, 'utf8');
-            } catch {
-                continue;
-            }
-            const parsed = raw
-                .split('\n')
-                .filter(l => l.trim())
-                .map(l => {
+                fd = fs.openSync(file, 'r');
+                let position = fs.fstatSync(fd).size;
+                const fragments: Buffer[] = [];
+                const consume = (head: Buffer) => {
+                    const bytes = fragments.length
+                        ? Buffer.concat([head, ...fragments.reverse()])
+                        : head;
+                    fragments.length = 0;
+                    if (!bytes.length) return;
                     try {
-                        return JSON.parse(l);
+                        const entry = JSON.parse(bytes.toString('utf8'));
+                        if (entry) latest.push(entry);
                     } catch {
-                        return null;
+                        // 忽略尚未写完或已损坏的记录，继续寻找更早的有效行。
                     }
-                })
-                .filter(Boolean) as AuditEntry[];
-            out.unshift(...parsed);
-            if (out.length >= lines) {
-                break;
+                };
+                while (position > 0 && latest.length < lines) {
+                    const size = Math.min(position, 32 * 1024);
+                    const chunk = Buffer.allocUnsafe(size);
+                    position -= size;
+                    let end = fs.readSync(fd, chunk, 0, size, position);
+                    for (let i = end - 1; i >= 0 && latest.length < lines; i--) {
+                        if (chunk[i] === 0x0a) {
+                            consume(chunk.subarray(i + 1, end));
+                            end = i;
+                        }
+                    }
+                    if (end) fragments.push(chunk.subarray(0, end));
+                }
+                if (!position && latest.length < lines) consume(Buffer.alloc(0));
+            } catch {
+                // 日志清理可与查看并发，文件已消失时继续读取前一天。
+            } finally {
+                if (fd !== undefined) fs.closeSync(fd);
             }
         }
-        return out.slice(-lines);
+        return latest.reverse();
     }
 
     get logPath(): string {
@@ -101,11 +130,14 @@ export class AuditService {
     }
 
     clear(): void {
+        let removed = false;
         for (const f of this.logFiles()) {
             try {
                 fs.unlinkSync(f);
+                removed = true;
             } catch {}
         }
+        if (removed) this.changed.next();
     }
 
     private logFiles(): string[] {
@@ -116,11 +148,7 @@ export class AuditService {
         } catch {
             return [];
         }
-        const dated = names
-            .filter(n => DATED_LOG.test(n))
-            .sort()
-            .reverse();
-        return dated.map(n => path.join(dir, n));
+        return datedPaths(dir, names);
     }
 
     private maybePrune(day: string): void {
