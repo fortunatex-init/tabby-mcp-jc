@@ -8,10 +8,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-将 Claude、Codex 或 Grok Build 接入 Tabby 后，智能体可以查找标签页、读取终端输出，并把命令填入终端供你核对。**默认由你按回车
-**，也可以在模型权限中允许智能体自动按回车。多个客户端还可以共用 Markdown 技能文件，通过已连接的 SSH 标签上传和下载文件。
+将 Claude、Codex 或 Grok Build 接入 Tabby 后，智能体可以查找标签页、读取终端输出，并把命令填入终端供你核对。**默认由你按回车**，也可以在模型权限中允许智能体自动按回车。多个客户端还可以共用 Markdown 技能文件，通过已连接的 SSH 标签上传和下载文件。
 
-![MCP Server 总览，显示本地管道、HTTP 入口和网络设置](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/overview.png)
+![MCP Server 0.5.0 总览，显示本地管道和 HTTP 入口的状态、端口、地址与服务操作](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/overview.png)
 
 ## 安装与接入
 
@@ -22,7 +21,7 @@
 
 实心圆表示本机客户端已配置，空心圆表示尚未接入。「其他」旁的菱形表示 HTTP 入口的可用状态。上方计数显示三个本机客户端中已有几个完成配置。
 
-![客户端页选中 Codex，显示一个本机客户端已接入，HTTP 入口可用](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/clients.png)
+![客户端页选中 Codex，显示一个本机客户端已接入](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/clients.png)
 
 | 客户端                  | 连接方式                                                                                                                                  |
 |----------------------|---------------------------------------------------------------------------------------------------------------------------------------|
@@ -31,9 +30,7 @@
 | Grok Build（原 Cursor） | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 `~/.cursor/mcp.json`，[官方 MCP 文档](https://docs.grok.com/build/agents-window/mcp)仍沿用这个全局配置路径。 |
 | 其他客户端                | 在 **客户端 → 其他** 选择本机、局域网或已有的 HTTPS 隧道地址，再点 **复制接入提示词**。复制的内容包含 Token，只发给需要接入的客户端。                                                      |
 
-HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`
-，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用设置页显示的实际地址。同一配置的多个窗口共用监听。在 **配置 →
-高级网络** 中可调整监听范围。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
+HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用状态面板显示的实际地址。同一配置的多个窗口共用监听。在 **配置 → 高级网络** 中可调整监听范围。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
 
 ## MCP 工具
 
@@ -54,7 +51,7 @@ HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`
 在 **配置 → 模型权限** 中按需开启读取终端、等待回车、自动按回车、上传文件或下载文件。这些权限是全局设置，对所有标签页生效，默认均关闭。单次读取行数默认上限为
 200。插件设置保存在 Tabby 的 `config.yaml` 中，节点为 `tabbyMcp`。
 
-![模型权限，包括读取终端、等待回车、上传文件和下载文件](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/permissions.png)
+![模型权限按终端操作和文件传输分组，下方可展开高级网络](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/permissions.png)
 
 `write_terminal` 省略 `submit` 或传 `false` 时只填入命令。启用等待回车后，智能体可以用 `await_enter` 等待你核对并按回车。打开
 **允许模型自动按回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。关闭权限立即生效，后续自动提交请求返回
@@ -72,7 +69,7 @@ HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`
 ，或在文件夹上右键选择 **新建**，可以在弹窗中指定父目录。新建 Markdown 文件时输入 `Debian`，会生成 `Debian.md`。让智能体保存名为
 `Debian` 的技能时，默认保存到根目录的 `Debian.md`。需要放进子目录时，可明确指定 `Linux/Debian.md`。
 
-![技能管理页选中 Debian.md，左侧为文件树，右侧为 Markdown 预览](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/zh/skills.png)
+![技能管理页选中 Linux/Debian.md，左侧为可调整宽度的文件树，右侧为 Markdown 预览](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/skills.png)
 
 Windows 上的技能目录为 `%APPDATA%\tabby\tabby-mcp-jc\skills\`，所有已接入的智能体共用。**MCP使用指南**
 固定在文件树顶部，受删除保护。智能体通过 `SKILL.md` 读取这份指南。打开指南可编辑正文。在树上右键指南并选择 **恢复默认**
@@ -84,22 +81,25 @@ Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板�
 智能体每次请求保存时，Tabby
 都会展示调用方、相对路径、修改说明和内容差异，确认后才写入。拒绝、取消或修订冲突都会保留原文件。升级时，未自行修改的基础指南会自动更新。如果本地内容和内置模板都有更新，你可以保留当前内容或采用新版模板。
 
-### 命令确认与审计
+### 命令确认与白名单
 
-**白名单** 页的 **白名单外需确认** 默认开启，填入命令和自动回车都遵循这个开关。自动回车请求触发确认时，按钮会显示 **写入并按回车
-**。30 秒倒计时只在该 Tabby 窗口位于前台时累计。超时或客户端断开后，确认框关闭，命令不会写入。`write_terminal`
-会剥掉换行，遇到行上已有待提交文本时返回 `pending_input`。
+**白名单** 页的 **白名单外需确认** 默认开启，填入命令和自动回车都遵循这个开关。自动回车请求触发确认时，按钮会显示 **写入并按回车**。30 秒倒计时只在该 Tabby 窗口位于前台时累计。超时或客户端断开后，确认框关闭，命令不会写入。`write_terminal` 会去掉换行，遇到行上已有待提交文本时返回 `pending_input`。
 
-**白名单** 页按命令前缀分组。正则表达式分组默认折叠，展开后长正则自动换行。普通命令规则会去掉首尾空白，并把参数之间的连续空格和制表符合并为一个空格。引号中的空格属于参数内容。点击右上角的
-**命令测试** 可以查看匹配结果。普通命令片段未命中时，可点 **添加到白名单**，核对建议规则后保存。
+**白名单** 页按命令前缀紧凑分组。正则表达式分组默认折叠，展开后长正则自动换行。保存和匹配普通命令规则时，都会去掉首尾空白，并把参数之间的连续空格和制表符合并为一个空格。引号中的空格照原样保留。
 
-**日志** 按本机时区显示完整执行时间，格式为 `yyyy-MM-dd HH:mm:ss`。点击写入命令旁的 **测试白名单**
-，弹窗会带入原命令并按当前规则匹配。关闭弹窗后可继续查看原来的日志页和筛选结果。
+![紧凑排列的白名单命令分组，正则表达式默认折叠](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/whitelist.png)
 
-点击工具栏按钮可打开 MCP 设置。可在顶部状态面板、工具栏子菜单或用默认快捷键 `Ctrl-Shift-M` 暂停和恢复服务。在 **日志 → 日志设置
-** 中可以切换审计记录并查看路径与保留期限。记录按执行时间从新到旧排列，默认每页 10 条，可切换为 20、50 或 100
-条，并按关键词、来源和结果筛选。HTTP 请求需要通过 Bearer 和 Origin 校验。重置 Token 后旧凭证立即失效，插件会更新匹配的 Codex
-和 Grok Build 配置。Claude 桌面客户端需要重启，远程客户端需要更新凭证。
+点击右上角的 **命令测试**，可以查看每个命令片段命中的规则，以及写入时是否需要确认。片段未命中时，可点 **添加到白名单**，核对建议规则后保存。
+
+![命令测试弹窗显示 Git 命令的匹配结果，未命中的片段可以添加到白名单](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/command-test.png)
+
+### 审计日志
+
+**日志** 显示执行时间、来源、工具、命令和结果。时间按本机时区显示，格式为 `yyyy-MM-dd HH:mm:ss`。记录按执行时间从新到旧排列，默认每页 10 条，可切换为 20、50 或 100 条，并按关键词、来源和结果筛选。点击写入命令旁的 **测试白名单**，弹窗会带入原命令并按当前规则匹配。关闭弹窗后可继续查看原来的页码和筛选结果。在 **日志 → 日志设置** 中可以切换审计记录并查看文件路径与保留期限。
+
+![分页日志，显示完整执行时间、来源和结果筛选，以及测试白名单入口](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/logs.png)
+
+点击工具栏按钮可打开 MCP 设置。可在顶部状态面板、工具栏子菜单或用默认快捷键 `Ctrl-Shift-M` 暂停和恢复服务。HTTP 请求需要通过 Bearer 和 Origin 校验。重置 Token 后旧凭证立即失效，插件会更新匹配的 Codex 和 Grok Build 配置。Claude 桌面客户端需要重启，远程客户端需要更新凭证。
 
 客户端须先通过 `initialize` 登记名称，才能列出或调用工具。HTTP 客户端在后续请求中回传 `Mcp-Session-Id`。缺少会话 ID 时返回
 HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手。日志中的来源取自该会话握手时声明的客户端名称。
