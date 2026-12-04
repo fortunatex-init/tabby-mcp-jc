@@ -12,7 +12,7 @@ Connect Claude, Codex or Grok Build to your Tabby terminals. An agent can find a
 for review. **By default, you press Enter.** You can also grant the agent permission to press Enter. The clients can
 share Markdown skills and transfer files through an existing SSH session.
 
-![MCP Server showing the local pipe, HTTP endpoint and network settings](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/overview.png)
+![MCP Server 0.5.0 showing local pipe and HTTP status, port, URL, and service controls](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/overview.png)
 
 ## Install and connect
 
@@ -27,7 +27,7 @@ A filled circle means the local client is configured. An empty circle means it c
 diamond to show whether the HTTP endpoint is available. The count above the clients shows how many of the three local
 clients are configured.
 
-![Codex selected with one local client configured and the HTTP endpoint available](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/clients.png)
+![Clients tab with Codex selected and one local client connected](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/clients.png)
 
 | Client                       | Connection                                                                                                                                                                                          |
 |------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -61,7 +61,7 @@ Under **Settings → Model permissions**, enable terminal reading, waiting for E
 downloads as needed. These permissions apply to all tabs and are off by default. The default read limit is 200 lines.
 Plugin settings are stored under `tabbyMcp` in Tabby’s `config.yaml`.
 
-![Model permissions for reading, waiting for Enter, uploading and downloading](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/permissions.png)
+![Model permissions grouped into terminal operations and file transfer, with Advanced network below](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/permissions.png)
 
 When `submit` is omitted or `false`, `write_terminal` types the command for review. If waiting for Enter is enabled, the
 agent can call `await_enter` until you press Enter. Turn on **Allow the model to press Enter** (`allowAutoEnter`) and
@@ -85,7 +85,7 @@ inside `skills`. Select **Create** at the top or in a folder’s context menu an
 For a Markdown file, entering `Debian` creates `Debian.md` in that folder. Asking an agent to save a skill named
 `Debian` creates `Debian.md` at the root. Use an explicit path such as `Linux/Debian.md` to place it in a subfolder.
 
-![Shared skill tree with Debian.md selected and its Markdown preview open](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.4.0/en/skills.png)
+![Skill management with Linux/Debian.md selected in the resizable tree and its preview open](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/skills.png)
 
 On Windows, all connected agents share `%APPDATA%\tabby\tabby-mcp-jc\skills\`. The MCP user guide (**MCP使用指南**) is
 pinned to the top of the tree and protected from deletion. Agents read it at `SKILL.md`. Open the guide to edit its
@@ -100,29 +100,39 @@ approval. A rejected, cancelled or outdated proposal leaves the file intact. An 
 unmodified base guide. If both your guide and the bundled template have changed, you can keep yours or use the new
 template.
 
-### Command confirmation and audit
+### Command confirmation and whitelist
 
 In **Whitelist**, **Confirm outside the whitelist** is on by default and applies to both typing and automatic
 submission. When a submission needs approval, the dialog shows **Type and press Enter**. The 30-second countdown runs
 while the Tabby window is in the foreground. A timeout or client disconnect dismisses the request without typing the
 command. `write_terminal` strips newlines and returns `pending_input` if the line already contains unsubmitted text.
 
-The **Whitelist** tab groups commands by prefix. The regular expression group starts collapsed, and long expressions
-wrap when expanded. Plain command rules trim leading and trailing whitespace and collapse spaces and tabs between
-arguments. Spaces inside quotes are part of the argument. Select **Test command** at the top right to see which rule
-matches each segment and whether a write would prompt for confirmation. For an unmatched command segment, select **Add
-to whitelist** to review and save the suggested rule.
+The **Whitelist** tab shows compact groups by command prefix. The regular expression group starts collapsed, and long
+expressions wrap when expanded. When saving or matching a plain command rule, Tabby trims the ends and collapses
+spaces and tabs between arguments. Spaces inside quotes are preserved.
 
-**Logs** show execution time in the local time zone as `yyyy-MM-dd HH:mm:ss`. Select **Test whitelist** beside a written
-command to open the dialog with the original command and its current matches. Closing the dialog returns you to the same
-page and filters.
+![Compact whitelist groups with the regular expression section collapsed](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/whitelist.png)
+
+Select **Test command** at the top right to see the matched rule for each segment and whether writing the command
+would prompt for confirmation. For an unmatched segment, select **Add to whitelist** to review the suggested rule
+before saving it.
+
+![Command test dialog showing one matched Git command and an Add to whitelist action for the unmatched segment](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/command-test.png)
+
+### Audit logs
+
+**Logs** show the time, caller, tool, command and result. Times use the local time zone and the format
+`yyyy-MM-dd HH:mm:ss`. Entries appear newest first. The default is 10 entries per page. Choose 20, 50 or 100, and filter
+by keyword, caller or result. Select **Test whitelist** beside a written command to test it against the current rules.
+Closing the dialog returns you to the same page and filters. **Logs → Log settings** contains the audit switch, file
+path and retention information.
+
+![Paginated audit logs with execution times, caller and result filters, and Test whitelist actions](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/logs.png)
 
 The toolbar button opens MCP settings. Use the service panel, the toolbar submenu, or the default `Ctrl-Shift-M`
-shortcut to pause or resume. **Logs → Log settings** contains the audit switch, file path and retention information.
-Entries appear newest first. The default is 10 entries per page. You can choose 20, 50, or 100 and filter by keyword,
-caller, or result. HTTP requests require Bearer authentication and an allowed Origin. Resetting the token invalidates
-the old one immediately. Tabby updates matching Codex and Grok Build entries. Restart Claude Desktop and update remote
-clients after a reset.
+shortcut to pause or resume. HTTP requests require Bearer authentication and an allowed Origin. Resetting the token
+invalidates the old one immediately. Tabby updates matching Codex and Grok Build entries. Restart Claude Desktop and
+update remote clients after a reset.
 
 Clients must register their name with `initialize` before listing or calling tools. HTTP clients send the issued
 `Mcp-Session-Id` on subsequent requests. A missing session ID returns HTTP 400. An expired or closed session returns
