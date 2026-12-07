@@ -561,9 +561,24 @@ export const MCP_UI_STYLES = `
         opacity: 0.78;
         margin-top: 4px;
     }
-    .mcp-cfg-under {
-        padding: 0 14px 12px;
-        border-top: 0;
+    .mcp-cfg-read-row {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+    }
+    .mcp-cfg-read-description {
+        flex: 1 1 14rem;
+        min-width: 0;
+    }
+    .mcp-cfg-read-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 6px;
+        row-gap: 4px;
+    }
+    .mcp-cfg-read-limit {
+        width: 5rem;
     }
 
     .mcp-count-pill {

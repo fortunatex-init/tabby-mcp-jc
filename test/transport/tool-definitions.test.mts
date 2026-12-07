@@ -81,15 +81,15 @@ test('write_terminal 不再暴露 wait_for_result', () => {
     assert.equal(props.wait_for_result, undefined);
 });
 
-test('自动回车是可选请求，初始化和工具描述公布权限、拒绝结果与后续读取方式', () => {
+test('自动回车是可选请求，初始化和工具描述公布权限字段与后续读取方式', () => {
     const write = byName('write_terminal');
     assert.equal(write.inputSchema.properties.submit.type, 'boolean');
     assert.equal(write.inputSchema.properties.submit.default, false);
     assert.ok(!write.inputSchema.required.includes('submit'));
     assert.doesNotMatch(byName('list_tabs').description, /回车|auto_enter/);
     for (const text of [write.description, SERVER_INSTRUCTIONS, BASE_SKILL_CONTENT]) {
-        assert.doesNotMatch(text, /auto_enter_allowed/);
-        assert.match(text, /auto_enter_disabled/);
+        assert.match(text, /关闭时只填入命令/);
+        assert.match(text, /auto_enter_allowed/);
         assert.match(text, /submitted: true/);
         assert.match(text, /read_terminal/);
     }

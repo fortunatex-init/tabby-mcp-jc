@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.5.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.5.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -65,9 +65,10 @@ Plugin settings are stored under `tabbyMcp` in Tabby’s `config.yaml`.
 
 When `submit` is omitted or `false`, `write_terminal` types the command for review. If waiting for Enter is enabled, the
 agent can call `await_enter` until you press Enter. Turn on **Allow the model to press Enter** (`allowAutoEnter`) and
-confirm in the dialog to let the agent request `submit: true` in the same write. Turning the permission off takes effect
-immediately. Subsequent automatic submission requests return `auto_enter_disabled` without sending any text or
-keystrokes.
+confirm in the dialog to let the agent request `submit: true` in the same write. If the permission is off when the
+command is written, `write_terminal` types it for you to submit manually. Every successful write returns
+`auto_enter_allowed` with the permission at write time and `submitted` to indicate whether Enter was sent.
+The waiting switch appears below the automatic Enter switch when automatic Enter is off.
 
 Agent instructions ask for one short command when possible and at most three per write. Each pipeline stage and each
 command inside an inline shell script counts separately.

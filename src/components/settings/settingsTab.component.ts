@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
-import { ConfigService } from 'tabby-core';
+import { ConfigService, LocaleService } from 'tabby-core';
 import { SettingsTabProvider } from 'tabby-settings';
 
 import { AuditService } from '../../services/audit.service';
@@ -18,6 +18,7 @@ import { CursorService } from '../../clients/cursor.service';
 import { McpServerService } from '../../services/mcp-server.service';
 import { HttpProcessService } from '../../services/http-process.service';
 import { McpControlService } from '../../services/mcp-control.service';
+import { McpI18nService } from '../../services/i18n.service';
 import { ToastService } from '../../services/toast.service';
 import { readHttpPort } from '../../core/http-endpoint';
 import { VERSION } from '../../core/server-info';
@@ -453,10 +454,24 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
 }
 
 @Injectable()
-export class TabbyMcpSettingsTabProvider extends SettingsTabProvider {
+export class TabbyMcpSettingsTabProvider extends SettingsTabProvider implements OnDestroy {
     id = 'tabby-mcp';
-    icon = 'plug';
-    title = t('settings.pluginTitle');
+    icon = 'network-wired';
+    title: string;
+    private readonly localeSubscription: Subscription;
+
+    /** 初始化侧栏名称，并跟随 Tabby 的语言切换更新。 */
+    constructor(locale: LocaleService, i18n: McpI18nService) {
+        super();
+        this.title = i18n.t('settings.pluginTitle');
+        this.localeSubscription = locale.localeChanged$.subscribe(() => {
+            this.title = i18n.t('settings.pluginTitle');
+        });
+    }
+
+    ngOnDestroy(): void {
+        this.localeSubscription.unsubscribe();
+    }
 
     getComponentType(): any {
         return TabbyMcpSettingsTabComponent;

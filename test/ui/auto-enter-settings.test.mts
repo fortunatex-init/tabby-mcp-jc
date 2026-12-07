@@ -19,8 +19,11 @@ const { TabbyMcpConfigTabComponent } = loadService(
 
 /** 记录每次保存时的实际权限，用可控的决策模拟取消、关闭或确认弹窗。 */
 function settings(initial?: boolean, save: () => Promise<void> = async () => {}) {
-    const cfg: { allowAutoEnter?: boolean; confirmNonWhitelisted?: boolean } =
-        initial === undefined ? {} : { allowAutoEnter: initial };
+    const cfg: {
+        allowAutoEnter?: boolean;
+        confirmNonWhitelisted?: boolean;
+        waitForEnter?: boolean;
+    } = initial === undefined ? {} : { allowAutoEnter: initial };
     const saves: boolean[] = [];
     const errors: string[] = [];
     const prompts: unknown[][] = [];
@@ -90,6 +93,28 @@ test('同意后仅保存一次，关闭立即收回权限，原有白名单设�
     assert.deepEqual(s.saves, [true, false]);
     assert.equal(s.cfg.confirmNonWhitelisted, false);
     assert.equal(s.prompts.length, 1);
+});
+
+test('等待回车开关位于自动回车下方，显示条件只取决于自动回车', async () => {
+    const autoEnterLabel = template.indexOf('for="cmcp-auto-enter"');
+    const waitLabel = template.indexOf('for="cmcp-wait"');
+    assert.ok(autoEnterLabel >= 0 && waitLabel > autoEnterLabel);
+    assert.match(
+        template,
+        /<div class="mcp-cfg-row" \*ngIf="!allowAutoEnter">\s*<div>\s*<label[^>]*for="cmcp-wait"/,
+    );
+    assert.doesNotMatch(template, /config\.waitNeedsRead/);
+
+    const s = settings(false);
+    s.cfg.waitForEnter = true;
+    const opening = s.change(true);
+    s.decision.resolve(true);
+    await opening;
+    assert.equal(s.page.allowAutoEnter, true);
+    assert.equal(s.cfg.waitForEnter, true);
+    await s.change(false);
+    assert.equal(s.page.allowAutoEnter, false);
+    assert.equal(s.cfg.waitForEnter, true);
 });
 
 test('全局模型权限先展示，客户端快捷入口只展开网络分组并聚焦监听范围', () => {

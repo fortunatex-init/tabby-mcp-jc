@@ -551,7 +551,7 @@ export class ToolsService {
         if (args.submit !== undefined && typeof args.submit !== 'boolean') {
             throw new ToolError('invalid_args', 'submit 必须是布尔值');
         }
-        const submit = args.submit === true;
+        const submitRequested = args.submit === true;
         if (typeof args.text !== 'string') {
             throw new ToolError('invalid_args', 'text 必须是字符串');
         }
@@ -572,32 +572,15 @@ export class ToolsService {
             throw new ToolError('empty_command', '清洗之后没有可写入的内容');
         }
 
-        const assertSubmitAllowed = () => {
-            if (submit && !this.autoEnterAllowed) {
-                this.writeAudit({
-                    tool: 'write_terminal',
-                    tabId: args.tab_id,
-                    tabTitle,
-                    text: clean.text,
-                    explanation,
-                    submitted: false,
-                    result: 'denied',
-                    error: 'auto_enter_disabled',
-                });
-                throw new ToolError(
-                    'auto_enter_disabled',
-                    '用户未开启“允许模型自动回车”，命令没有写入。',
-                );
-            }
-        };
         const check = checkWhitelist(clean.text, this.settings?.whitelist);
         const neededConfirmation =
             !check.allowed && isConfirmNonWhitelisted(this.settings?.confirmNonWhitelisted);
         let confirmed: boolean | undefined;
+        let submitOnApproval = submitRequested;
 
         if (neededConfirmation) {
-            // 弹窗之前先拒绝已经无法写入的请求，再在等待结束后检查最新权限和输入行。
-            assertSubmitAllowed();
+            // 确认框为「仅写入」时，本次只提交文本，即使等待期间开启了自动回车。
+            submitOnApproval = submitRequested && this.autoEnterAllowed;
             this.refusePendingLine(tab, args.tab_id, tabTitle, clean.text);
             const outcome = await this.confirm(
                 tabTitle,
@@ -605,7 +588,7 @@ export class ToolsService {
                 clean.text,
                 explanation,
                 check,
-                submit,
+                submitOnApproval,
                 toolCallCtx.getStore()?.signal,
             );
             confirmed = outcome.confirmed;
@@ -660,7 +643,6 @@ export class ToolsService {
             throw new ToolError('client_cancelled', '调用方已经断开,命令没有写入。');
         }
 
-        assertSubmitAllowed();
         const gone = this.notWritable(args.tab_id, tab, session);
         if (gone) {
             this.writeAudit({
@@ -685,8 +667,10 @@ export class ToolsService {
         if (frontend?.supportsBracketedPaste?.()) {
             payload = `\x1b[200~${clean.text}\x1b[201~`;
         }
-        // 只在通过权限检查后由插件追加一个 CR，置于粘贴边界外并随文本一次发送。
-        if (submit) payload += '\r';
+        // 写入前重新读取全局权限，获准的回车由插件追加到粘贴边界外。
+        const autoEnterAllowed = this.autoEnterAllowed;
+        const submitted = submitOnApproval && autoEnterAllowed;
+        if (submitted) payload += '\r';
 
         this.registry.recordInput(tab, Buffer.from(payload, 'utf-8'), 'ai');
 
@@ -705,7 +689,7 @@ export class ToolsService {
             whitelisted: check.allowed,
             matchedRule: check.matchedRule,
             confirmed,
-            submitted: submit,
+            submitted,
             result: 'ok',
         });
 
@@ -717,11 +701,12 @@ export class ToolsService {
             whitelisted: check.allowed,
             matched_rule: check.matchedRule,
             needed_confirmation: neededConfirmation,
-            submitted: submit,
-            hint: submit
+            auto_enter_allowed: autoEnterAllowed,
+            submitted,
+            hint: submitted
                 ? '命令已写入终端并已发送回车。'
                 : '命令已写入终端但未执行,请用户在 Tabby 里按回车。',
-            next_step: submit
+            next_step: submitted
                 ? this.readTerminalEnabled
                     ? '需要查看执行结果时直接调用 read_terminal(tab_id)。'
                     : '用户已关闭终端读取，需要输出时请用户提供。'

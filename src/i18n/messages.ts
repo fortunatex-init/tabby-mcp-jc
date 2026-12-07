@@ -240,8 +240,12 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'The terminal may contain secrets, so this is off by default. While off, read requests are rejected.',
     },
     'config.maxLines': {
-        zh: '单次最多读取行数',
-        en: 'Max lines per read',
+        zh: '单次最多',
+        en: 'Max per read',
+    },
+    'config.maxLinesUnit': {
+        zh: '行',
+        en: 'lines',
     },
     'config.maxLinesHelp': {
         zh: '可设为 1 至 5000 行。',
@@ -278,10 +282,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'config.allowWaitHelp': {
         zh: '写入后最多等待约 30 秒，由你按回车提交。',
         en: 'Waits up to about 30 seconds after writing for you to press Enter.',
-    },
-    'config.waitNeedsRead': {
-        zh: '开启「读取终端输出」后，模型也可以查看提交后的输出。',
-        en: 'Enable “Read terminal output” to let the model read the result as well.',
     },
     'config.confirmOutside': {
         zh: '白名单外需确认',
@@ -1408,7 +1408,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Error',
     },
     'settings.pluginTitle': {
-        zh: 'MCP Server',
+        zh: 'MCP服务',
         en: 'MCP Server',
     },
     'settings.restarting': {
