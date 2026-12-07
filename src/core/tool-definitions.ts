@@ -49,7 +49,8 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         name: 'write_terminal',
         description:
             '将单行文本填入目标终端，移除文本中的换行。默认由用户按回车。' +
-            '需要在同一次写入中按回车时，显式传 submit: true。此操作需要用户开启全局自动回车权限。权限默认关闭，auto_enter_disabled 表示未写入。' +
+            '需要在同一次写入中按回车时，显式传 submit: true。全局自动回车权限默认关闭，关闭时只填入命令。' +
+            '写入成功后返回 auto_enter_allowed，表示写入时的全局自动回车权限，可用于决定下一次是否传 submit: true。' +
             ' 每次写入最多 3 条命令，优先写 1 条短命令。同一目的下，管道每段、分号、&&、|| 连接的命令，以及 sh -c 等内联脚本、循环体、命令替换中的命令，都逐条计数。' +
             '调用前必须先逐条向用户解释要做什么、为什么做，不能只填写 explanation 参数。' +
             '一行难以读懂时，即使未满 3 条也要拆开。等本批命令提交并确认结果后，再解释和写入下一批。' +
@@ -73,7 +74,8 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                 submit: {
                     type: 'boolean',
                     default: false,
-                    description: '显式请求在本次写入后按一次回车。需要用户开启全局自动回车权限。',
+                    description:
+                        '显式请求在本次写入后按一次回车。全局自动回车权限关闭时只填入命令。',
                 },
                 explanation: {
                     type: 'string',

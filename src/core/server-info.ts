@@ -1,6 +1,6 @@
 import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 
-export const VERSION = '0.5.0';
+export const VERSION = '0.5.1';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -24,8 +24,8 @@ export const SERVER_INSTRUCTIONS = `
 通过 Tabby 终端观察和输入命令。
 
 write_terminal 默认只填入命令，用户在 Tabby 中按回车。需要直接提交时可以显式传 submit: true。
-自动回车由 Tabby 的全局模型权限控制。白名单外命令默认仍需用户确认。
-auto_enter_disabled 表示本次未写入，请按人工回车流程操作。
+Tabby 在实际写入时检查全局自动回车权限。权限关闭时只填入命令。白名单外命令默认仍需用户确认。
+写入成功时，auto_enter_allowed 表示写入时的权限，可用于决定下次是否传 submit: true。submitted 表示本次是否已经发送回车。
 
 命令组织与写入节奏:
 - 每次 write_terminal 最多 3 条命令，优先写 1 条短命令。同一个排查目的下的多条命令也要分别计数。

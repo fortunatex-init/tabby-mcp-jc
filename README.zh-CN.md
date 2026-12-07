@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.5.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.5.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -54,8 +54,9 @@ HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `
 ![模型权限按终端操作和文件传输分组，下方可展开高级网络](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/permissions.png)
 
 `write_terminal` 省略 `submit` 或传 `false` 时只填入命令。启用等待回车后，智能体可以用 `await_enter` 等待你核对并按回车。打开
-**允许模型自动按回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。关闭权限立即生效，后续自动提交请求返回
-`auto_enter_disabled`，终端不会收到文本或回车。
+**允许模型自动按回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。实际写入时权限关闭的话，工具只填入命令，由你按回车。
+每次写入成功都会返回 `auto_enter_allowed`（写入时的权限状态）和 `submitted`（本次是否已发送回车）。
+关闭自动回车时，等待回车开关会显示在自动回车下方。
 
 智能体指引要求优先写一条短命令，每次最多三条。管道的每一段、内联脚本里的每一条命令都单独计数。
 

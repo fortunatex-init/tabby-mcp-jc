@@ -49,19 +49,26 @@ function fixture() {
     return { tools, settings, registry, tab, tab_id, sent, audits, control, write };
 }
 
-test('自动回车默认关闭，旧配置和非布尔请求均不会写入半条命令', async () => {
+test('自动回车关闭或旧配置缺少权限时，提交请求只填入命令并返回权限', async () => {
+    for (const value of [false, undefined]) {
+        const f = fixture();
+        assert.equal(f.settings.allowAutoEnter, false);
+        assert.equal(f.settings.confirmNonWhitelisted, true);
+        f.settings.allowAutoEnter = value;
+        const result = await f.write({ submit: true, text: 'echo hello\r\n' });
+        assert.equal(result.auto_enter_allowed, false);
+        assert.equal(result.submitted, false);
+        assert.deepEqual(f.sent, ['\x1b[200~echo hello\x1b[201~']);
+        assert.equal(f.audits.at(-1).result, 'ok');
+        assert.equal(f.audits.at(-1).submitted, false);
+    }
+});
+
+test('非布尔提交请求不会写入，标签页列表仍只提供标签页信息', async () => {
     const f = fixture();
-    assert.equal(f.settings.allowAutoEnter, false);
-    assert.equal(f.settings.confirmNonWhitelisted, true);
     const listed = await f.tools.call('list_tabs', {});
     assert.equal('auto_enter_allowed' in listed, false);
     assert.equal('auto_enter_allowed' in listed.tabs[0], false);
-    for (const value of [false, undefined]) {
-        f.settings.allowAutoEnter = value;
-        await assert.rejects(f.write({ submit: true }), { code: 'auto_enter_disabled' });
-        assert.deepEqual(f.audits.at(-1).error, 'auto_enter_disabled');
-        assert.equal(f.audits.at(-1).submitted, false);
-    }
     f.settings.allowAutoEnter = true;
     for (const submit of ['true', 1, null]) {
         await assert.rejects(f.write({ submit }), { code: 'invalid_args' });
@@ -76,6 +83,7 @@ test('调用未请求或显式关闭提交时只填入，并保留未提交输�
         f.settings.allowAutoEnter = true;
         f.settings.waitForEnter = true;
         const result = await f.write(args);
+        assert.equal(result.auto_enter_allowed, true);
         assert.equal(result.submitted, false);
         assert.match(result.next_step, /await_enter/);
         assert.deepEqual(f.sent, ['\x1b[200~echo hello\x1b[201~']);
@@ -157,6 +165,7 @@ test('显式提交只发送一次可信回车且保留读取锚点，不产生�
         const result = await f.write({ submit: true, text: 'echo hello\r\n' });
         assert.equal(anchorAt, 0);
         assert.deepEqual(f.sent, [bracketed ? '\x1b[200~echo hello\x1b[201~\r' : 'echo hello\r']);
+        assert.equal(result.auto_enter_allowed, true);
         assert.equal(result.submitted, true);
         assert.equal(result.sanitized, true);
         assert.match(result.next_step, /read_terminal/);
@@ -221,9 +230,31 @@ test('实际打开的非白名单确认弹窗会收到本次命令的提交模�
     }
 });
 
-test('确认期间撤销权限、暂停、断开、关闭或切换会话、用户输入均终止自动提交', async () => {
+test('确认期间自动回车权限变化时只填入命令，并返回实际写入时的权限', async () => {
+    for (const [before, after] of [
+        [true, false],
+        [false, false],
+        [false, true],
+    ]) {
+        const f = fixture();
+        f.settings.allowAutoEnter = before;
+        f.tools.confirm = async (...params: unknown[]) => {
+            assert.equal(params[5], before);
+            f.settings.allowAutoEnter = after;
+            return { confirmed: true };
+        };
+        const result = await f.write({ text: 'example-tool --status', submit: true });
+        assert.equal(result.auto_enter_allowed, after);
+        assert.equal(result.submitted, false);
+        assert.equal(result.needed_confirmation, true);
+        assert.deepEqual(f.sent, ['\x1b[200~example-tool --status\x1b[201~']);
+        assert.equal(f.audits.at(-1).confirmed, true);
+        assert.equal(f.audits.at(-1).submitted, false);
+    }
+});
+
+test('确认期间暂停、断开、关闭或切换会话、用户输入均终止写入', async () => {
     for (const code of [
-        'auto_enter_disabled',
         'paused',
         'client_cancelled',
         'session_closed',
@@ -236,9 +267,6 @@ test('确认期间撤销权限、暂停、断开、关闭或切换会话、用�
         const ac = new AbortController();
         f.tools.confirm = async () => {
             switch (code) {
-                case 'auto_enter_disabled':
-                    f.settings.allowAutoEnter = false;
-                    break;
                 case 'paused':
                     f.control.paused = true;
                     break;

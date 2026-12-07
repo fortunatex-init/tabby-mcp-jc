@@ -19,8 +19,8 @@ import { t } from '../../i18n/t';
 
         <section class="mcp-cfg-section">
             <h3 class="mcp-cfg-section-h mb-0">{{ 'config.terminalOperations' | mcpT }}</h3>
-            <div class="mcp-cfg-row">
-                <div>
+            <div class="mcp-cfg-row mcp-cfg-read-row">
+                <div class="mcp-cfg-read-description">
                     <label class="form-check-label mcp-pointer" for="cmcp-read">{{
                         'config.allowRead' | mcpT
                     }}</label>
@@ -28,62 +28,37 @@ import { t } from '../../i18n/t';
                         {{ 'config.allowReadHelp' | mcpT }}
                     </div>
                 </div>
-                <div class="form-check form-switch mb-0">
+                <div class="mcp-cfg-read-controls">
+                    <label class="form-label mb-0" for="cmcp-max-lines">
+                        {{ 'config.maxLines' | mcpT }}
+                    </label>
                     <input
-                        type="checkbox"
-                        role="switch"
-                        class="form-check-input"
-                        id="cmcp-read"
-                        aria-describedby="cmcp-read-help"
-                        [(ngModel)]="cfg.allowReadTerminal"
-                        (ngModelChange)="save()"
+                        type="number"
+                        id="cmcp-max-lines"
+                        class="form-control form-control-sm mcp-cfg-read-limit"
+                        min="1"
+                        max="5000"
+                        step="1"
+                        aria-describedby="cmcp-max-lines-help"
+                        [(ngModel)]="cfg.maxReadLines"
+                        [disabled]="!cfg.allowReadTerminal"
+                        (change)="saveMaxReadLines()"
                     />
-                </div>
-            </div>
-
-            <div class="mcp-cfg-under" *ngIf="cfg.allowReadTerminal">
-                <label class="form-label mb-1" for="cmcp-max-lines">
-                    {{ 'config.maxLines' | mcpT }}
-                </label>
-                <input
-                    type="number"
-                    id="cmcp-max-lines"
-                    class="form-control form-control-sm"
-                    style="max-width: 8rem;"
-                    min="1"
-                    max="5000"
-                    step="1"
-                    aria-describedby="cmcp-max-lines-help"
-                    [(ngModel)]="cfg.maxReadLines"
-                    (change)="saveMaxReadLines()"
-                />
-                <small class="mcp-cfg-help" id="cmcp-max-lines-help">{{
-                    'config.maxLinesHelp' | mcpT
-                }}</small>
-            </div>
-
-            <div class="mcp-cfg-row">
-                <div>
-                    <label class="form-check-label mcp-pointer" for="cmcp-wait">{{
-                        'config.allowWait' | mcpT
-                    }}</label>
-                    <div class="mcp-cfg-help" id="cmcp-wait-help">
-                        {{ 'config.allowWaitHelp' | mcpT }}
-                        <span *ngIf="!cfg.allowReadTerminal">
-                            <br />{{ 'config.waitNeedsRead' | mcpT }}
-                        </span>
+                    <span aria-hidden="true">{{ 'config.maxLinesUnit' | mcpT }}</span>
+                    <span class="visually-hidden" id="cmcp-max-lines-help">{{
+                        'config.maxLinesHelp' | mcpT
+                    }}</span>
+                    <div class="form-check form-switch mb-0 ms-2">
+                        <input
+                            type="checkbox"
+                            role="switch"
+                            class="form-check-input"
+                            id="cmcp-read"
+                            aria-describedby="cmcp-read-help"
+                            [(ngModel)]="cfg.allowReadTerminal"
+                            (ngModelChange)="save()"
+                        />
                     </div>
-                </div>
-                <div class="form-check form-switch mb-0">
-                    <input
-                        type="checkbox"
-                        role="switch"
-                        class="form-check-input"
-                        id="cmcp-wait"
-                        aria-describedby="cmcp-wait-help"
-                        [(ngModel)]="cfg.waitForEnter"
-                        (ngModelChange)="save()"
-                    />
                 </div>
             </div>
 
@@ -106,6 +81,28 @@ import { t } from '../../i18n/t';
                         [checked]="allowAutoEnter"
                         [disabled]="autoEnterPending"
                         (change)="onAutoEnterChange($event)"
+                    />
+                </div>
+            </div>
+
+            <div class="mcp-cfg-row" *ngIf="!allowAutoEnter">
+                <div>
+                    <label class="form-check-label mcp-pointer" for="cmcp-wait">{{
+                        'config.allowWait' | mcpT
+                    }}</label>
+                    <div class="mcp-cfg-help" id="cmcp-wait-help">
+                        {{ 'config.allowWaitHelp' | mcpT }}
+                    </div>
+                </div>
+                <div class="form-check form-switch mb-0">
+                    <input
+                        type="checkbox"
+                        role="switch"
+                        class="form-check-input"
+                        id="cmcp-wait"
+                        aria-describedby="cmcp-wait-help"
+                        [(ngModel)]="cfg.waitForEnter"
+                        (ngModelChange)="save()"
                     />
                 </div>
             </div>
