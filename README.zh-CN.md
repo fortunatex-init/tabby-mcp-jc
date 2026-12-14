@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.5.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.6.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -37,6 +37,7 @@ HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `
 | 工具               | 用途                                                                |
 |------------------|-------------------------------------------------------------------|
 | `list_tabs`      | 列出本地与 SSH 终端标签页及其 ID。                                             |
+| `reconnect_tab`  | 通过 Tabby 原生重连功能恢复断开的标签页，保留原 ID。                                  |
 | `read_terminal`  | 读取纯文本输出。传入上一次的 `cursor` 可增量读取，写入命令后从写入行开始读取。                      |
 | `write_terminal` | 默认将命令填入终端供你核对。开启自动回车权限后，可传 `submit: true` 请求立即提交。行上已有的待提交输入会受到保护。 |
 | `await_enter`    | 单次等待回车约 30 秒，返回 `submitted` 或 `timed_out`，可同时返回终端输出。              |

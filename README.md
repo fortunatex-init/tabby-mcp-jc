@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.5.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.6.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -46,6 +46,7 @@ refreshes its HTTP service. Loading an upgraded plugin requires restarting Tabby
 | Tool             | What it does                                                                                                                                                 |
 |------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `list_tabs`      | Lists local and SSH terminal tabs and their IDs.                                                                                                             |
+| `reconnect_tab`  | Reconnects a disconnected tab using Tabby’s built-in reconnect feature and keeps the same tab ID.                                                              |
 | `read_terminal`  | Reads plain text. Pass the previous `cursor` to read new output. After a write, reading starts at the written line.                                          |
 | `write_terminal` | Types a command for review by default. With permission, the agent can send `submit: true` to submit it immediately. Existing unsubmitted input is protected. |
 | `await_enter`    | Waits up to about 30 seconds for your Enter key. Returns `submitted` or `timed_out`, with optional terminal output.                                          |

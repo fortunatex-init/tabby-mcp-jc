@@ -3,6 +3,85 @@ import assert from 'node:assert/strict';
 import { Subject } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
 
+test('重连等待 Tabby 会话打开，重复调用和在线调用均不触发第二次重连', async () => {
+    const { TabRegistryService } = loadService('src/services/tab-registry.service.ts');
+    const { ToolsService } = loadService('src/services/tools.service.ts');
+    const registry = new TabRegistryService({});
+    const attempt = Promise.withResolvers<void>();
+    const tab = {
+        frontendIsReady: true,
+        frontend: {},
+        session: null as { open: boolean } | null,
+        async reconnect() {
+            await attempt.promise;
+            this.session = { open: true };
+        },
+    };
+    const tab_id = registry.register(tab);
+    let runs = 0;
+    const tools = new ToolsService(
+        registry,
+        {},
+        { write() {} },
+        {
+            run(action: () => Promise<void>) {
+                runs++;
+                return action();
+            },
+        },
+        {},
+        { record() {} },
+    );
+
+    const reconnecting = tools.call('reconnect_tab', { tab_id });
+    await assert.rejects(tools.call('reconnect_tab', { tab_id }), {
+        code: 'reconnect_in_progress',
+    });
+    attempt.resolve();
+    assert.deepEqual(await reconnecting, { ok: true, status: 'reconnected' });
+    assert.equal(registry.get(tab_id), tab);
+    assert.deepEqual(await tools.call('reconnect_tab', { tab_id }), {
+        ok: true,
+        status: 'already_connected',
+    });
+    assert.equal(runs, 1);
+});
+
+test('原生重连完成但会话仍关闭时返回失败，并允许重新尝试', async () => {
+    const { TabRegistryService } = loadService('src/services/tab-registry.service.ts');
+    const { ToolsService } = loadService('src/services/tools.service.ts');
+    const registry = new TabRegistryService({});
+    const tab = {
+        frontendIsReady: true,
+        frontend: {},
+        session: { open: false },
+        async reconnect() {},
+    };
+    const tab_id = registry.register(tab);
+    const tools = new ToolsService(
+        registry,
+        {},
+        { write() {} },
+        { run: (action: () => Promise<void>) => action() },
+        {},
+        { record() {} },
+    );
+
+    await assert.rejects(tools.call('reconnect_tab', { tab_id }), { code: 'reconnect_failed' });
+    tab.reconnect = async () => {
+        tab.session = { open: true };
+    };
+    assert.deepEqual(await tools.call('reconnect_tab', { tab_id }), {
+        ok: true,
+        status: 'reconnected',
+    });
+
+    const localTabId = registry.register({ session: { open: true } });
+    await assert.rejects(tools.call('reconnect_tab', { tab_id: localTabId }), {
+        code: 'reconnect_unsupported',
+    });
+});
+
 test('一次实时回车只完成一个并发等待，下一次等待需要新的回车', async () => {
     const { TabRegistryService } = loadService('src/services/tab-registry.service.ts');
     const { ToolsService } = loadService('src/services/tools.service.ts');

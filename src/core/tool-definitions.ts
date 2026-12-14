@@ -14,6 +14,19 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
+        name: 'reconnect_tab',
+        description:
+            '使用 Tabby 原生重连功能恢复指定已断开的终端标签页，例如 SSH 标签页。保留原标签页和 tab_id。' +
+            '返回 reconnected 表示连接已恢复，already_connected 表示当前会话仍在线。' +
+            '身份验证和连接提示由 Tabby 处理。返回 reconnect_failed 时请查看 Tabby 中的连接提示。',
+        inputSchema: {
+            type: 'object',
+            properties: { tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' } },
+            required: ['tab_id'],
+            additionalProperties: false,
+        },
+    },
+    {
         name: 'read_terminal',
         description:
             '读取某个标签页的终端内容(纯文本,不含 ANSI 转义)。若该标签刚被 write_terminal 写过,从写入时的缓冲行读到现在;否则(或锚点失效)读末尾 N 行(N 默认取设置「单次读取行数」,也可由 lines 再收窄);超过 N 只留最后 N 行。含回滚历史。' +

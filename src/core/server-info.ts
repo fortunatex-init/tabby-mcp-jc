@@ -1,6 +1,6 @@
 import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 
-export const VERSION = '0.5.1';
+export const VERSION = '0.6.0';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -41,6 +41,8 @@ Tabby 在实际写入时检查全局自动回车权限。权限关闭时只填�
 3. 返回 submitted: false 时，提醒用户在 Tabby 中按回车。需要等待时，同一轮调用 await_enter(tab_id)，需要屏幕内容可带 include_output: true
 4. await_enter 返回 timed_out: true / submitted: false 时可以继续等待，不要重新写入命令
 5. write_terminal 返回 submitted: true 时，回车已发送。需要结果且读取权限开启时使用 read_terminal；提交成功不代表命令已运行完毕
+
+支持原生重连的标签页断线后，可用 reconnect_tab(tab_id) 恢复连接。Tabby 可能弹出身份验证提示。收到 reconnect_failed 时请查看 Tabby 中的连接提示。
 
 读取终端内容和等待响应(等用户按回车)是两个独立的开关,用户随时可以关,默认都是关的:
 - 读取关着时 read_terminal / include_output 返回 read_disabled,你**看不到**执行结果 —— 别去猜输出,
