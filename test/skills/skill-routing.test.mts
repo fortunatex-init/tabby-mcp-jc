@@ -275,6 +275,14 @@ test('共享路由认证探测失败后选择其它窗口，原终端标签路�
     assert.deepEqual(terminal.structuredContent.args, { tab_id: 'tab-7', lines: 3 });
     assert.equal(terminal.structuredContent.caller, 'legacy caller');
     assert.equal(errorOf(await f.api.dispatchToolCall('read_terminal', {})), 'invalid_args');
+    const reconnect = await f.api.dispatchToolCall(
+        'reconnect_tab',
+        { tab_id: listed.structuredContent.tabs[0].id },
+        'fixture-client',
+    );
+    assert.equal(reconnect.structuredContent.window, second);
+    assert.equal(reconnect.structuredContent.tool, 'reconnect_tab');
+    assert.deepEqual(reconnect.structuredContent.args, { tab_id: 'tab-7' });
 });
 
 test('保存技能一旦发送后断开，不在另一窗口重试或重复确认', async t => {

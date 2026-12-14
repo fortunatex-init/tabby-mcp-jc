@@ -7,11 +7,12 @@ import { BASE_SKILL_CONTENT } from '../../src/core/base-skill.ts';
 
 const byName = (name: string) => TOOL_DEFINITIONS.find(d => d.name === name);
 
-test('恒定暴露九个工具,顺序固定', () => {
+test('恒定暴露十个工具,顺序固定', () => {
     assert.deepEqual(
         TOOL_DEFINITIONS.map(d => d.name),
         [
             'list_tabs',
+            'reconnect_tab',
             'read_terminal',
             'write_terminal',
             'await_enter',
@@ -22,6 +23,13 @@ test('恒定暴露九个工具,顺序固定', () => {
             'save_skill',
         ],
     );
+});
+
+test('重连工具只需要标签 ID', () => {
+    const { inputSchema } = byName('reconnect_tab');
+    assert.deepEqual(inputSchema.required, ['tab_id']);
+    assert.deepEqual(Object.keys(inputSchema.properties), ['tab_id']);
+    assert.equal(inputSchema.properties.tab_id.type, 'string');
 });
 
 test('共享技能工具不要求终端标签，保存要求修改说明且每次确认', () => {

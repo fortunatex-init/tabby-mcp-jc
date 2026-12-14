@@ -5,7 +5,7 @@ import { NEVER, firstValueFrom, fromEvent, merge, of, race, timer } from 'rxjs';
 import { debounceTime, filter, map, switchMap, take } from 'rxjs/operators';
 import { ConfigService, PlatformService } from 'tabby-core';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BaseTerminalTabComponent } from 'tabby-terminal';
+import { BaseTerminalTabComponent, type ConnectableTerminalTabComponent } from 'tabby-terminal';
 
 import { BASE_SKILL_PATH } from '../core/base-skill';
 
@@ -59,6 +59,8 @@ const toolCallCtx = new AsyncLocalStorage<{ caller?: string; signal?: AbortSigna
 export class ToolsService {
     /** Tabby 上传采用固定临时文件名，同一 SSH 目标需串行化以免互相覆盖。 */
     private uploadQueues = new WeakMap<object, Map<string, Promise<void>>>();
+    /** 防止多个 MCP 调用同时在同一标签页建立会话。 */
+    private readonly reconnectingTabs = new WeakSet<BaseTerminalTabComponent<any>>();
     constructor(
         private registry: TabRegistryService,
         private config: ConfigService,
@@ -105,6 +107,7 @@ export class ToolsService {
         }
         const kind =
             name === 'list_tabs' ||
+            name === 'reconnect_tab' ||
             name === 'read_terminal' ||
             name === 'write_terminal' ||
             name === 'await_enter' ||
@@ -129,6 +132,8 @@ export class ToolsService {
         switch (name) {
             case 'list_tabs':
                 return this.listTabs();
+            case 'reconnect_tab':
+                return this.reconnectTab(args?.tab_id);
             case 'read_terminal':
                 if (!this.readTerminalEnabled) {
                     throw new ToolError(
@@ -368,6 +373,57 @@ export class ToolsService {
         });
         this.writeAudit({ tool: 'list_tabs', result: 'ok' });
         return { tabs };
+    }
+
+    /** 复用 Tabby 原生重连流程，等待新会话打开后再报告成功。 */
+    private async reconnectTab(
+        tabId: string,
+    ): Promise<{ ok: true; status: 'reconnected' | 'already_connected' }> {
+        if (typeof tabId !== 'string' || !tabId.trim()) {
+            throw new ToolError('invalid_args', 'tab_id 必须是非空字符串');
+        }
+        const tab = this.requireTab(tabId) as BaseTerminalTabComponent<any> &
+            Partial<Pick<ConnectableTerminalTabComponent<any>, 'reconnect'>>;
+        const reconnect = tab.reconnect;
+        if (typeof reconnect !== 'function') {
+            throw new ToolError('reconnect_unsupported', '该标签页不支持 Tabby 原生重连');
+        }
+        if (this.reconnectingTabs.has(tab)) {
+            throw new ToolError('reconnect_in_progress', '该标签页已有 MCP 重连请求正在进行');
+        }
+        if (tab.session?.open) {
+            return { ok: true, status: 'already_connected' };
+        }
+        if (!tab.frontendIsReady || !tab.frontend) {
+            throw new ToolError('tab_not_ready', '请先在 Tabby 中打开该标签页，等待终端就绪');
+        }
+        if (toolCallCtx.getStore()?.signal?.aborted) {
+            throw new ToolError('client_cancelled', '调用方已断开，未发起重连');
+        }
+
+        const audit = { tool: 'reconnect_tab', tabId, tabTitle: tab.customTitle || tab.title };
+        this.reconnectingTabs.add(tab);
+        try {
+            await this.zone.run(() => reconnect.call(tab));
+            if (this.registry.get(tabId) !== tab) {
+                throw new ToolError('tab_closed', '重连期间标签页已关闭，请重新调用 list_tabs');
+            }
+            // Tabby 的 SSH 初始化可能捕获连接异常，仅在终端里显示错误。
+            if (!tab.session?.open) {
+                throw new ToolError('reconnect_failed', '未能恢复连接，请查看 Tabby 中的连接提示');
+            }
+        } catch (e) {
+            const error =
+                e instanceof ToolError
+                    ? e
+                    : new ToolError('reconnect_failed', '未能恢复连接，请查看 Tabby 中的连接提示');
+            this.writeAudit({ ...audit, result: 'error', error: error.code });
+            throw error;
+        } finally {
+            this.reconnectingTabs.delete(tab);
+        }
+        this.writeAudit({ ...audit, result: 'ok' });
+        return { ok: true, status: 'reconnected' };
     }
 
     private async readTerminal(args: any): Promise<any> {
