@@ -35,6 +35,7 @@ import { McpI18nService } from './services/i18n.service';
 import { SkillService } from './services/skill.service';
 import { SkillConfirmModalComponent } from './components/skillConfirmModal.component';
 import { SkillCreateModalComponent } from './components/skillCreateModal.component';
+import { ClaudeDesktopService } from './clients/claude-desktop.service';
 import { TabbyMcpSkillsTabComponent } from './components/settings/skillsTab.component';
 
 @NgModule({
@@ -72,6 +73,7 @@ export default class TabbyMcpModule {
         _i18n: McpI18nService,
         toastHost: ToastHostService,
         skills: SkillService,
+        claude: ClaudeDesktopService,
     ) {
         toastHost.mount();
 
@@ -80,6 +82,12 @@ export default class TabbyMcpModule {
                 .initialize()
                 .catch(error => console.error('[tabby-mcp-jc] 技能初始化失败', error));
             void server.start();
+            // 更新已接入的 Claude 启动程序失败时，保留原程序并继续提供其它客户端服务。
+            try {
+                claude.syncInstalledShim();
+            } catch (error) {
+                console.error('[tabby-mcp-jc] Claude shim 更新失败', error);
+            }
         });
 
         window.addEventListener('beforeunload', () => {

@@ -5,6 +5,7 @@ package-lock.json
 
 # Build and package artifacts
 build/
+native/claude-shim/target/
 dist/
 outputs
 *.tgz

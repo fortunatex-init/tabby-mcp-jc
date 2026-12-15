@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { NEVER } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
 
 const LOCAL = '127.0.0.1';
@@ -41,6 +42,30 @@ function clientAccess() {
     };
     return { ui, http, control, clipboard, notices, audit };
 }
+
+test('客户端页将 Codex 排在 Claude 前面，打开时默认选中 Codex', () => {
+    const client = { status: () => ({ installed: false }) };
+    const ui = new TabbyMcpClientsTabComponent(
+        client,
+        client,
+        client,
+        null,
+        null,
+        { store: {} },
+        null,
+        null,
+        { paused$: NEVER, paused: false },
+        { changed$: NEVER, status: 'running' },
+        null,
+        null,
+    );
+    assert.deepEqual(
+        ui.clientOptions.map(({ id }: { id: string }) => id),
+        ['codex', 'claude', 'cursor', 'other'],
+    );
+    assert.equal(ui.clientPill, 'codex');
+    ui.ngOnDestroy();
+});
 
 test('实际只监听回环时阻止局域网地址复制，配置值和 HTTP 运行状态不能覆盖该判断', async () => {
     const { ui, http, clipboard, notices, audit } = clientAccess();

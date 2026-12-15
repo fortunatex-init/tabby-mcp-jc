@@ -792,8 +792,12 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Write the Claude config again',
     },
     'clients.claude.installBody': {
-        zh: '会修改 {path}\n在 mcpServers 里{verb} "{name}" 条目,指向:\n{shim}\n\n原文件会先备份。文件里其它的 MCP server 不受影响。',
-        en: 'This will edit {path}\nIt will {verb} the "{name}" entry under mcpServers, pointing at:\n{shim}\n\nThe original file is backed up first. Other MCP servers in the file are left alone.',
+        zh: '会先备份 {path}，然后在 mcpServers 里{verb} "{name}"，其他服务不变。\n\nClaude 将启动以下本地程序，通过 Tabby 的 HTTP 入口连接，无需安装 Node.js。\n{shim}',
+        en: 'This will back up {path} and {verb} "{name}" in mcpServers. Other servers are unchanged.\n\nClaude will launch the following local program to connect to Tabby over HTTP. No Node.js installation is needed.\n{shim}',
+    },
+    'install.claudeShimFailed': {
+        zh: '无法部署 Claude 本地程序，尚未修改配置。{err}',
+        en: 'Failed to install the Claude bridge. The configuration is unchanged. {err}',
     },
     'common.update': {
         zh: '更新',
@@ -1517,8 +1521,6 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'The bundled base skill changed and your file has local changes. Compare them and keep the current file or use the new template.',
     },
     'skills.files': { zh: '技能文件', en: 'Skill files' },
-    'skills.expandFiles': { zh: '展开文件树', en: 'Expand file tree' },
-    'skills.collapseFiles': { zh: '折叠文件树', en: 'Collapse file tree' },
     'skills.create': { zh: '新建', en: 'Create' },
     'skills.parentDirectory': { zh: '父目录：', en: 'Parent directory:' },
     'skills.createKind': { zh: '创建类型', en: 'Create type' },

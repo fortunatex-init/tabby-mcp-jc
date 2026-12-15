@@ -74,15 +74,6 @@ interface SkillTreeNode {
             .mcp-skills-tree-search {
                 padding: 10px 10px 0;
             }
-            .mcp-skills-tree-body {
-                display: flex;
-                flex-direction: column;
-                flex: 1;
-                min-height: 0;
-            }
-            .mcp-skills-compact-toggle {
-                display: none;
-            }
             /* Tabby 没有加载 CDK Overlay 样式。菜单需脱离可滚动的技能树，按视口定位。 */
             .cdk-overlay-container:has(.mcp-skills-context-menu) {
                 position: fixed;
@@ -252,14 +243,6 @@ interface SkillTreeNode {
                 .mcp-skills-tree {
                     max-height: 240px;
                 }
-                .mcp-skills-compact-toggle {
-                    display: inline-flex;
-                    align-items: center;
-                    gap: 6px;
-                }
-                .mcp-skills-compact-collapsed .mcp-skills-tree-body {
-                    display: none;
-                }
             }
         `,
     ],
@@ -301,31 +284,9 @@ interface SkillTreeNode {
             [style.grid-template-columns]="columns"
             [attr.aria-busy]="busy"
         >
-            <aside
-                class="mcp-skills-tree-pane"
-                [class.mcp-skills-compact-collapsed]="fileTreeCollapsed"
-                [attr.aria-label]="'skills.files' | mcpT"
-            >
+            <aside class="mcp-skills-tree-pane" [attr.aria-label]="'skills.files' | mcpT">
                 <div class="mcp-skills-tree-toolbar">
                     <span class="small fw-semibold flex-grow-1">{{ 'skills.files' | mcpT }}</span>
-                    <button
-                        type="button"
-                        class="btn btn-sm btn-ghost mcp-skills-compact-toggle"
-                        [attr.aria-expanded]="!fileTreeCollapsed"
-                        aria-controls="mcp-skills-file-tree"
-                        (click)="fileTreeCollapsed = !fileTreeCollapsed"
-                    >
-                        <i
-                            class="fas"
-                            [class.fa-chevron-up]="!fileTreeCollapsed"
-                            [class.fa-chevron-down]="fileTreeCollapsed"
-                            aria-hidden="true"
-                        ></i>
-                        {{
-                            (fileTreeCollapsed ? 'skills.expandFiles' : 'skills.collapseFiles')
-                                | mcpT
-                        }}
-                    </button>
                     <button
                         type="button"
                         class="btn btn-sm btn-ghost"
@@ -337,35 +298,31 @@ interface SkillTreeNode {
                         <i class="fas fa-rotate"></i>
                     </button>
                 </div>
-                <div class="mcp-skills-tree-body" id="mcp-skills-file-tree">
-                    <div class="mcp-skills-tree-search">
-                        <input
-                            type="search"
-                            class="form-control form-control-sm"
-                            [(ngModel)]="search"
-                            (ngModelChange)="applyFilter()"
-                            [placeholder]="'skills.search' | mcpT"
-                            [attr.aria-label]="'skills.search' | mcpT"
-                        />
-                    </div>
-                    <div
-                        class="mcp-skills-tree"
-                        role="tree"
-                        [attr.aria-label]="'skills.files' | mcpT"
-                        [cdkContextMenuTriggerFor]="treeBackgroundMenu"
-                        [cdkContextMenuDisabled]="busy"
-                    >
-                        <ng-container
-                            *ngTemplateOutlet="skillNodes; context: { $implicit: visibleNodes }"
-                        ></ng-container>
-                    </div>
-                    <p class="small text-muted px-3" *ngIf="!loading && !visibleNodes.length">
-                        {{ (search ? 'skills.noMatches' : 'skills.empty') | mcpT }}
-                    </p>
-                    <p class="small text-muted px-3" *ngIf="loading">
-                        {{ 'skills.loading' | mcpT }}
-                    </p>
+                <div class="mcp-skills-tree-search">
+                    <input
+                        type="search"
+                        class="form-control form-control-sm"
+                        [(ngModel)]="search"
+                        (ngModelChange)="applyFilter()"
+                        [placeholder]="'skills.search' | mcpT"
+                        [attr.aria-label]="'skills.search' | mcpT"
+                    />
                 </div>
+                <div
+                    class="mcp-skills-tree"
+                    role="tree"
+                    [attr.aria-label]="'skills.files' | mcpT"
+                    [cdkContextMenuTriggerFor]="treeBackgroundMenu"
+                    [cdkContextMenuDisabled]="busy"
+                >
+                    <ng-container
+                        *ngTemplateOutlet="skillNodes; context: { $implicit: visibleNodes }"
+                    ></ng-container>
+                </div>
+                <p class="small text-muted px-3" *ngIf="!loading && !visibleNodes.length">
+                    {{ (search ? 'skills.noMatches' : 'skills.empty') | mcpT }}
+                </p>
+                <p class="small text-muted px-3" *ngIf="loading">{{ 'skills.loading' | mcpT }}</p>
                 <ng-template #treeBackgroundMenu>
                     <div
                         cdkMenu
@@ -626,8 +583,6 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
     readonly guideName = BASE_SKILL_NAME;
     readonly treeControl = new NestedTreeControl<SkillTreeNode>(node => node.children || []);
     visibleNodes: SkillTreeNode[] = [];
-    /** 窄窗口可手动收起文件树，保留搜索、选中项及草稿。 */
-    fileTreeCollapsed = false;
     search = '';
     openPath = '';
     draft = '';

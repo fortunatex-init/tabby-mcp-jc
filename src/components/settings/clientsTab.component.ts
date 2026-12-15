@@ -475,7 +475,8 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     @Output() changed = new EventEmitter<void>();
     @Output() openConfig = new EventEmitter<void>();
 
-    clientPill: ClientPill = 'claude';
+    /** 初次打开时选中导航首项，后续切换由用户控制。 */
+    clientPill: ClientPill = 'codex';
 
     claude: ClientStatus;
 
@@ -563,8 +564,8 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     /** 本机客户端显示配置状态，“其他”反映 HTTP 入口本身的运行状态。 */
     get clientOptions(): ClientOption[] {
         return [
-            this.localClientOption('claude', 'clients.claudeName', this.claude),
             this.localClientOption('codex', 'clients.codexName', this.codexStatus),
+            this.localClientOption('claude', 'clients.claudeName', this.claude),
             this.localClientOption('cursor', 'clients.cursorName', this.cursorStatus),
             {
                 id: 'other',

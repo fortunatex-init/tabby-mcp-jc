@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.6.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -31,10 +31,16 @@ clients are configured.
 
 | Client                       | Connection                                                                                                                                                                                          |
 |------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Claude Desktop               | stdio through `node` and `dist/shim.js`. The shim reads the token from a local file.                                                                                                                |
+| Claude Desktop               | Claude launches the bundled Rust bridge over stdio. It reads the local port and token and connects to Tabby's HTTP listener. No separate Node.js or Rust installation is needed. |
 | Codex                        | Streamable HTTP. **Connect** writes the URL and Bearer header to the Codex TOML configuration.                                                                                                      |
 | Grok Build (formerly Cursor) | Streamable HTTP. **Connect** writes the URL and Bearer header to `~/.cursor/mcp.json`, the global path retained in the [official MCP documentation](https://docs.grok.com/build/agents-window/mcp). |
 | Other clients                | Open **Clients → Other**, select a local, LAN or existing HTTPS tunnel address, and use **Copy connection prompt**. The copied prompt includes the token. Share it only with the intended client.   |
+
+**Migrating an existing Claude setup** takes one configuration update. Choose **Clients → Claude → Update configuration**,
+confirm the backup and replacement, then restart Claude. The existing `node dist/shim.js` setup keeps working until you switch.
+Tabby updates the native program in the plugin data directory's `bin` folder on startup without rewriting Claude's configuration.
+Start Tabby and check that its HTTP listener is running before connecting Claude. Reconnect MCP in Claude after a service
+restart or to refresh the tool list.
 
 The HTTP listener runs inside Tabby and binds to `127.0.0.1` by default. The usual URL is `http://127.0.0.1:18765/mcp`.
 Use the address shown in settings if the port is occupied. Windows using the same configuration share one listener.
@@ -145,8 +151,9 @@ HTTP 404 and requires a new handshake. The audit log shows the client name decla
 Register protocol checks in `src/core/mcp-interceptors.ts`. HTTP, stdio and the window pipe run these checks in order
 before dispatching a method. The first rejection stops the request.
 
-Use Node.js 24 and the pnpm version pinned in `package.json` to build the plugin. The Claude Desktop stdio shim also
-requires local Node.js. Codex and Grok Build connect through Tabby’s built-in HTTP listener.
+Use Node.js 24, the pnpm version pinned in `package.json`, and stable Rust for development. Both `pnpm test` and
+`pnpm build` compile the local Claude bridge first. On Linux, install the musl target for your architecture.
+Plugin users do not need these build tools.
 
 ```sh
 pnpm install
@@ -154,6 +161,12 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+Before publishing, `prepublishOnly` runs `node scripts/build-shim.mjs --all` for Windows, macOS and Linux on x64 and ARM64.
+On a Windows release machine, install the six targets listed in that script with `rustup target add`, the x64 and ARM64
+MSVC build tools, and the Windows SDK. Cross-compiling for macOS uses Zig and cargo-zigbuild. Put them on PATH or run
+`python -m pip install --target build/zig-sdk ziglang` and `python -m pip install --target build/zig-tools --no-deps cargo-zigbuild`.
+To build a single target, run a command such as `pnpm build:shim linux-arm64`. The package retains `dist/shim.js` for legacy configurations.
 
 Start Tabby with `TABBY_PLUGINS` pointing to this repository to load the local build. Runtime styles use Tabby and
 Bootstrap CSS variables. `src/styles/tabby-theme-vars.css` provides editor references.
