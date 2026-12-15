@@ -1,11 +1,13 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
 import { StringDecoder } from 'node:string_decoder';
 import { projectPath } from '../helpers/paths.mjs';
 import { loadService } from '../helpers/load-service.mjs';
@@ -30,6 +32,7 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
     fs.writeFileSync(tokenPath, TOKEN);
     const sockets = new Set<net.Socket>();
     const servers: net.Server[] = [];
+    const cleanup: Array<() => Promise<void>> = [];
     const traffic: any[] = [];
     const saves: any[] = [];
     const entries = pids.map(pid => ({
@@ -40,6 +43,7 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                 : path.join(dir, String(pid) + '.sock'),
     }));
     t.after(async () => {
+        for (const stop of cleanup) await stop();
         for (const socket of sockets) socket.destroy();
         await Promise.all(
             servers.map(server => new Promise<void>(resolve => server.close(() => resolve()))),
@@ -160,11 +164,11 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
         listSocketPaths: () => entries.map(e => ({ ...e })),
     };
     const api = loadService('src/core/pipe-client.ts', { './paths': paths });
-    return { dir, tokenPath, entries, traffic, saves, api, sockets };
+    return { dir, tokenPath, entries, traffic, saves, api, sockets, paths, cleanup };
 }
 
-/** 启动实际 shim 源码，用专用管道和临时状态目录隔离凭据、暂停标记及其监听。 */
-function startShim(t: any, f: any) {
+/** 旧版 Node 配置在用户确认迁移之前仍可使用。 */
+function startLegacyShim(f: any) {
     const loader = new URL('../helpers/load-service.mjs', import.meta.url).href;
     const code =
         'import {loadService} from ' +
@@ -183,6 +187,38 @@ function startShim(t: any, f: any) {
         cwd: projectPath(),
         windowsHide: true,
     });
+    return monitorShim(child, f);
+}
+
+/** 启动实际 Tabby HTTP 入口和 Rust 子进程，仅将窗口、端口和凭据隔离到测试目录。 */
+async function startNativeShim(f: any) {
+    const { createStreamableHttpServer } = loadService('src/core/streamable-http.ts', {
+        './paths': { ...f.paths, getStateDir: () => f.dir },
+    });
+    const server = createStreamableHttpServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const portFile = path.join(f.dir, 'http-port');
+    fs.writeFileSync(portFile, String(server.address().port));
+    f.cleanup.push(async () => {
+        server.closeAllConnections();
+        await new Promise<void>(resolve => server.close(resolve));
+    });
+    const binary = process.platform === 'win32' ? 'tabby-mcp-shim.exe' : 'tabby-mcp-shim';
+    const executable = path.join(f.dir, 'bin', binary);
+    fs.mkdirSync(path.dirname(executable));
+    fs.copyFileSync(
+        projectPath('dist', 'native', process.platform + '-' + process.arch, binary),
+        executable,
+    );
+    fs.chmodSync(executable, 0o700);
+    const child = spawn(executable, [], { windowsHide: true, env: { ...process.env, PATH: '' } });
+    await once(child, 'spawn');
+    return { ...monitorShim(child, f), server, portFile };
+}
+
+/** 从真实进程输出中逐行解码，任何非 JSON 日志都应导致测试失败。 */
+function monitorShim(child: ChildProcessWithoutNullStreams, f: any) {
     const messages: any[] = [];
     const decoder = new StringDecoder('utf8');
     let buffer = '';
@@ -205,8 +241,8 @@ function startShim(t: any, f: any) {
         send({ jsonrpc: '2.0', id, method: 'initialize', params: { clientInfo: { name } } });
         assert.equal((await response(id)).result.serverInfo.name, 'tabby-mcp-jc');
     };
-    t.after(async () => {
-        if (child.exitCode === null) {
+    f.cleanup.unshift(async () => {
+        if (child.exitCode === null && child.signalCode === null) {
             child.kill();
             await new Promise(resolve => child.once('close', resolve));
         }
@@ -214,9 +250,245 @@ function startShim(t: any, f: any) {
     return { child, messages, send, response, initialize };
 }
 
+/** 新旧入口共享协议、取消和窗口路由断言。 */
+function testShims(
+    name: string,
+    run: (
+        t: TestContext,
+        startShim: typeof startNativeShim | typeof startLegacyShim,
+    ) => Promise<void>,
+) {
+    test(name, t => run(t, startLegacyShim));
+    test('Rust ' + name, t => run(t, startNativeShim));
+}
+
 function errorOf(result: any) {
     return JSON.parse(result.content[0].text).error;
 }
+
+test('Rust 仅在同一连接认证成功后发送凭据，端口被占用时不会泄露 Token 或请求', async t => {
+    const f = await fixture(t, [process.pid]);
+    const shim = await startNativeShim(f);
+    const observed: Array<{ method: string | undefined; auth: string | undefined }> = [];
+    const other = http.createServer((req, res) => {
+        observed.push({ method: req.method, auth: req.headers.authorization });
+        res.writeHead(401, { 'x-tabby-mcp-proof': 'unrelated' }).end();
+    });
+    other.listen(0, '127.0.0.1');
+    await once(other, 'listening');
+    t.after(() => {
+        other.closeAllConnections();
+        other.close();
+    });
+    const address = other.address();
+    assert.ok(address && typeof address === 'object');
+    const original = fs.readFileSync(shim.portFile);
+    fs.writeFileSync(shim.portFile, String(address.port));
+    shim.send({
+        jsonrpc: '2.0',
+        method: 'initialize',
+        params: { clientInfo: { name: 'private-name' } },
+        id: 1,
+    });
+    assert.equal((await shim.response(1)).error.code, -32000);
+    assert.deepEqual(observed, [{ method: 'HEAD', auth: undefined }]);
+    fs.writeFileSync(shim.portFile, original);
+    const probes = new Set<net.Socket>();
+    shim.server.prependListener('request', (req: http.IncomingMessage) => {
+        if (req.method === 'HEAD') probes.add(req.socket);
+        else assert.ok(probes.delete(req.socket));
+    });
+    await shim.initialize('after-port-change', 2);
+    shim.send({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+    assert.ok((await shim.response(3)).result.tools.length);
+});
+
+test('Rust 在握手失效和 Token 轮换后要求重新初始化，不重放已发送的工具请求', async t => {
+    const f = await fixture(t, [process.pid]);
+    const shim = await startNativeShim(f);
+    await shim.initialize();
+    shim.server.clearSessions();
+    shim.send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'write_terminal', arguments: { tab_id: process.pid + ':tab-7' } },
+    });
+    assert.equal((await shim.response(1)).error.code, -32002);
+    assert.deepEqual(f.traffic, []);
+    await shim.initialize('renewed', 2);
+    fs.writeFileSync(f.tokenPath, 'changed-test-token');
+    shim.send({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+    assert.equal((await shim.response(3)).error.code, -32002);
+    await shim.initialize('after-rotation', 4);
+    shim.send({ jsonrpc: '2.0', id: 5, method: 'tools/list' });
+    assert.ok((await shim.response(5)).result.tools.length);
+});
+
+/** 保留真实管道、确认回调和 HTTP 服务，便于区分客户端取消与服务端撤销。 */
+async function nativeConfirmation(t: TestContext) {
+    const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
+    const shim = await startNativeShim(f);
+    await shim.initialize();
+    const pending = async (id: number | string) => {
+        const index = f.saves.length;
+        shim.send({
+            jsonrpc: '2.0',
+            id,
+            method: 'tools/call',
+            params: { name: 'save_skill', arguments: {} },
+        });
+        return until(() => f.saves[index], 'confirmation ' + id);
+    };
+    const cancel = (requestId: number | string) =>
+        shim.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId } });
+    return { f, shim, pending, cancel };
+}
+
+for (const reason of ['服务清理会话', '轮换 Token', '切换端口', '收到 404']) {
+    test(`Rust ${reason}时逐一回复未取消的并发调用，允许重新握手且不重试`, async t => {
+        const { f, shim, pending, cancel } = await nativeConfirmation(t);
+        const cancelled = await pending(1);
+        cancel(1);
+        await until(() => cancelled.cancelled);
+        const first = await pending('first');
+        const second = await pending(2);
+        const expected: (number | string)[] = ['first', 2];
+        if (reason === '轮换 Token') {
+            fs.writeFileSync(f.tokenPath, 'new-token');
+        } else if (reason === '切换端口') {
+            const port = fs.readFileSync(shim.portFile);
+            fs.writeFileSync(shim.portFile, String(Number(port) === 18765 ? 18766 : 18765));
+            shim.send({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+            assert.equal((await shim.response(3)).error.code, -32002);
+            fs.writeFileSync(shim.portFile, port);
+        } else if (reason === '收到 404') {
+            // 让普通请求先拿到 404，其余 HTTP 连接此时仍在等待管道确认。
+            const expire = (req: http.IncomingMessage) => {
+                if (req.method === 'POST' && req.headers['mcp-session-id']) {
+                    req.headers['mcp-session-id'] = 'expired';
+                    shim.server.off('request', expire);
+                }
+            };
+            shim.server.prependListener('request', expire);
+            expected.push(3);
+            shim.send({ jsonrpc: '2.0', id: 3, method: 'tools/list' });
+        } else {
+            shim.server.clearSessions();
+        }
+        for (const id of expected) assert.equal((await shim.response(id)).error.code, -32002);
+        await until(() => first.cancelled && second.cancelled, 'revoked confirmations');
+        await shim.initialize('renewed', 4);
+        for (const id of expected) assert.equal(shim.messages.filter(m => m.id === id).length, 1);
+        assert.ok(!shim.messages.some(m => m.id === 1 || m.id === null));
+        assert.equal(f.saves.length, 3);
+    });
+}
+
+test('Rust 普通请求未返回时仍可取消确认并关闭 stdin', async t => {
+    const { shim, pending, cancel } = await nativeConfirmation(t);
+    const first = await pending(1);
+    const second = await pending(2);
+    let held = false;
+    shim.server.prependListener(
+        'request',
+        (req: http.IncomingMessage, res: http.ServerResponse) => {
+            if (req.method !== 'POST') return;
+            // 保持 ping 未完成，取消和 EOF 都必须在 HTTP 超时前生效。
+            res.end = (() => {
+                held = true;
+                return res;
+            }) as typeof res.end;
+        },
+    );
+    shim.send({ jsonrpc: '2.0', id: 3, method: 'ping' });
+    await until(() => held);
+    cancel(1);
+    await until(() => first.cancelled, 'cancel during ping');
+    assert.equal(second.cancelled, false);
+    shim.child.stdin.end();
+    await until(() => second.cancelled && shim.child.exitCode === 0, 'EOF during ping');
+    assert.deepEqual(
+        shim.messages.map(m => m.id),
+        [0],
+    );
+});
+
+test('Rust 客户端暂停读取大响应时仍能取消确认和退出', async t => {
+    const { shim, pending, cancel } = await nativeConfirmation(t);
+    const first = await pending(1);
+    const second = await pending(2);
+    const out = shim.child.stdout;
+    out.pause();
+    try {
+        // 模拟窗口返回足以填满 stdout 管道的技能内容。
+        shim.send({
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: { name: 'read_skill', arguments: { text: 'x'.repeat(768 * 1024) } },
+        });
+        await until(() => out.readableLength >= out.readableHighWaterMark, 'stdout backpressure');
+        cancel(1);
+        await until(() => first.cancelled, 'cancel during stdout backpressure');
+        assert.equal(second.cancelled, false);
+        shim.child.stdin.end();
+        await until(() => second.cancelled && shim.child.exitCode === 0, 'EOF with blocked stdout');
+    } finally {
+        out.resume();
+    }
+});
+
+test('Rust 握手返回之前发生 Token 轮换，不能向客户端公布失效的握手结果', async t => {
+    const f = await fixture(t, [process.pid]);
+    const shim = await startNativeShim(f);
+    // 服务已生成响应、尚未发给客户端时模拟轮换，避免依靠固定延时制造竞态。
+    shim.server.prependListener(
+        'request',
+        (req: http.IncomingMessage, res: http.ServerResponse) => {
+            if (req.method !== 'POST') return;
+            const writeHead = res.writeHead.bind(res);
+            res.writeHead = ((...args: any[]) => {
+                fs.writeFileSync(f.tokenPath, 'new-token-during-initialize');
+                return Reflect.apply(writeHead, res, args);
+            }) as typeof res.writeHead;
+        },
+    );
+    shim.send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { clientInfo: { name: 'initial' } },
+    });
+    assert.equal((await shim.response(1)).error.code, -32002);
+    await shim.initialize('renewed', 2);
+});
+
+test('Rust 等待确认时保留同会话并发探测，拒绝重复请求编号，退出时注销会话', async t => {
+    const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
+    const shim = await startNativeShim(f);
+    const methods: string[] = [];
+    shim.server.on('request', (req: http.IncomingMessage) => methods.push(req.method!));
+    await shim.initialize();
+    const message = {
+        jsonrpc: '2.0',
+        id: 'pending',
+        method: 'tools/call',
+        params: { name: 'save_skill', arguments: {} },
+    };
+    shim.send(message);
+    const save = await until(() => f.saves[0]);
+    shim.send(message);
+    assert.equal((await shim.response('pending')).error.code, -32600);
+    shim.send({ jsonrpc: '2.0', id: 4, method: 'ping' });
+    assert.deepEqual((await shim.response(4)).result, {});
+    assert.equal(f.saves.length, 1);
+    const exited = once(shim.child, 'close');
+    shim.child.stdin.end();
+    await exited;
+    await until(() => save.cancelled);
+    assert.ok(methods.includes('DELETE'));
+});
 
 test('共享技能工具无需 tab_id，优先在当前 HTTP 窗口执行', async t => {
     const f = await fixture(t, [process.pid + 10000, process.pid]);
@@ -341,9 +613,9 @@ test('共享路由在调用开始前已取消时不连接窗口', async t => {
     assert.equal(f.traffic.length, 0);
 });
 
-test('stdio 握手前只响应探测；无效握手不授权，重复握手不能更改来源', async t => {
+testShims('stdio 握手前只响应探测；无效握手不授权，重复握手不能更改来源', async (t, startShim) => {
     const f = await fixture(t, [process.pid]);
-    const shim = startShim(t, f);
+    const shim = await startShim(f);
     const send = (method: string, id?: number, params?: unknown) =>
         shim.send({ jsonrpc: '2.0', method, id, params });
     const call = { name: 'list_skills' };
@@ -381,66 +653,72 @@ test('stdio 握手前只响应探测；无效握手不授权，重复握手不�
     assert.equal(f.traffic.filter(item => item.method === 'tools/call').length, 1);
 });
 
-test('持久 stdio 在暂停时取消在途调用，恢复必须重新握手并可复用请求编号', async t => {
-    const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
-    const shim = startShim(t, f);
-    const pause = loadService('src/core/pause-flag.ts', {
-        './paths': { getStateDir: () => f.dir, listSocketPaths: () => f.entries },
-    });
-    const send = (method: string, id?: number, params?: unknown) =>
-        shim.send({ jsonrpc: '2.0', method, id, params });
-    await shim.initialize('before-pause');
-    send('tools/call', 70, { name: 'save_skill', arguments: {} });
-    const previous = await until(() => f.saves[0], 'first pending request');
-    pause.setPaused(true);
-    // 即便 stdio 客户端一直没有发下一条消息，在途调用也须由跨进程监听主动取消。
-    await until(() => previous.cancelled, 'revocation without subsequent requests');
-    previous.approve();
-    assert.equal(fs.existsSync(path.join(f.dir, 'saved-skill.md')), false);
-    send('notifications/initialized');
-    send('initialize', 71, { clientInfo: { name: 'during-pause' } });
-    assert.equal((await shim.response(71)).error.code, -32000);
-    send('ping', 72);
-    assert.equal((await shim.response(72)).error.code, -32000);
-    pause.setPaused(false);
-    send('tools/list', 73);
-    assert.equal((await shim.response(73)).error.code, -32002);
-    await shim.initialize('after-pause', 74);
-    send('tools/call', 75, { name: 'list_skills', arguments: {} });
-    assert.equal((await shim.response(75)).result.structuredContent.caller, 'after-pause');
-    send('tools/call', 70, { name: 'save_skill', arguments: {} });
-    const current = await until(() => f.saves[1], 'new request using the same ID');
-    send('notifications/cancelled', undefined, { requestId: 70 });
-    await until(() => current.cancelled, 'cancellation in the new session');
-    assert.ok(!shim.messages.some(message => message.id === 70 || message.id === null));
+testShims(
+    '持久 stdio 在暂停时取消在途调用，恢复必须重新握手并可复用请求编号',
+    async (t, startShim) => {
+        const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
+        const shim = await startShim(f);
+        const pause = loadService('src/core/pause-flag.ts', {
+            './paths': { getStateDir: () => f.dir, listSocketPaths: () => f.entries },
+        });
+        const send = (method: string, id?: number, params?: unknown) =>
+            shim.send({ jsonrpc: '2.0', method, id, params });
+        await shim.initialize('before-pause');
+        send('tools/call', 70, { name: 'save_skill', arguments: {} });
+        const previous = await until(() => f.saves[0], 'first pending request');
+        pause.setPaused(true);
+        // 即便 stdio 客户端一直没有发下一条消息，在途调用也须由跨进程监听主动取消。
+        await until(() => previous.cancelled, 'revocation without subsequent requests');
+        previous.approve();
+        assert.equal(fs.existsSync(path.join(f.dir, 'saved-skill.md')), false);
+        send('notifications/initialized');
+        send('initialize', 71, { clientInfo: { name: 'during-pause' } });
+        assert.equal((await shim.response(71)).error.code, -32000);
+        send('ping', 72);
+        assert.equal((await shim.response(72)).error.code, -32000);
+        pause.setPaused(false);
+        send('tools/list', 73);
+        assert.equal((await shim.response(73)).error.code, -32002);
+        await shim.initialize('after-pause', 74);
+        send('tools/call', 75, { name: 'list_skills', arguments: {} });
+        assert.equal((await shim.response(75)).result.structuredContent.caller, 'after-pause');
+        send('tools/call', 70, { name: 'save_skill', arguments: {} });
+        const current = await until(() => f.saves[1], 'new request using the same ID');
+        send('notifications/cancelled', undefined, { requestId: 70 });
+        await until(() => current.cancelled, 'cancellation in the new session');
+        assert.ok(!shim.messages.some(message => message.id === 70 || message.id === null));
 
-    // 两次操作均在下次轮询前完成时，也不能仅根据最终的运行状态继续使用旧来源。
-    pause.setPaused(true);
-    pause.setPaused(false);
-    send('tools/list', 76);
-    assert.equal((await shim.response(76)).error.code, -32002);
-    await shim.initialize('latest-client', 77);
-});
+        // 两次操作均在下次轮询前完成时，也不能仅根据最终的运行状态继续使用旧来源。
+        pause.setPaused(true);
+        pause.setPaused(false);
+        send('tools/list', 76);
+        assert.equal((await shim.response(76)).error.code, -32002);
+        await shim.initialize('latest-client', 77);
+    },
+);
 
-test('转发原始客户端名称和版本，版本含产品名时与直接握手的来源完全一致', async t => {
+testShims(
+    '转发原始客户端名称和版本，版本含产品名时与直接握手的来源完全一致',
+    async (t, startShim) => {
+        const f = await fixture(t, [process.pid]);
+        const shim = await startShim(f);
+        const clientInfo = { name: 'Lab console', version: '1.3-codex' };
+        shim.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo } });
+        assert.ok((await shim.response(1)).result);
+        shim.send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_skills' } });
+        const caller = (await shim.response(2)).result.structuredContent.caller;
+        assert.equal(caller, 'Lab console 1.3-codex');
+        assert.equal(caller, callerLabel(clientInfo));
+        assert.deepEqual(
+            f.traffic.find(item => item.method === 'initialize').params.clientInfo,
+            clientInfo,
+        );
+    },
+);
+
+testShims('stdio 实际子进程支持三个无标签技能工具，终端工具仍要求标签', async (t, startShim) => {
     const f = await fixture(t, [process.pid]);
-    const shim = startShim(t, f);
-    const clientInfo = { name: 'Lab console', version: '1.3-codex' };
-    shim.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo } });
-    assert.ok((await shim.response(1)).result);
-    shim.send({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_skills' } });
-    const caller = (await shim.response(2)).result.structuredContent.caller;
-    assert.equal(caller, 'Lab console 1.3-codex');
-    assert.equal(caller, callerLabel(clientInfo));
-    assert.deepEqual(
-        f.traffic.find(item => item.method === 'initialize').params.clientInfo,
-        clientInfo,
-    );
-});
-
-test('stdio 实际子进程支持三个无标签技能工具，终端工具仍要求标签', async t => {
-    const f = await fixture(t, [process.pid]);
-    const shim = startShim(t, f);
+    const shim = await startShim(f);
     await shim.initialize('stdio skill caller');
     let id = 2;
     for (const name of ['list_skills', 'read_skill', 'save_skill']) {
@@ -465,9 +743,9 @@ test('stdio 实际子进程支持三个无标签技能工具，终端工具仍�
     assert.equal(errorOf((await shim.response(id)).result), 'invalid_args');
 });
 
-test('stdio cancelled 通知关闭待确认保存，之后仍能响应其它请求', async t => {
+testShims('stdio cancelled 通知关闭待确认保存，之后仍能响应其它请求', async (t, startShim) => {
     const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
-    const shim = startShim(t, f);
+    const shim = await startShim(f);
     await shim.initialize();
     shim.send({
         jsonrpc: '2.0',
@@ -493,9 +771,9 @@ test('stdio cancelled 通知关闭待确认保存，之后仍能响应其它请�
     );
 });
 
-test('stdio stdin 结束会取消待确认保存且不落盘', async t => {
+testShims('stdio stdin 结束会取消待确认保存且不落盘', async (t, startShim) => {
     const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-save' });
-    const shim = startShim(t, f);
+    const shim = await startShim(f);
     await shim.initialize();
     shim.send({
         jsonrpc: '2.0',
@@ -517,9 +795,9 @@ test('stdio stdin 结束会取消待确认保存且不落盘', async t => {
     assert.equal(fs.existsSync(path.join(f.dir, 'saved-skill.md')), false);
 });
 
-test('stdio 取消终端确认时转发实际管道请求编号，继续服务后续请求', async t => {
+testShims('stdio 取消终端确认时转发实际管道请求编号，继续服务后续请求', async (t, startShim) => {
     const f = await fixture(t, [process.pid], { [process.pid]: 'confirm-terminal' });
-    const shim = startShim(t, f);
+    const shim = await startShim(f);
     await shim.initialize();
     shim.send({
         jsonrpc: '2.0',

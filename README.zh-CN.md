@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.6.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -25,10 +25,14 @@
 
 | 客户端                  | 连接方式                                                                                                                                  |
 |----------------------|---------------------------------------------------------------------------------------------------------------------------------------|
-| Claude 桌面客户端         | 通过 `node` 和 `dist/shim.js` 使用 stdio 连接。shim 从本地文件读取 Token。                                                                            |
+| Claude 桌面客户端         | Claude 通过 stdio 启动随插件提供的 Rust 程序。它从本机读取端口和 Token，连接 Tabby 的 HTTP 入口。无需另装 Node.js 或 Rust。 |
 | Codex                | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 Codex 的 TOML 配置。                                                                            |
 | Grok Build（原 Cursor） | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 `~/.cursor/mcp.json`，[官方 MCP 文档](https://docs.grok.com/build/agents-window/mcp)仍沿用这个全局配置路径。 |
 | 其他客户端                | 在 **客户端 → 其他** 选择本机、局域网或已有的 HTTPS 隧道地址，再点 **复制接入提示词**。复制的内容包含 Token，只发给需要接入的客户端。                                                      |
+
+**从旧版 Claude 配置迁移**时，打开 **客户端 → Claude → 更新配置**，确认备份并切换到原生程序，然后重启 Claude。
+更新前，原来的 `node dist/shim.js` 配置仍可用。新版将启动程序放在插件数据目录的 `bin` 下，后续重启 Tabby 时自动更新程序，无需再次改写 Claude 配置。
+先启动 Tabby 并确认 HTTP 入口运行正常，再连接 Claude。服务重启或工具列表变化后，可在 Claude 重新连接 MCP。
 
 HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用状态面板显示的实际地址。同一配置的多个窗口共用监听。在 **配置 → 高级网络** 中可调整监听范围。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
 
@@ -110,8 +114,8 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 
 协议级检查统一登记在 `src/core/mcp-interceptors.ts`。HTTP、stdio 和窗口管道在分派方法前依次运行这些检查，首个拒绝会终止请求。
 
-本地构建使用 Node.js 24，以及 `package.json` 锁定的 pnpm 版本。Claude 桌面客户端的 stdio shim 也需要本机 Node.js。Codex 和
-Grok Build 通过 Tabby 内置的 HTTP 服务连接。
+开发使用 Node.js 24、`package.json` 锁定的 pnpm 和稳定版 Rust 工具链。`pnpm test` 与 `pnpm build` 先编译本机的
+Claude 程序。Linux 使用对应架构的 musl 目标。构建与测试所需的工具链无需随插件安装。
 
 ```sh
 pnpm install
@@ -119,6 +123,12 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+发布前，`prepublishOnly` 通过 `node scripts/build-shim.mjs --all` 重建 Windows、macOS、Linux 的 x64 和 ARM64 程序。
+在 Windows 发布机上，用 `rustup target add` 安装脚本中列出的六个目标，准备 MSVC x64 和 ARM64 构建工具与 Windows SDK。
+macOS 交叉编译用 Zig 和 cargo-zigbuild，可以放在 PATH 中，也可以分别用
+`python -m pip install --target build/zig-sdk ziglang` 和 `python -m pip install --target build/zig-tools --no-deps cargo-zigbuild`。
+可用 `pnpm build:shim linux-arm64` 单独编译一个目标。包内的 `dist/shim.js` 仅保留给尚未迁移的旧配置。
 
 设置 `TABBY_PLUGINS` 指向本仓库后启动 Tabby，即可加载本地构建。界面使用 Tabby 和 Bootstrap 提供的 CSS 变量，
 `src/styles/tabby-theme-vars.css` 供编辑器参考。

@@ -103,6 +103,14 @@ for (const [name, source, exportName] of [
             const Service = loadService(source)[exportName];
             const service = new Service();
             Object.defineProperty(service, 'configPath', { value: configPath });
+            if (name === 'Claude') {
+                Object.defineProperty(service, 'shimPath', {
+                    value: path.join(dir, 'bin', 'shim'),
+                });
+                const bundled = path.join(dir, 'bundled-shim');
+                fs.writeFileSync(bundled, 'test bridge');
+                Object.defineProperty(service, 'bundledShimPath', { value: bundled });
+            }
             Object.defineProperty(service, 'bearerToken', { value: TOKEN });
             Object.defineProperty(service, 'mcpUrl', { value: URL });
             assert.equal(service.status().entryExists, true);

@@ -1,6 +1,6 @@
 {
     "name": "tabby-mcp-jc",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Tabby plugin that exposes Tabby terminals to AI agents via MCP (Claude Desktop, Codex/ChatGPT, Grok Build). Local pipe + Streamable HTTP, one-click client setup, whitelist and confirmation.",
     "keywords": [
         "tabby-plugin",
@@ -23,16 +23,18 @@
     "web-types": "./angular-events.web-types.json",
     "packageManager": "pnpm@12.16.1+sha512.091d1dee7927575661b25dab3c2ae31cafc1c54d6b71ed6a6600cf0c1cb10434a447eae14015f1b23e2e6bedeed79df94a932e2164d2832280dce3fb32f656d1",
     "scripts": {
-        "build": "webpack --progress --color",
+        "build": "node scripts/build-shim.mjs && webpack --progress --color",
+        "build:shim": "node scripts/build-shim.mjs",
         "watch": "webpack --progress --color --watch",
         "typecheck": "tsc --noEmit",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "test": "node --import ./test/helpers/register-ts.mjs --test \"test/**/*.test.mts\"",
-        "prepublishOnly": "npm run build"
+        "test": "node scripts/build-shim.mjs && node --import ./test/helpers/register-ts.mjs --test \"test/**/*.test.mts\"",
+        "prepublishOnly": "npm run build && node scripts/build-shim.mjs --all"
     },
     "files": [
         "dist/index.js",
+        "dist/native/*/tabby-mcp-shim*",
         "dist/shim.js",
         "dist/http-server.js",
         "angular-events.web-types.json",

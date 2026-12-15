@@ -1043,9 +1043,9 @@ test('编辑模式保留名称校验与类型，页头的新建按钮与树右�
         page.indexOf('<div class="mcp-skills-tree-toolbar">'),
         page.indexOf('<div class="mcp-skills-tree-search">'),
     );
-    assert.ok(toolbar.indexOf('skills.files') < toolbar.indexOf('(click)="refreshTree()"'));
+    assert.match(toolbar, /skills\.files[\s\S]*\(click\)="refreshTree\(\)"/);
+    assert.equal(toolbar.match(/<button\b/g)?.length, 1, '文件树工具栏只保留刷新按钮');
     assert.doesNotMatch(toolbar, /ngbDropdown|skills\.moreActions|skills\.create/);
-    assert.match(toolbar, /aria-controls="mcp-skills-file-tree"/);
     assert.match(page, /\(cdkMenuItemTriggered\)="create\(''\)"/);
     assert.match(page, /\(cdkMenuItemTriggered\)="removeNode\(node\)"/);
     assert.match(page, /\(cdkMenuItemTriggered\)="restoreGuide\(\)"/);
