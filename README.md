@@ -76,9 +76,9 @@ Clients receive profile summaries only. Tabby handles authentication. Use the re
 `ready` reports frontend readiness and `connected` reports whether the session is open. New tabs may still be connecting.
 Use `reconnect_tab` for an existing disconnected tab.
 
-A single teal terminal icon with a sparkle appears after the tab title during MCP activity, even when multiple clients
-read and write at the same time. Hover to see the clients and their operations. The icon dims for three seconds after
-the last call ends, then disappears. A command may still be running.
+A single teal terminal icon with a sparkle gently pulses after the tab title during MCP activity, even when multiple clients
+read and write at the same time. Hover to see the clients and their operations. The icon fades out over three seconds after
+the last call ends. It stays still when reduced motion is enabled. A command may still be running.
 
 ### Reading a selection, searching and waiting for output
 

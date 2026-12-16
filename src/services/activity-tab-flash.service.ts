@@ -7,6 +7,7 @@ import { t } from '../i18n/t';
 import { McpControlService } from './mcp-control.service';
 import { TabRegistryService } from './tab-registry.service';
 
+/** 淡出和标记移除共用同一时长，避免动画结束后仍占用标题空间。 */
 const FLASH_MS = 3000;
 
 /** 星光终端只用一个遮罩，避免 Tabby 主题的全局 SVG 样式干扰线条和镂空区域。 */
@@ -46,6 +47,23 @@ const BADGE_STYLES = `
         margin-right: 52px;
     }
     .tabs > tab-header > .tabby-mcp-client-activity[data-light] { background: #02796c; }
+    @media (prefers-reduced-motion: no-preference) {
+        @keyframes tabby-mcp-breathe {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.68; }
+        }
+        @keyframes tabby-mcp-fade {
+            0% { opacity: var(--tabby-mcp-fade-from, 1); }
+            12%, 74% { opacity: 0.6; }
+            100% { opacity: 0; }
+        }
+        .tabs > tab-header > .tabby-mcp-client-activity[data-active] {
+            animation: tabby-mcp-breathe 2s ease-in-out infinite;
+        }
+        .tabs > tab-header > .tabby-mcp-client-activity:not([data-active]) {
+            animation: tabby-mcp-fade ${FLASH_MS}ms ease-in-out forwards;
+        }
+    }
 `;
 
 /** Tabby 可以单独切换终端配色，按实际窗口背景选用深色或浅色线条。 */
@@ -65,6 +83,8 @@ interface TabActivity {
     started: number;
     /** 读写类型仅用于悬停提示和 MCP 活动查询，标签统一显示星光终端。 */
     operation: 'read' | 'write';
+    /** 按最后一次结束时间对齐淡出进度，即使同一帧内连续发生多次短调用。 */
+    endedAt?: number;
     recent?: ReturnType<typeof setTimeout>;
 }
 
@@ -105,6 +125,7 @@ export class ActivityTabFlashService implements OnDestroy {
                     this.entries.delete(prior);
                 }
             }
+            entry.endedAt = performance.now();
             entry.recent = setTimeout(() => {
                 this.entries.delete(entry);
                 this.schedule();
@@ -212,7 +233,24 @@ export class ActivityTabFlashService implements OnDestroy {
         badge.setAttribute('role', 'img');
         badge.setAttribute('aria-label', label);
         badge.toggleAttribute('data-light', light);
+        if (!active && badge.isConnected) this.prepareFade(badge, entries);
+        badge.toggleAttribute('data-active', active);
         badge.style.opacity = active ? '1' : '0.6';
+    }
+
+    /** 呼吸中途结束时延续当前亮度，连续短调用则让已有淡出动画跟随最新结束时间。 */
+    private prepareFade(badge: HTMLElement, entries: TabActivity[]): void {
+        if (badge.hasAttribute('data-active')) {
+            badge.style.setProperty('--tabby-mcp-fade-from', getComputedStyle(badge).opacity);
+            return;
+        }
+        // 后台标签重绘或分屏中较早的提示过期时，不能重新开始完整的三秒动画。
+        const lastEnd = Math.max(...entries.map(entry => entry.endedAt));
+        for (const animation of badge.getAnimations()) {
+            if ('animationName' in animation && animation.animationName === 'tabby-mcp-fade') {
+                animation.currentTime = performance.now() - lastEnd;
+            }
+        }
     }
 
     /** 暂停或销毁时立即移除所有标记，忽略随后返回的旧请求。 */
