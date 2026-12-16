@@ -76,9 +76,9 @@ Clients receive profile summaries only. Tabby handles authentication. Use the re
 `ready` reports frontend readiness and `connected` reports whether the session is open. New tabs may still be connecting.
 Use `reconnect_tab` for an existing disconnected tab.
 
-A teal monitor after the tab title indicates reading, waiting, downloading or connecting. An amber keyboard indicates
-a command write or file upload. Both appear during concurrent reads and writes. Hover to see the client names.
-The indicator dims for three seconds after the call ends. A command may still be running.
+A single teal terminal icon with a sparkle appears after the tab title during MCP activity, even when multiple clients
+read and write at the same time. Hover to see the clients and their operations. The icon dims for three seconds after
+the last call ends, then disappears. A command may still be running.
 
 ### Reading a selection, searching and waiting for output
 

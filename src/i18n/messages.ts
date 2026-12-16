@@ -404,9 +404,9 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '刷新',
         en: 'Refresh',
     },
-    'audit.settings': { zh: '日志设置', en: 'Log settings' },
+    'audit.settings': { zh: '设置', en: 'Log settings' },
     'audit.clear': {
-        zh: '清空全部日志',
+        zh: '清空',
         en: 'Clear all logs',
     },
     'audit.pageSize': { zh: '每页条数', en: 'Entries per page' },
@@ -433,7 +433,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Logs appear here after the model calls a tool.',
     },
     'audit.emptyDisabled': {
-        zh: '审计日志已关闭。可在「日志设置」中开启记录。',
+        zh: '审计日志已关闭。点击本页的「设置」可开启记录。',
         en: 'Audit logging is off. Enable it in Log settings to record new calls.',
     },
     'audit.filterEmpty': {
@@ -1496,7 +1496,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '第 {lines} 行未识别为正则，将按命令前缀匹配。',
         en: 'Line(s) {lines} will match as command prefixes because they are not valid regular expressions.',
     },
-    'skills.title': { zh: '技能管理', en: 'Skill management' },
+    'skills.title': { zh: '技能', en: 'Skill management' },
     'skills.pendingCount': { zh: '{n} 个待确认', en: '{n} pending review' },
     'skills.fileMissing': {
         zh: '文件不存在，请刷新目录。',

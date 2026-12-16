@@ -9,20 +9,18 @@ import { TabRegistryService } from './tab-registry.service';
 
 const FLASH_MS = 3000;
 
-/** 仅将内置矢量图作为遮罩，避免 Tabby 主题对 SVG 路径的全局填色影响线条。 */
-function activityMask(shapes: string): string {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2.1" stroke-linecap="round">${shapes}</svg>`;
-    return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat`;
-}
-
-const SCREEN = activityMask(`
-    <rect x="1.85" y="3.35" width="20.3" height="14.4" rx="2.15"/>
-    <path d="M6.25 8.25h11.5m-11.5 4.4h7M12 17.9V21m-4.5 0h9"/>
-`);
-const KEYBOARD = activityMask(`
-    <rect x="1.4" y="4.5" width="21.2" height="15" rx="2.3"/>
-    <path d="M5.2 8.6h.25m4.2 0h.25m4.2 0h.25m4.2 0h.25M5.2 12.15h.25m4.2 0h.25m4.2 0h.25m4.2 0h.25M8 15.8h8" stroke-width="2.15"/>
-`);
+/** 星光终端只用一个遮罩，避免 Tabby 主题的全局 SVG 样式干扰线条和镂空区域。 */
+const SPARK_TERMINAL = encodeURIComponent(
+    `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+        <g fill="none" stroke="black" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4.7H4.4A2.4 2.4 0 0 0 2 7.1v11.2a2.4 2.4 0 0 0 2.4 2.4h14.3a2.4 2.4 0 0 0 2.4-2.4V12"/>
+            <path d="m6.3 9.4 3.2 3.2-3.2 3.2m6.2.1h3.6"/>
+        </g>
+        <path d="M18.45.65c.9 3.55 1.38 4.06 4.91 4.96.6.16.6.87 0 1.03-3.53.9-4.01 1.41-4.91 4.96-.16.6-.89.6-1.05 0-.9-3.55-1.38-4.06-4.91-4.96-.6-.16-.6-.87 0-1.03C16.02 4.71 16.5 4.2 17.4.65c.16-.6.89-.6 1.05 0Z"/>
+    </svg>
+`.trim(),
+);
 
 /** 只收窄带标记的标题，让标记紧跟文字。悬停时为 Tabby 的菜单和关闭按钮留出空间。 */
 const BADGE_STYLES = `
@@ -31,10 +29,13 @@ const BADGE_STYLES = `
         -webkit-mask-image: none;
     }
     .tabs > tab-header > .tabby-mcp-client-activity {
-        display: inline-flex;
+        display: inline-block;
         align-self: center;
         flex: none;
-        gap: 4px;
+        width: 16px;
+        height: 16px;
+        background: #60dfc2;
+        mask: url("data:image/svg+xml,${SPARK_TERMINAL}") center / contain no-repeat;
         margin-left: 6px;
         -webkit-app-region: no-drag;
     }
@@ -44,22 +45,7 @@ const BADGE_STYLES = `
     .tabs > tab-header:hover > .tabby-mcp-client-activity:has(~ .buttons button + button) {
         margin-right: 52px;
     }
-    .tabby-mcp-client-activity[data-operation~="screen"]::before {
-        content: "";
-        width: 16px;
-        height: 16px;
-        background: #60dfc2;
-        mask: ${SCREEN};
-    }
-    .tabby-mcp-client-activity[data-operation~="keyboard"]::after {
-        content: "";
-        width: 16px;
-        height: 16px;
-        background: #ffb966;
-        mask: ${KEYBOARD};
-    }
-    .tabby-mcp-client-activity[data-light]::before { background: #067765; }
-    .tabby-mcp-client-activity[data-light]::after { background: #b15406; }
+    .tabs > tab-header > .tabby-mcp-client-activity[data-light] { background: #02796c; }
 `;
 
 /** Tabby 可以单独切换终端配色，按实际窗口背景选用深色或浅色线条。 */
@@ -77,8 +63,8 @@ interface TabActivity {
     caller: string;
     /** 按请求记录开始时间，列表查询不延长占用状态。 */
     started: number;
-    /** 写入命令和上传文件显示键盘，查看、等待、下载及连接操作显示屏幕。 */
-    operation: 'screen' | 'keyboard';
+    /** 读写类型仅用于悬停提示和 MCP 活动查询，标签统一显示星光终端。 */
+    operation: 'read' | 'write';
     recent?: ReturnType<typeof setTimeout>;
 }
 
@@ -106,8 +92,7 @@ export class ActivityTabFlashService implements OnDestroy {
     /** 对每次调用单独计数，某个等待结束不能覆盖同标签上其他客户端的状态。 */
     begin(tabId: string, kind: ActivityKind, caller = 'AI'): (() => void) | undefined {
         if (!this.registry.get(tabId)) return;
-        const operation =
-            kind === 'write_terminal' || kind === 'upload_file' ? 'keyboard' : 'screen';
+        const operation = kind === 'write_terminal' || kind === 'upload_file' ? 'write' : 'read';
         const entry: TabActivity = { tabId, caller, operation, started: Date.now() };
         this.entries.add(entry);
         this.schedule();
@@ -136,7 +121,7 @@ export class ActivityTabFlashService implements OnDestroy {
             .filter(entry => entry.tabId === tabId && !entry.recent)
             .map(entry => ({
                 client: entry.caller,
-                operation: entry.operation === 'keyboard' ? 'write' : 'read',
+                operation: entry.operation,
                 duration_ms: Math.max(0, now - entry.started),
             }));
         return latest ? { ...latest, ...(others.length ? { concurrent: others } : {}) } : null;
@@ -202,7 +187,7 @@ export class ActivityTabFlashService implements OnDestroy {
         }
     }
 
-    /** 同类请求共用一个图标，读写同时进行时并排显示，客户端名称仅放在提示中。 */
+    /** 并发读写共用一个图标，提示按操作类型分行列出客户端，保留无障碍说明。 */
     private updateBadge(badge: HTMLElement, entries: TabActivity[], light: boolean): void {
         const active = !entries[0].recent;
         const operations = [...new Set(entries.map(entry => entry.operation))];
@@ -212,7 +197,7 @@ export class ActivityTabFlashService implements OnDestroy {
                     ...new Set(entries.filter(e => e.operation === operation).map(e => e.caller)),
                 ];
                 const key =
-                    operation === 'keyboard'
+                    operation === 'write'
                         ? active
                             ? 'activity.writing'
                             : 'activity.wrote'
@@ -226,7 +211,6 @@ export class ActivityTabFlashService implements OnDestroy {
         badge.title = label;
         badge.setAttribute('role', 'img');
         badge.setAttribute('aria-label', label);
-        badge.setAttribute('data-operation', operations.join(' '));
         badge.toggleAttribute('data-light', light);
         badge.style.opacity = active ? '1' : '0.6';
     }
