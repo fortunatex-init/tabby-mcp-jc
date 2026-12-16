@@ -5,7 +5,7 @@ import nativeFs from 'node:fs';
 import { loadService } from '../helpers/load-service.mjs';
 import path from 'node:path';
 import os from 'node:os';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { projectPath } from '../helpers/paths.mjs';
 import { SkillStore, SkillStoreError } from '../../src/core/skill-store.ts';
@@ -575,14 +575,85 @@ test('按实际卷是否区分大小写保护指南，独立的小写文件允�
     }
 });
 
+/** 用已经结束的真实进程模拟上次写入期间崩溃，避免误用正在运行的 PID。 */
+async function exitedChildPid(): Promise<number> {
+    return new Promise<number>((resolve, reject) => {
+        const child = spawn(process.execPath, ['-e', ''], { windowsHide: true });
+        child.on('error', reject);
+        child.on('close', () => resolve(child.pid!));
+    });
+}
+
+test('回收标记前若锁已交给新进程，旧清理不会移除新锁', async t => {
+    const { store, stateDir, root } = await fixture(t);
+    const guard = path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock.guard`);
+    const stale = path.join(guard, (await exitedChildPid()) + '-' + randomUUID());
+    const liveName = process.pid + '-' + randomUUID();
+    await fs.mkdir(guard);
+    await fs.writeFile(stale, '');
+    const unlink = fs.unlink;
+    let swapped = false;
+    t.mock.method(fs, 'unlink', async (file: string) => {
+        if (file === stale && !swapped) {
+            // 精确模拟原持有者被其他回收者清理，随后另一位写入者抢先获得锁。
+            await unlink(stale);
+            await fs.rmdir(guard);
+            await fs.mkdir(guard);
+            await fs.writeFile(path.join(guard, liveName), 'keep');
+            swapped = true;
+        }
+        await unlink(file);
+    });
+    let calls = 0;
+    await assert.rejects(
+        store.save('same.md', 'test', null, () => {
+            if (swapped || ++calls > 5) throw new Error('cancelled');
+        }),
+        /cancelled/,
+    );
+    assert.ok(swapped);
+    assert.deepEqual(await fs.readdir(guard), [liveName]);
+    assert.deepEqual(await fs.readdir(stateDir), [path.basename(guard)]);
+});
+
+test('上次释放中断留下空锁目录，下一次保存仍能成功并完整释放', async t => {
+    const { store, stateDir, root } = await fixture(t);
+    const guard = path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock.guard`);
+    await fs.mkdir(guard);
+    await store.save('empty.md', 'done', null);
+    assert.equal((await store.read('empty.md')).content, 'done');
+    assert.equal(
+        (await fs.readdir(stateDir)).some(name => name.includes('.lock')),
+        false,
+    );
+});
+
+test(
+    'Windows 释放锁遇到短暂文件占用时只重试释放',
+    { skip: process.platform !== 'win32' },
+    async t => {
+        const { store, stateDir, root } = await fixture(t);
+        const lock = path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock`);
+        const unlink = fs.unlink;
+        let attempts = 0;
+        t.mock.method(fs, 'unlink', async (file: string) => {
+            if (file === lock && ++attempts === 1)
+                throw Object.assign(new Error('sharing violation'), { code: 'EPERM' });
+            await unlink(file);
+        });
+        await store.save('retry.md', 'once', null);
+        assert.equal(attempts, 2);
+        assert.equal((await store.read('retry.md')).content, 'once');
+        assert.equal(
+            (await fs.readdir(stateDir)).some(name => name.includes('.lock')),
+            false,
+        );
+    },
+);
+
 test('退出进程遗留锁自动回收，保存不会永久等待', async t => {
     const { store, stateDir, root } = await fixture(t);
-    const deadPid = await new Promise<number>((resolve, reject) => {
-        const child = spawn(process.execPath, ['-e', ''], { windowsHide: true });
-        const pid = child.pid!;
-        child.on('error', reject);
-        child.on('close', () => resolve(pid));
-    });
+    const deadPid = await exitedChildPid();
     const lockPath = path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock`);
     await fs.writeFile(lockPath, JSON.stringify({ pid: deadPid, token: 'dead-owner' }));
     await store.save('recovered.md', 'recovered', null);
@@ -613,18 +684,20 @@ test('等待其他窗口的活进程锁时可取消且不抢锁', async t => {
 test('多个进程同时回收已退出进程的锁仍只能一个提交', async t => {
     const { store, stateDir, root } = await fixture(t);
     const original = await store.save('same.md', 'start', null);
-    const deadPid = await new Promise<number>((resolve, reject) => {
-        const child = spawn(process.execPath, ['-e', ''], { windowsHide: true });
-        const pid = child.pid!;
-        child.on('error', reject);
-        child.on('close', () => resolve(pid));
-    });
+    const deadPid = await exitedChildPid();
     await fs.writeFile(
         path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock`),
         JSON.stringify({ pid: deadPid, token: 'dead' }),
     );
+    const guard = path.join(stateDir, `skills-${hash(root).slice(0, 16)}.lock.guard`);
+    await fs.mkdir(guard);
+    await fs.writeFile(path.join(guard, deadPid + '-' + randomUUID()), '');
     const run = (content: string) => saveInChild(stateDir, content, original.hash);
     const outcomes = await Promise.all(Array.from({ length: 8 }, (_, i) => run('child' + i)));
-    assert.equal(outcomes.filter(x => x === 'ok').length, 1);
-    assert.equal(outcomes.filter(x => x === 'skill_conflict').length, 7);
+    assert.deepEqual(outcomes.slice().sort(), ['ok', ...Array(7).fill('skill_conflict')]);
+    assert.equal((await store.read('same.md')).content, 'child' + outcomes.indexOf('ok'));
+    assert.equal(
+        (await fs.readdir(stateDir)).some(name => name.includes('.lock')),
+        false,
+    );
 });

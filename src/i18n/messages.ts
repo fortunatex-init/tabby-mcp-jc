@@ -202,41 +202,9 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '允许模型使用 Tabby 原生 SFTP 下载远端文件。',
         en: "Allow the model to download remote files using Tabby's native SFTP.",
     },
-    'config.networkSection': {
-        zh: '高级网络',
-        en: 'Advanced network',
-    },
-    'config.networkBadge': {
-        zh: 'HTTP 监听策略',
-        en: 'HTTP listen policy',
-    },
-    'config.bindAddress': {
-        zh: 'HTTP 监听范围',
-        en: 'HTTP listener scope',
-    },
-    'config.bindLoopback': {
-        zh: '仅本机',
-        en: 'This computer only',
-    },
-    'config.bindLan': {
-        zh: '局域网',
-        en: 'Local network',
-    },
-    'config.bindHelp': {
-        zh: '本机客户端仍使用 127.0.0.1。更改后会重启 HTTP 入口。',
-        en: 'Local clients still use 127.0.0.1. Changing this restarts the HTTP listener.',
-    },
     'config.bindNotApplied': {
         zh: '未能确认 HTTP 入口已监听 {host}，请检查持有监听的 Tabby 窗口。',
         en: 'Could not confirm that HTTP is listening on {host}. Check the Tabby window hosting the listener.',
-    },
-    'config.bindEnvOverride': {
-        zh: '环境变量 TABBY_MCP_HTTP_HOST 已将监听地址设为 {host}。',
-        en: 'TABBY_MCP_HTTP_HOST overrides this setting with {host}.',
-    },
-    'config.lanWarning': {
-        zh: '局域网会把终端控制暴露到网络。请保管好 Token，并限制可访问的网段。',
-        en: 'LAN mode exposes terminal control on the network. Keep the Token private and limit which networks can reach it.',
     },
     'config.allowRead': {
         zh: '读取终端输出',
@@ -303,9 +271,15 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Audit log',
     },
     'config.auditHelp': {
-        zh: '每天一个文件,保留 {days} 天,过期的自动删掉。',
-        en: 'One file per day, kept for {days} days, then deleted.',
+        zh: '按自然日计算，今天算第 1 天。保存新的保留天数后，系统会立即删除过期日志。',
+        en: 'Today counts as day one. Saving a new retention period immediately deletes expired logs.',
     },
+    'audit.retention': { zh: '日志保留天数', en: 'Log retention (days)' },
+    'audit.invalidDays': {
+        zh: '请输入至少为 1 的整数。',
+        en: 'Enter a whole number of at least 1.',
+    },
+    'audit.logPath': { zh: '今日日志文件', en: 'Today’s log file' },
     'whitelist.help': {
         zh: '批量编辑时每行一条规则。<code>git status</code> 按完整词匹配命令前缀，<code>/^kubectl (get|describe) /</code> 按正则匹配。<br />引号外的 <code>;</code>、<code>|</code> 和 <code>&amp;&amp;</code> 会分隔命令。所有片段都命中时，整行才命中白名单。<code>2&gt;/dev/null</code>、<code>2&gt;&amp;1</code> 和 <code>&gt;$null</code> 等重定向不参与匹配。<br />命令替换、子表达式、脚本块和文件重定向会使整行无法命中。开启「白名单外需确认」时，未命中的命令会弹窗。',
         en: 'In bulk edit, enter one rule per line. <code>git status</code> matches a command prefix at a word boundary. <code>/^kubectl (get|describe) /</code> matches a regular expression.<br />Outside quotes, <code>;</code>, <code>|</code> and <code>&amp;&amp;</code> separate commands. Every segment must match for the full line to match. Redirects such as <code>2&gt;/dev/null</code>, <code>2&gt;&amp;1</code> and <code>&gt;$null</code> are ignored during matching.<br />Command substitutions, subexpressions, script blocks and file redirections prevent a match for the whole line. Unmatched commands prompt when “Confirm outside the whitelist” is on.',
@@ -978,25 +952,45 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '管道与 HTTP 入口始终启用。暂停/恢复在工具栏（会话内有效，重启 Tabby 自动恢复）。 HTTP 状态：{status} · 端口 <code>{port}</code>',
         en: 'The pipe and the HTTP listener are always on. Pause and resume live on the toolbar (this session only; restarting Tabby turns it back on). HTTP status: {status} · port <code>{port}</code>',
     },
+    'clients.networkCredentials': {
+        zh: '网络与访问凭证',
+        en: 'Network and credentials',
+    },
+    'clients.sharedAccess': {
+        zh: '所有客户端共用',
+        en: 'Shared by all clients',
+    },
     'clients.bindAddress': {
-        zh: '监听地址',
-        en: 'Listen address',
+        zh: 'HTTP 监听范围',
+        en: 'HTTP listener scope',
     },
     'clients.bindLoopback': {
         zh: '仅本机',
-        en: 'This computer only',
+        en: 'Local only',
     },
     'clients.bindLan': {
         zh: '局域网',
-        en: 'Local network',
+        en: 'LAN',
     },
-    'clients.localUrlNote': {
-        zh: '本机 URL 仍为 <code>{url}</code>（本地客户端照常用）。 改绑定会重启 HTTP 入口。',
-        en: 'The local URL stays <code>{url}</code> (local clients keep using it). Changing the bind address restarts the HTTP listener.',
+    'clients.bindHelp': {
+        zh: '更改后会重启 HTTP 入口',
+        en: 'Changing this restarts the HTTP listener.',
+    },
+    'clients.loopbackNote': {
+        zh: '仅本机客户端可通过 127.0.0.1 接入。',
+        en: 'Only clients on this computer can connect via 127.0.0.1.',
     },
     'clients.lanWarning': {
-        zh: '会把终端控制暴露到网络。请限制访问范围并保管好 Token。',
-        en: 'This exposes terminal control on the network. Limit who can reach it and keep the Token private.',
+        zh: '局域网内的设备可访问终端服务。请保管好 Token，并限制可访问的网段。',
+        en: 'Devices on the LAN can reach the terminal service. Keep the token private and restrict network access.',
+    },
+    'clients.bindEnvOverride': {
+        zh: '环境变量 TABBY_MCP_HTTP_HOST 已将监听地址设为 {host}。',
+        en: 'TABBY_MCP_HTTP_HOST overrides this setting with {host}.',
+    },
+    'clients.awaitingBind': {
+        zh: '正在等待确认 HTTP 入口的实际监听范围。',
+        en: 'Waiting for the HTTP listener to confirm its scope.',
     },
     'clients.prompt': {
         zh: '提示词',
@@ -1047,8 +1041,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: '(no address selected)',
     },
     'clients.rebindHttp': {
-        zh: '正在按新的监听地址重启 HTTP 入口…',
-        en: 'Restarting the HTTP listener on the new address…',
+        zh: '正在应用 HTTP 监听设置…',
+        en: 'Applying HTTP listener settings…',
     },
     'clients.publicSavedToast': {
         zh: '已保存公网地址',

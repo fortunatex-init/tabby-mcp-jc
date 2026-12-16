@@ -22,43 +22,51 @@ const { TabbyMcpClientsTabComponent } = loadService(
 
 /** 复制、日志与系统状态使用内存替身，不读取真实 Token。 */
 function clientAccess() {
-    const ui = Object.create(TabbyMcpClientsTabComponent.prototype);
-    const http = { status: 'running', liveBindHost: LOCAL, livePort: 18765, statusMessage: '' };
-    const control = { paused: false };
+    const client = { status: () => ({ installed: false }) };
+    const http = {
+        changed$: NEVER,
+        status: 'running',
+        liveBindHost: LOCAL as string | null,
+        livePort: 18765,
+        statusMessage: '',
+        waitForConfiguredBinding: async () => {},
+    };
+    const control = { paused$: NEVER, paused: false };
     const clipboard: string[] = [];
     const notices: string[] = [];
+    const errors: string[] = [];
     const audit: { text: string }[] = [];
-    ui.config = { store: { tabbyMcp: { httpBindHost: '0.0.0.0' } } };
-    ui.httpProcess = http;
-    ui.control = control;
-    ui.mcp = { getTokenPlain: () => TOKEN };
-    ui.addressKind = 'loopback';
-    ui.publicUrlDraft = PUBLIC;
-    ui.toast = { notice: (note: string) => notices.push(note), success: () => {} };
-    ui.audit = { write: (entry: { text: string }) => audit.push(entry) };
-    ui.copyText = async (text: string) => {
-        clipboard.push(text);
-        return true;
+    const config = {
+        store: { tabbyMcp: { httpBindHost: '0.0.0.0', publicMcpUrl: PUBLIC } },
+        save: async () => {},
     };
-    return { ui, http, control, clipboard, notices, audit };
-}
-
-test('客户端页将 Codex 排在 Claude 前面，打开时默认选中 Codex', () => {
-    const client = { status: () => ({ installed: false }) };
     const ui = new TabbyMcpClientsTabComponent(
         client,
         client,
         client,
+        {
+            notice: (note: string) => notices.push(note),
+            error: (message: string) => errors.push(message),
+            success: () => {},
+        },
         null,
+        config,
         null,
-        { store: {} },
-        null,
-        null,
-        { paused$: NEVER, paused: false },
-        { changed$: NEVER, status: 'running' },
-        null,
+        { getTokenPlain: () => TOKEN },
+        control,
+        http,
+        { write: (entry: { text: string }) => audit.push(entry) },
         null,
     );
+    ui.copyText = async (text: string) => {
+        clipboard.push(text);
+        return true;
+    };
+    return { ui, http, control, clipboard, notices, errors, audit, config };
+}
+
+test('客户端页将 Codex 排在 Claude 前面，打开时默认选中 Codex', () => {
+    const { ui } = clientAccess();
     assert.deepEqual(
         ui.clientOptions.map(({ id }: { id: string }) => id),
         ['codex', 'claude', 'cursor', 'other'],
@@ -131,4 +139,65 @@ test('暂停、HTTP 异常或缺少 Token 时不生成凭证提示词', async ()
     await ui.copyRemoteInfo();
     assert.deepEqual(clipboard, []);
     assert.deepEqual(audit, []);
+});
+
+test('监听范围保存一次并等待入口确认，切换前后提示始终反映实际监听', async () => {
+    const { ui, http, config, notices } = clientAccess();
+    const pending = Promise.withResolvers<void>();
+    const saves: string[] = [];
+    config.save = async () => {
+        saves.push(config.store.tabbyMcp.httpBindHost);
+    };
+    http.waitForConfiguredBinding = () => pending.promise;
+    http.liveBindHost = '0.0.0.0';
+    await ui.setBindHost('0.0.0.0');
+    assert.deepEqual(saves, []);
+    const saving = ui.setBindHost(LOCAL);
+    await ui.setBindHost('0.0.0.0');
+    assert.equal(ui.bindingPending, true);
+    assert.equal(ui.httpBindHost, LOCAL);
+    assert.match(ui.bindNotice, /局域网.*Token/);
+    assert.deepEqual(saves, [LOCAL]);
+    // 切换进度就地展示，浮层不能遮挡局域网警告和凭证操作。
+    assert.deepEqual(notices, []);
+    http.liveBindHost = null;
+    assert.match(ui.bindNotice, /等待确认/);
+    http.liveBindHost = LOCAL;
+    pending.resolve();
+    await saving;
+    assert.equal(ui.bindingPending, false);
+    assert.match(ui.bindNotice, /127\.0\.0\.1/);
+    assert.equal(ui.publicUrlDraft, PUBLIC);
+});
+
+test('范围保存失败恢复选项，重绑失败保留已保存的选择并提示真实风险', async () => {
+    const { ui, http, config, errors } = clientAccess();
+    http.liveBindHost = '0.0.0.0';
+    http.waitForConfiguredBinding = async () => {
+        throw new Error('bind failed');
+    };
+    config.save = async () => {
+        throw new Error('save failed');
+    };
+    await ui.setBindHost(LOCAL);
+    assert.equal(ui.httpBindHost, '0.0.0.0');
+    assert.equal(ui.bindingPending, false);
+    assert.deepEqual(errors, ['save failed']);
+    config.save = async () => {};
+    await ui.setBindHost(LOCAL);
+    assert.equal(ui.httpBindHost, LOCAL);
+    assert.equal(ui.bindingPending, false);
+    assert.match(ui.bindNotice, /局域网.*Token/);
+    assert.deepEqual(errors, ['save failed', 'bind failed']);
+});
+
+test('共用凭证默认遮罩，复制完整内容不触发展示或写入日志', async () => {
+    const { ui, clipboard, audit } = clientAccess();
+    assert.match(ui.tokenPreview, /^fixt•+cess$/);
+    await ui.copyToken();
+    assert.deepEqual(clipboard, [TOKEN]);
+    assert.equal(ui.tokenRevealed, false);
+    assert.deepEqual(audit, []);
+    ui.tokenRevealed = true;
+    assert.equal(ui.tokenPreview, TOKEN);
 });

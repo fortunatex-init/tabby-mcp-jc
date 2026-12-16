@@ -10,7 +10,8 @@ import { t } from '../i18n/t';
 const SETTINGS_TAB_ID = 'tabby-mcp';
 
 /** Tabby 的主题为工具栏 path 设置统一填充和透明度，局部内联样式保留图标颜色。 */
-const SPARK_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+// 主星的可见轮廓比相邻齿轮小。仅放大绘制区域，保持按钮原有宽度和点击范围。
+const SPARK_ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -0.5 20 20" style="transform:scale(1.125);transform-origin:center">
     <path style="fill:#71B6FF;fill-opacity:1" d="M8.5 2 11 8l6 2.5-6 2.5-2.5 6L6 13l-6-2.5L6 8Z"/>
     <path style="fill:#A889FA;fill-opacity:1" d="M8.5 10.5 17 10.5 11 13l-2.5 6Z"/>
     <path style="fill:#49DBCA;fill-opacity:1" d="M16.5 0 17.6 2.4 20 3.5l-2.4 1.1L16.5 7l-1.1-2.4L13 3.5l2.4-1.1Z"/>

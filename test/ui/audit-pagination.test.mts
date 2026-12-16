@@ -4,7 +4,10 @@ import { Subject } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
 import { MESSAGES } from '../../src/i18n/messages.ts';
 
-const { TabbyMcpAuditTabComponent } = loadService('src/components/settings/auditTab.component.ts');
+const { TabbyMcpAuditTabComponent } = loadService('src/components/settings/auditTab.component.ts', {
+    '../modal-style': loadService('src/components/modal-style.ts'),
+});
+const { AuditService } = loadService('src/services/audit.service.ts');
 
 function data(page: number, total: number, totalUnfiltered = total) {
     return {
@@ -30,12 +33,19 @@ function fixture() {
     let approved = true;
     const persisted: boolean[] = [];
     const config = {
-        store: { tabbyMcp: {} as { auditLog?: boolean } },
+        store: { tabbyMcp: {} as { auditLog?: boolean; auditRetentionDays?: number } },
         async save() {
             persisted.push(config.store.tabbyMcp.auditLog);
         },
     };
+    const service = new AuditService(config);
+    // 页面测试只记录设置变更，过期文件的删除由临时目录测试覆盖。
+    service.maybePrune = () => false;
     const audit = {
+        get retentionDays() {
+            return service.retentionDays;
+        },
+        saveSettings: (enabled: boolean, days: number) => service.saveSettings(enabled, days),
         changed$: new Subject<void>(),
         //noinspection JSUnusedGlobalSymbols
         readPage: (page, size, filter) =>
@@ -57,7 +67,13 @@ function fixture() {
         toast,
         confirm,
         { run: fn => fn() },
-        {},
+        {
+            open(_template, options) {
+                assert.equal(options.ariaLabelledBy, 'mcp-audit-settings-title');
+                const { promise, resolve, reject } = Promise.withResolvers();
+                return { result: promise, close: resolve, dismiss: reject };
+            },
+        },
         config,
     );
     return {
@@ -110,14 +126,17 @@ test('缺省记录审计日志，日志设置保存原有全局字段并保留�
     requests[0].resolve(data(1, 2));
     await Promise.resolve();
     assert.equal(ui.auditEnabled, true);
-    const toggle = { checked: false };
-    await ui.setAuditEnabled({ target: toggle });
+    ui.openSettings({});
+    assert.equal(ui.draftDays, 30);
+    ui.draftEnabled = false;
+    await ui.saveSettings();
     assert.equal(ui.auditEnabled, false);
     assert.deepEqual(config.store.tabbyMcp, { auditLog: false });
     assert.equal(ui.total, 2);
     assert.equal(clears(), 0);
-    toggle.checked = true;
-    await ui.setAuditEnabled({ target: toggle });
+    ui.openSettings({});
+    ui.draftEnabled = true;
+    await ui.saveSettings();
     assert.deepEqual(persisted, [false, true]);
     assert.equal(ui.auditEnabled, true);
     ui.ngOnDestroy();
@@ -130,12 +149,43 @@ test('审计开关保存失败后恢复旧值及界面状态', async () => {
     config.save = async () => {
         throw new Error('Cannot save');
     };
-    const toggle = { checked: false };
-    await ui.setAuditEnabled({ target: toggle });
+    ui.openSettings({});
+    ui.draftEnabled = false;
+    ui.draftDays = 2;
+    await ui.saveSettings();
     assert.deepEqual(config.store.tabbyMcp, {});
-    assert.equal(toggle.checked, true);
+    assert.equal(ui.draftDays, 2);
+    assert.equal(ui.settingsError, 'Cannot save');
+    assert.ok(ui.settingsDialog);
     assert.equal(ui.auditEnabled, true);
     assert.equal(ui.savingAuditSetting, false);
+    ui.ngOnDestroy();
+});
+
+test('日志设置取消不生效，正整数天数和开关在保存时一次提交，重开显示已保存值', async () => {
+    const { ui, config, persisted } = fixture();
+    ui.openSettings({});
+    ui.draftDays = 7;
+    ui.draftEnabled = false;
+    ui.settingsDialog.dismiss();
+    await Promise.resolve();
+    ui.openSettings({});
+    assert.equal(ui.draftEnabled, true);
+    assert.equal(ui.draftDays, 30);
+    for (const invalid of [null, 0, -1, 1.2, NaN, Infinity]) {
+        ui.draftDays = invalid;
+        await ui.saveSettings();
+        assert.equal(ui.validDays, false);
+    }
+    assert.equal(persisted.length, 0);
+    ui.draftDays = 7;
+    ui.draftEnabled = false;
+    await ui.saveSettings();
+    assert.deepEqual(config.store.tabbyMcp, { auditLog: false, auditRetentionDays: 7 });
+    assert.equal(persisted.length, 1);
+    ui.openSettings({});
+    assert.equal(ui.draftDays, 7);
+    assert.equal(ui.draftEnabled, false);
     ui.ngOnDestroy();
 });
 

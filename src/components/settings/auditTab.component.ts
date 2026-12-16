@@ -4,9 +4,10 @@ import {
     NgZone,
     OnDestroy,
     Output,
+    TemplateRef,
     ViewEncapsulation,
 } from '@angular/core';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { Subscription } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 import { ConfigService } from 'tabby-core';
@@ -15,6 +16,8 @@ import { type AuditRow, AuditService } from '../../services/audit.service';
 import { ConfirmService } from '../../services/confirm.service';
 import { ToastService } from '../../services/toast.service';
 import { t } from '../../i18n/t';
+import { validRetentionDays } from '../../core/audit-retention';
+import { MCP_MODAL_STYLES, mcpModalOptions } from '../modal-style';
 import { MCP_UI_STYLES } from '../shared-ui-styles';
 import { openWhitelistTest } from '../whitelistTestModal.component';
 
@@ -23,34 +26,18 @@ import { openWhitelistTest } from '../whitelistTestModal.component';
     encapsulation: ViewEncapsulation.None,
     styles: [
         MCP_UI_STYLES,
+        MCP_MODAL_STYLES,
         `
             tabby-mcp-audit-tab {
                 display: block;
                 container: mcp-audit-page / inline-size;
             }
-            .mcp-audit-settings {
-                position: relative;
+            .mcp-audit-options .form-control {
+                width: 7rem;
+                font-variant-numeric: tabular-nums;
             }
-            .mcp-audit-settings > summary {
-                list-style: none;
-            }
-            .mcp-audit-settings > summary::-webkit-details-marker {
-                display: none;
-            }
-            .mcp-audit-settings[open] > summary .fa-chevron-down {
-                transform: rotate(180deg);
-            }
-            .mcp-audit-popover {
-                position: absolute;
-                z-index: 3;
-                inset-inline-end: 0;
-                inset-block-start: calc(100% + 6px);
-                width: min(22rem, 100cqi);
-                background: var(--bs-body-bg);
-                border: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.35));
-                border-radius: 8px;
-                padding: 12px;
-                box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+            .mcp-audit-options code {
+                color: inherit;
                 overflow-wrap: anywhere;
             }
             .mcp-audit-bar .mcp-audit-search {
@@ -102,50 +89,102 @@ import { openWhitelistTest } from '../whitelistTestModal.component';
         <header class="mcp-page-head">
             <h2>{{ 'settings.audit' | mcpT }}</h2>
             <div class="mcp-page-actions">
-                <details
-                    class="mcp-audit-settings"
-                    #settings
-                    (keydown.escape)="settings.open = false; settingsTrigger.focus()"
+                <button
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary"
+                    aria-haspopup="dialog"
+                    [disabled]="clearing || savingAuditSetting"
+                    (click)="openSettings(auditSettings)"
                 >
-                    <summary class="btn btn-sm btn-outline-secondary" #settingsTrigger>
-                        <i class="fas fa-gear me-1" aria-hidden="true"></i>
-                        {{ 'audit.settings' | mcpT }}
-                        <i class="fas fa-chevron-down ms-1" aria-hidden="true"></i>
-                    </summary>
-                    <div class="mcp-audit-popover">
-                        <div class="d-flex align-items-center justify-content-between gap-3">
-                            <label for="cmcp-audit" class="form-check-label mcp-pointer">{{
-                                'config.audit' | mcpT
-                            }}</label>
-                            <div class="form-check form-switch mb-0">
-                                <input
-                                    id="cmcp-audit"
-                                    type="checkbox"
-                                    class="form-check-input"
-                                    [checked]="auditEnabled"
-                                    [disabled]="savingAuditSetting"
-                                    (change)="setAuditEnabled($event)"
-                                />
-                            </div>
-                        </div>
-                        <div class="text-muted small mt-2">
-                            {{ 'config.auditHelp' | mcpT: { days: audit.retentionDays } }}
-                            <div class="mt-1">
-                                <code>{{ audit.logPath }}</code>
-                            </div>
-                        </div>
-                        <button
-                            type="button"
-                            class="btn btn-sm btn-outline-danger mt-3"
-                            [disabled]="clearing || !totalUnfiltered"
-                            (click)="clear()"
-                        >
-                            {{ 'audit.clear' | mcpT }}
-                        </button>
-                    </div>
-                </details>
+                    <i class="fas fa-gear me-1" aria-hidden="true"></i>
+                    {{ 'audit.settings' | mcpT }}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-sm btn-outline-danger"
+                    aria-haspopup="dialog"
+                    [disabled]="clearing || savingAuditSetting || !totalUnfiltered"
+                    (click)="clear()"
+                >
+                    <i class="fas fa-trash-can me-1" aria-hidden="true"></i>
+                    {{ 'audit.clear' | mcpT }}
+                </button>
             </div>
         </header>
+
+        <ng-template #auditSettings let-dialog>
+            <div class="modal-header">
+                <h5 class="modal-title fs-6" id="mcp-audit-settings-title">
+                    <i class="fas fa-gear mcp-modal-title-icon" aria-hidden="true"></i>
+                    {{ 'audit.settings' | mcpT }}
+                </h5>
+            </div>
+            <div class="modal-body mcp-audit-options">
+                <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+                    <label class="mb-0" for="cmcp-audit">{{ 'config.audit' | mcpT }}</label>
+                    <div class="form-check form-switch mb-0">
+                        <input
+                            id="cmcp-audit"
+                            type="checkbox"
+                            class="form-check-input"
+                            role="switch"
+                            [(ngModel)]="draftEnabled"
+                            [disabled]="savingAuditSetting"
+                        />
+                    </div>
+                </div>
+                <div class="d-flex align-items-center justify-content-between gap-3">
+                    <label class="mb-0" for="cmcp-audit-days">{{ 'audit.retention' | mcpT }}</label>
+                    <input
+                        id="cmcp-audit-days"
+                        type="number"
+                        min="1"
+                        step="1"
+                        required
+                        ngbAutofocus
+                        aria-describedby="mcp-retention-hint"
+                        [attr.aria-invalid]="!validDays"
+                        class="form-control form-control-sm"
+                        [class.is-invalid]="!validDays"
+                        [(ngModel)]="draftDays"
+                        [disabled]="savingAuditSetting"
+                    />
+                </div>
+                <div
+                    id="mcp-retention-hint"
+                    class="small mt-2"
+                    [class.text-muted]="validDays"
+                    [class.text-danger]="!validDays"
+                >
+                    {{ (validDays ? 'config.auditHelp' : 'audit.invalidDays') | mcpT }}
+                </div>
+                <div class="small border-top mt-3 pt-2">
+                    <div class="text-muted">{{ 'audit.logPath' | mcpT }}</div>
+                    <code>{{ audit.logPath }}</code>
+                </div>
+                <div class="small text-danger mt-2" *ngIf="settingsError" role="alert">
+                    {{ settingsError }}
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button
+                    type="button"
+                    class="btn btn-ghost"
+                    [disabled]="savingAuditSetting"
+                    (click)="dialog.dismiss()"
+                >
+                    {{ 'common.cancel' | mcpT }}
+                </button>
+                <button
+                    type="button"
+                    class="btn btn-primary"
+                    [disabled]="savingAuditSetting || !validDays"
+                    (click)="saveSettings()"
+                >
+                    {{ 'common.save' | mcpT }}
+                </button>
+            </div>
+        </ng-template>
 
         <div class="mcp-audit-bar">
             <ng-container *ngIf="totalUnfiltered || filterQ || filterCaller || filterResult">
@@ -354,6 +393,11 @@ export class TabbyMcpAuditTabComponent implements OnDestroy {
     readError = '';
     clearing = false;
     savingAuditSetting = false;
+    /** 弹窗中的修改只写入草稿，取消时保留持久化配置。 */
+    draftEnabled = true;
+    draftDays: number | null = null;
+    settingsError = '';
+    private settingsDialog?: NgbModalRef;
     readonly pageSizes = [10, 20, 50, 100];
     page = 1;
     pageSize = 10;
@@ -386,6 +430,7 @@ export class TabbyMcpAuditTabComponent implements OnDestroy {
 
     ngOnDestroy(): void {
         this.destroyed = true;
+        this.settingsDialog?.close();
         this.generation++;
         clearTimeout(this.searchTimer);
         this.sub.unsubscribe();
@@ -399,29 +444,40 @@ export class TabbyMcpAuditTabComponent implements OnDestroy {
         return this.config.store.tabbyMcp?.auditLog !== false;
     }
 
-    /** 日志设置直接保存原有全局字段，关闭后保留已有的审计记录。 */
-    async setAuditEnabled(event: Event): Promise<void> {
-        const input = event.target as HTMLInputElement;
-        if (this.savingAuditSetting || input.checked === this.auditEnabled) {
-            input.checked = this.auditEnabled;
-            return;
-        }
-        const settings = (this.config.store.tabbyMcp ??= {});
-        const previous = settings.auditLog;
-        const enabled = input.checked;
+    /** 共用服务层的整数校验，空值和非法输入不可保存。 */
+    get validDays(): boolean {
+        return validRetentionDays(this.draftDays);
+    }
+
+    /** 每次打开都从当前配置初始化，保存期间不允许误关弹窗。 */
+    openSettings(template: TemplateRef<unknown>): void {
+        if (this.settingsDialog || this.clearing) return;
+        this.draftEnabled = this.auditEnabled;
+        this.draftDays = this.audit.retentionDays;
+        this.settingsError = '';
+        const dialog = this.modal.open(template, {
+            ...mcpModalOptions('primary', 'mcp-audit-settings-title'),
+            beforeDismiss: () => !this.savingAuditSetting,
+        });
+        this.settingsDialog = dialog;
+        const release = () => {
+            if (this.settingsDialog === dialog) this.settingsDialog = undefined;
+        };
+        void dialog.result.then(release, release);
+    }
+
+    /** 保存成功后关闭，失败保留草稿，便于用户修正并重试。 */
+    async saveSettings(): Promise<void> {
+        if (!this.settingsDialog || !this.validDays || this.savingAuditSetting) return;
         this.savingAuditSetting = true;
-        settings.auditLog = enabled;
+        this.settingsError = '';
         try {
-            await this.config.save();
+            await this.audit.saveSettings(this.draftEnabled, this.draftDays);
+            this.settingsDialog?.close();
         } catch (error) {
-            if (settings.auditLog === enabled) {
-                if (previous === undefined) delete settings.auditLog;
-                else settings.auditLog = previous;
-            }
-            input.checked = this.auditEnabled;
-            this.toast.error(error instanceof Error ? error.message : String(error));
+            this.settingsError = error instanceof Error ? error.message : String(error);
         } finally {
-            this.zone.run(() => (this.savingAuditSetting = false));
+            this.savingAuditSetting = false;
         }
     }
 
@@ -511,6 +567,7 @@ export class TabbyMcpAuditTabComponent implements OnDestroy {
         }
     }
 
+    /** 使用所有页的未筛选数量再次确认，取消或关闭弹窗都保留日志。 */
     async clear(): Promise<void> {
         if (this.clearing || !this.totalUnfiltered) return;
         this.clearing = true;

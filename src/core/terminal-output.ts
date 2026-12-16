@@ -1,5 +1,7 @@
 import type { ReadCursorFrame } from './read-slice';
 import { ToolError } from './tool-error';
+import { createMatcher } from './terminal-match';
+import type { CommandRange } from './shell-command';
 
 /** 仅依赖 xterm 的公开缓冲区接口，不移动用户的视口、光标或选区。 */
 export interface TerminalBuffer {
@@ -8,7 +10,36 @@ export interface TerminalBuffer {
     baseY: number;
     getLine(
         index: number,
-    ): { isWrapped?: boolean; translateToString(trim: boolean): string } | undefined;
+    ):
+        | {
+              isWrapped?: boolean;
+              translateToString(trim: boolean, start?: number, end?: number): string;
+          }
+        | undefined;
+}
+
+/** 在 xterm 原始列坐标中裁剪首尾，避免宽字符与 JS 字符偏移不一致。 */
+export function bufferRange(buf: TerminalBuffer, range: CommandRange): TerminalBuffer {
+    return {
+        type: buf.type,
+        baseY: Math.max(0, buf.baseY - range.start),
+        length: range.end - range.start,
+        getLine(i: number) {
+            const row = range.start + i;
+            if (row < range.start || row >= range.end) return undefined;
+            const line = buf.getLine(row);
+            if (!line) return undefined;
+            return {
+                isWrapped: i > 0 && line.isWrapped,
+                translateToString: (trim: boolean) =>
+                    line.translateToString(
+                        trim,
+                        i === 0 ? range.startColumn : 0,
+                        row === range.end - 1 ? range.endColumn : undefined,
+                    ),
+            };
+        },
+    };
 }
 
 /** 选区保留缩进和空行，截断时从用户选中的第一行开始返回。 */
@@ -52,11 +83,29 @@ export function searchTerminal(
     buf: TerminalBuffer,
     args: Record<string, unknown>,
     maxLines: number,
+    range?: CommandRange,
 ) {
-    const { keyword, before = 0, after = 0, direction = 'backward', limit = 5 } = args;
-    if (typeof keyword !== 'string' || !keyword.length) {
-        throw new ToolError('invalid_args', 'keyword 必须是非空字符串');
+    const {
+        keyword,
+        patterns,
+        regex = false,
+        ignore_case = false,
+        exclude,
+        count_only = false,
+        before = 0,
+        after = 0,
+        direction = 'backward',
+        limit = 5,
+    } = args;
+    if ((keyword === undefined) === (patterns === undefined) || typeof count_only !== 'boolean') {
+        throw new ToolError(
+            'invalid_args',
+            'keyword 与 patterns 必须且只能提供一项，count_only 必须为布尔值',
+        );
     }
+    const match = createMatcher(keyword !== undefined ? [keyword] : patterns, regex, ignore_case);
+    const skip = exclude === undefined ? undefined : createMatcher(exclude, regex, ignore_case);
+    if (range) buf = bufferRange(buf, range);
     if (direction !== 'backward' && direction !== 'forward') {
         throw new ToolError('invalid_args', 'direction 必须为 backward 或 forward');
     }
@@ -77,62 +126,84 @@ export function searchTerminal(
     const hits: { start: number; end: number; text: string }[] = [];
     let remaining = maxLines;
     let truncated = false;
-    for (const { start, end } of bufferLines(buf, direction === 'backward')) {
-        const text = logicalLine(buf, start, end);
-        if (!text.includes(keyword)) continue;
-        if (hits.length >= limit || !remaining) {
-            truncated = true;
-            break;
+    let count = 0;
+    // 分批处理避免整份历史的字符串副本。每个逻辑行即使命中多个模式也只计一次。
+    const rows = bufferLines(buf, direction === 'backward');
+    search: while (true) {
+        const batch: { start: number; end: number; text: string }[] = [];
+        while (batch.length < 256) {
+            const next = rows.next();
+            if (next.done === true) break;
+            const { start, end } = next.value;
+            batch.push({ start, end, text: logicalLine(buf, start, end) });
         }
-        // 超长逻辑行也按实际占用的缓冲行计费，保留尽可能多的命中区域。
-        if (end - start > remaining) {
-            let first = start;
-            let at = text.indexOf(keyword);
-            while (first < end - remaining) {
-                const width = buf.getLine(first)?.translateToString(false).length ?? 0;
-                if (at < width) break;
-                at -= width;
-                first++;
+        if (!batch.length) break;
+        const texts = batch.map(item => item.text);
+        const found = match(texts);
+        const excluded = skip?.(texts);
+        for (const [index, hit] of found.entries()) {
+            if (!hit || excluded?.[index]) continue;
+            count++;
+            if (count_only) continue;
+            if (hits.length >= limit || !remaining) {
+                truncated = true;
+                break search;
             }
-            hits.push({
-                start: first,
-                end: first + remaining,
-                text: logicalLine(buf, first, first + remaining),
-            });
-            remaining = 0;
-            truncated = true;
-            break;
+            const { start, end } = batch[index];
+            if (end - start > remaining) {
+                // 长行只保留含命中位置的片段，按物理行数计算预算。
+                let first = start;
+                let at = hit.offset;
+                while (first < end - remaining) {
+                    const width = buf.getLine(first)?.translateToString(false).length ?? 0;
+                    if (at < width) break;
+                    at -= width;
+                    first++;
+                }
+                hits.push({
+                    start: first,
+                    end: first + remaining,
+                    text: logicalLine(buf, first, first + remaining),
+                });
+                remaining = 0;
+                truncated = true;
+                break search;
+            }
+            hits.push(batch[index]);
+            remaining -= end - start;
         }
-        hits.push({ start, end, text });
-        remaining -= end - start;
     }
+    const alt_screen = buf.type === 'alternate';
+    if (count_only) return { count, lines_returned: 0, alt_screen };
 
-    // 优先保留命中行，再分配上下文。每次最多读取剩余预算，避免大参数创建巨型数组。
-    const context = (start: number, end: number) => {
+    // 命中行优先。重叠上下文仅归入第一条相关命中，避免重复返回或重复消耗预算。
+    const used = new Set<number>();
+    for (const hit of hits) for (let i = hit.start; i < hit.end; i++) used.add(i);
+    const context = (start: number, end: number, backwards: boolean) => {
         const lines: string[] = [];
-        for (let i = start; i < end; i++) lines.push(buf.getLine(i)?.translateToString(true) ?? '');
-        return lines;
+        for (let j = 0; j < end - start; j++) {
+            const row = backwards ? end - 1 - j : start + j;
+            if (used.has(row)) continue;
+            if (lines.length === remaining) {
+                truncated = true;
+                break;
+            }
+            used.add(row);
+            lines.push(buf.getLine(row)?.translateToString(true) ?? '');
+        }
+        if (backwards) lines.reverse();
+        const excluded = skip?.(lines);
+        const kept = excluded ? lines.filter((_, i) => !excluded[i]) : lines;
+        remaining -= kept.length;
+        return kept;
     };
-    const matches = hits.map(({ start, end, text }) => {
-        const left = Math.min(before, start);
-        const right = Math.min(after, buf.length - end);
-        const takeLeft = Math.min(left, remaining);
-        const takeRight = Math.min(right, remaining - takeLeft);
-        if (takeLeft < left || takeRight < right) truncated = true;
-        remaining -= takeLeft + takeRight;
-        return {
-            line: start + 1,
-            text,
-            before: context(start - takeLeft, start),
-            after: context(end, end + takeRight),
-        };
-    });
-    return {
-        matches,
-        lines_returned: maxLines - remaining,
-        truncated,
-        alt_screen: buf.type === 'alternate',
-    };
+    const matches = hits.map(({ start, end, text }) => ({
+        line: (range?.start ?? 0) + start + 1,
+        text,
+        before: context(Math.max(0, start - before), start, true),
+        after: context(end, Math.min(buf.length, end + after), false),
+    }));
+    return { matches, lines_returned: maxLines - remaining, truncated, alt_screen };
 }
 
 /** 每次等待独立记录屏尾，用稳定行号区分滚动、原地改写和未变化的旧日志。 */

@@ -12,7 +12,6 @@ const { TabbyMcpConfigTabComponent } = loadService(
                 template = metadata.template;
                 return target;
             },
-            ViewChild: () => () => {},
         },
     },
 );
@@ -37,7 +36,6 @@ function settings(initial?: boolean, save: () => Promise<void> = async () => {})
             },
         },
         { error: (message: string) => errors.push(message) },
-        {},
         {
             ask(...args: unknown[]) {
                 prompts.push(args);
@@ -117,31 +115,11 @@ test('等待回车开关位于自动回车下方，显示条件只取决于自�
     assert.equal(s.cfg.waitForEnter, true);
 });
 
-test('全局模型权限先展示，客户端快捷入口只展开网络分组并聚焦监听范围', () => {
-    const s = settings();
-    const details = { open: false };
-    let focused = false;
-    s.page.networkDetails = { nativeElement: details };
-    s.page.networkSelect = {
-        nativeElement: {
-            focus() {
-                focused = details.open;
-            },
-        },
-    };
-
-    const network = template.match(/<details\b[^>]*>/)?.[0] ?? '';
-    assert.match(network, /#networkDetails/);
-    assert.doesNotMatch(network, /\bopen\b/);
+test('模型权限页保留终端与文件传输分组，不重复展示客户端监听范围', () => {
     assert.ok(
         template.indexOf('config.terminalOperations') < template.indexOf('config.fileTransfer'),
     );
-    assert.ok(template.indexOf('config.fileTransfer') < template.indexOf('<details'));
-    assert.doesNotMatch(template, /cmcp-confirm|cmcp-audit/);
-    s.page.showNetworkSettings();
-    assert.equal(details.open, true);
-    assert.equal(focused, true);
-    assert.deepEqual(s.saves, []);
+    assert.doesNotMatch(template, /cmcp-confirm|cmcp-audit|cmcp-bind|httpBindHost|networkDetails/);
 });
 
 test('设置页在确认期间关闭后，先前的弹窗不能再开启权限', async () => {

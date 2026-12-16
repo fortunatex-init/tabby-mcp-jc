@@ -18,6 +18,11 @@ import { CursorService, CURSOR_SERVER_KEY } from '../../clients/cursor.service';
 import { ConfirmService } from '../../services/confirm.service';
 import { ConfigService } from 'tabby-core';
 import { buildRemotePrompt, normalizeMcpHttpUrl } from '../../core/remote-prompt';
+import {
+    DEFAULT_HTTP_BIND_HOST,
+    LAN_HTTP_BIND_HOST,
+    resolveHttpBindHost,
+} from '../../core/http-bind';
 import { maskToken } from '../../core/token-mask';
 import { readTokenMeta } from '../../core/token-meta';
 import { TokenRotationService, RotateResult } from '../../services/token-rotation.service';
@@ -86,10 +91,150 @@ interface ClientOption {
                 flex-wrap: wrap;
                 margin-bottom: 8px;
             }
+            .mcp-access {
+                --access-accent: color-mix(in srgb, #56a8f4 74%, var(--bs-body-color));
+                --access-line: rgba(127, 127, 127, 0.26);
+                --access-inset: var(--bs-body-bg);
+                font-size: 13px;
+            }
+            .mcp-access svg {
+                width: 15px;
+                height: 15px;
+                flex: none;
+                stroke: currentColor;
+                stroke-width: 1.8;
+                fill: none;
+                stroke-linecap: round;
+                stroke-linejoin: round;
+            }
+            .mcp-access-head,
+            .mcp-access-line,
+            .mcp-access-head h3,
+            .mcp-access-controls,
+            .mcp-access-btn,
+            .mcp-token-actions,
+            .mcp-access-note {
+                display: flex;
+                align-items: center;
+                gap: 7px;
+            }
+            .mcp-access-head,
+            .mcp-access-line {
+                flex-wrap: wrap;
+                justify-content: space-between;
+                gap: 9px;
+            }
+            .mcp-access-head {
+                padding: 11px 15px;
+            }
+            .mcp-access-head h3 {
+                margin: 0;
+                font-size: 14px;
+                font-weight: 600;
+            }
+            .mcp-access-head svg {
+                width: 16px;
+                height: 16px;
+                color: var(--access-accent);
+            }
+            .mcp-access-block {
+                padding: 15px;
+                border-top: 1px solid var(--access-line);
+            }
+            .mcp-access .mcp-dim,
+            .mcp-access-note,
+            .mcp-access-btn,
+            .mcp-token-maintenance summary {
+                font-size: 12px;
+            }
+            .mcp-access-controls {
+                min-width: 0;
+                max-width: 100%;
+                gap: 5px;
+                flex-wrap: wrap;
+            }
+            .mcp-access-scope {
+                background: var(--access-inset);
+                border: 1px solid var(--bs-border-color);
+                border-radius: 7px;
+                padding: 2px;
+                gap: 2px;
+            }
+            .mcp-access-btn {
+                justify-content: center;
+                gap: 6px;
+                padding: 5px 9px;
+                border: 1px solid transparent;
+                border-radius: 5px;
+                color: inherit;
+                background: transparent;
+                line-height: 1.45;
+                cursor: pointer;
+            }
+            .mcp-access-scope .mcp-access-btn {
+                flex: auto;
+                padding: 5px 11px;
+            }
+            .mcp-access-btn:disabled {
+                opacity: 0.55;
+                cursor: default;
+            }
+            .mcp-access-btn:focus-visible {
+                outline: 2px solid var(--access-accent);
+                outline-offset: 1px;
+            }
+            .mcp-access-btn:hover:not(:disabled) {
+                background: rgba(127, 127, 127, 0.15);
+            }
+            .mcp-access-scope [aria-pressed='true'] {
+                color: var(--access-accent);
+                font-weight: 600;
+                border-color: color-mix(in srgb, currentColor 50%, transparent);
+                background: color-mix(in srgb, currentColor 15%, transparent);
+            }
+            .mcp-access-note,
+            .mcp-access-controls code,
+            .mcp-access-copy {
+                background: var(--access-inset);
+                border: 1px solid var(--access-line);
+                border-radius: 6px;
+            }
+            .mcp-access-note {
+                margin-top: 12px;
+                padding: 9px 11px;
+                align-items: flex-start;
+                color: color-mix(in srgb, var(--bs-body-color) 80%, transparent);
+                overflow-wrap: anywhere;
+            }
+            .mcp-access-note svg {
+                margin-top: 1px;
+            }
+            .mcp-access-note.lan {
+                color: color-mix(in srgb, #efa922 62%, var(--bs-body-color));
+                background: color-mix(in srgb, #c79417 10%, var(--access-inset));
+                border-color: rgba(201, 145, 15, 0.43);
+            }
+            .mcp-access-controls code {
+                min-width: 0;
+                flex: 1 1 165px;
+                padding: 6px 10px;
+                font-size: 12px;
+                letter-spacing: 0.3px;
+                white-space: normal;
+                overflow-wrap: anywhere;
+                color: inherit;
+            }
+            .mcp-token-actions {
+                gap: 5px;
+                margin-left: auto;
+                flex-wrap: wrap;
+            }
             .mcp-token-maintenance {
-                flex-basis: 100%;
-                border-top: 1px solid var(--bs-border-color);
-                padding-top: 8px;
+                margin-top: 10px;
+            }
+            .mcp-token-maintenance summary {
+                width: fit-content;
+                opacity: 0.8;
             }
             .mcp-client-pills {
                 display: flex;
@@ -286,7 +431,11 @@ interface ClientOption {
 
             <div class="mcp-remote-listener small">
                 <span class="mcp-dim">{{ 'clients.bindReadonly' | mcpT }} · {{ bindSummary }}</span>
-                <button type="button" class="btn btn-ghost btn-sm" (click)="openConfig.emit()">
+                <button
+                    type="button"
+                    class="btn btn-ghost btn-sm"
+                    (click)="focusBindScope(scopeButtons)"
+                >
                     {{ 'clients.viewBindScope' | mcpT }}
                 </button>
             </div>
@@ -376,46 +525,156 @@ interface ClientOption {
             }}</pre>
         </div>
 
-        <div class="mcp-token-band mt-3">
-            <div class="flex-grow-1 min-w-0">
-                <div class="lab">{{ 'clients.credentials' | mcpT }}</div>
-                <code class="px-2 py-1 rounded border mcp-code-chip">{{ tokenPreview }}</code>
-            </div>
-            <div class="mcp-client-actions">
-                <button
-                    class="btn btn-ghost btn-sm"
-                    type="button"
-                    (click)="tokenRevealed = !tokenRevealed"
-                >
-                    {{ tokenRevealed ? ('common.hide' | mcpT) : ('common.show' | mcpT) }}
-                </button>
-                <button
-                    class="btn btn-primary btn-sm"
-                    type="button"
-                    (click)="copyToken()"
-                    [disabled]="!hasToken"
-                >
-                    {{ 'common.copy' | mcpT }}
-                </button>
-            </div>
-            <details class="mcp-token-maintenance">
-                <summary class="mcp-details-summary">
-                    {{ 'clients.manageCredentials' | mcpT }}
-                </summary>
-                <p class="small mcp-dim mt-2 mb-2">{{ 'clients.tokenHelp' | mcpT }}</p>
-                <button
-                    class="btn btn-outline-danger btn-sm"
-                    type="button"
-                    (click)="rotateToken()"
-                    [disabled]="rotating || !hasToken"
-                >
-                    {{ rotating ? ('clients.resetting' | mcpT) : ('clients.resetToken' | mcpT) }}
-                </button>
-                <div class="small mcp-dim mt-2" *ngIf="lastRotatedLabel as when">
-                    {{ 'clients.lastReset' | mcpT: { when: when } }}
+        <section class="mcp-cfg-section mcp-access mt-3 mb-0" aria-labelledby="mcp-access-title">
+            <header class="mcp-access-head">
+                <h3 id="mcp-access-title">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 2 4 5v6c0 5 3 9 8 11 5-2 8-6 8-11V5z M9 12l2 2 4-4" />
+                    </svg>
+                    {{ 'clients.networkCredentials' | mcpT }}
+                </h3>
+                <span class="mcp-dim">{{ 'clients.sharedAccess' | mcpT }}</span>
+            </header>
+            <div class="mcp-access-block">
+                <div class="mcp-access-line">
+                    <div>
+                        <strong id="cmcp-bind-label">{{ 'clients.bindAddress' | mcpT }}</strong>
+                        <div class="mcp-dim" id="cmcp-bind-help" aria-live="polite">
+                            {{
+                                (bindingPending ? 'clients.rebindHttp' : 'clients.bindHelp') | mcpT
+                            }}
+                        </div>
+                    </div>
+                    <div
+                        #scopeButtons
+                        class="mcp-access-controls mcp-access-scope"
+                        role="group"
+                        aria-labelledby="cmcp-bind-label"
+                        aria-describedby="cmcp-bind-help cmcp-bind-status"
+                        [attr.aria-busy]="bindingPending"
+                    >
+                        <button
+                            type="button"
+                            class="mcp-access-btn"
+                            [attr.aria-pressed]="httpBindHost === localHost"
+                            [disabled]="bindingPending"
+                            (click)="setBindHost(localHost)"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="2" y="3" width="20" height="14" rx="2" />
+                                <path d="M12 17v4 M8 21h8" />
+                            </svg>
+                            {{ 'clients.bindLoopback' | mcpT }}
+                        </button>
+                        <button
+                            type="button"
+                            class="mcp-access-btn"
+                            [attr.aria-pressed]="httpBindHost === lanHost"
+                            [disabled]="bindingPending"
+                            (click)="setBindHost(lanHost)"
+                        >
+                            <svg viewBox="0 0 24 24" aria-hidden="true">
+                                <rect x="9" y="2" width="6" height="6" rx="1" />
+                                <rect x="2" y="16" width="6" height="6" rx="1" />
+                                <rect x="16" y="16" width="6" height="6" rx="1" />
+                                <path d="M12 8v4 M5 16v-4h14v4" />
+                            </svg>
+                            {{ 'clients.bindLan' | mcpT }}
+                        </button>
+                    </div>
                 </div>
-            </details>
-        </div>
+                <div id="cmcp-bind-status" role="status">
+                    <div class="mcp-access-note" [class.lan]="liveBindHost === lanHost">
+                        <svg
+                            *ngIf="liveBindHost === lanHost"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                        >
+                            <path
+                                d="M10.3 4a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3z M12 9v4 M12 17h.01"
+                            />
+                        </svg>
+                        <svg
+                            *ngIf="liveBindHost === localHost"
+                            viewBox="0 0 24 24"
+                            aria-hidden="true"
+                        >
+                            <rect x="4" y="10" width="16" height="11" rx="2" />
+                            <path d="M7 10V7a5 5 0 0 1 10 0v3 M12 14v3" />
+                        </svg>
+                        {{ bindNotice }}
+                    </div>
+                    <div
+                        class="mcp-dim mt-2"
+                        *ngIf="httpBindHost !== httpProcess.configuredBindHost"
+                    >
+                        {{
+                            'clients.bindEnvOverride'
+                                | mcpT: { host: httpProcess.configuredBindHost }
+                        }}
+                    </div>
+                </div>
+            </div>
+            <div class="mcp-access-block">
+                <div class="mcp-access-line">
+                    <div>
+                        <strong>{{ 'clients.credentials' | mcpT }}</strong>
+                        <div class="mcp-dim">Bearer Token</div>
+                    </div>
+                    <div class="mcp-access-controls">
+                        <code class="mcp-mono">{{ tokenPreview }}</code>
+                        <div class="mcp-token-actions">
+                            <button
+                                type="button"
+                                class="mcp-access-btn"
+                                (click)="tokenRevealed = !tokenRevealed"
+                                [disabled]="!hasToken"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <path d="M2 12Q12 -4 22 12Q12 28 2 12Z" />
+                                    <circle cx="12" cy="12" r="3" />
+                                    <path *ngIf="tokenRevealed" d="M3 3l18 18" />
+                                </svg>
+                                {{ (tokenRevealed ? 'common.hide' : 'common.show') | mcpT }}
+                            </button>
+                            <button
+                                type="button"
+                                class="mcp-access-btn mcp-access-copy"
+                                (click)="copyToken()"
+                                [disabled]="!hasToken"
+                            >
+                                <svg viewBox="0 0 24 24" aria-hidden="true">
+                                    <rect x="8" y="8" width="13" height="13" rx="2" />
+                                    <path
+                                        d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"
+                                    />
+                                </svg>
+                                {{ 'common.copy' | mcpT }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <details class="mcp-token-maintenance">
+                    <summary class="mcp-details-summary">
+                        {{ 'clients.manageCredentials' | mcpT }}
+                    </summary>
+                    <p class="small mcp-dim mt-2 mb-2">{{ 'clients.tokenHelp' | mcpT }}</p>
+                    <button
+                        class="btn btn-outline-danger btn-sm"
+                        type="button"
+                        (click)="rotateToken()"
+                        [disabled]="rotating || !hasToken"
+                    >
+                        {{
+                            rotating ? ('clients.resetting' | mcpT) : ('clients.resetToken' | mcpT)
+                        }}
+                    </button>
+                    <div class="small mcp-dim mt-2" *ngIf="lastRotatedLabel as when">
+                        {{ 'clients.lastReset' | mcpT: { when: when } }}
+                    </div>
+                </details>
+            </div>
+        </section>
         <div class="alert alert-info small mt-2 mb-0" *ngIf="rotateResult">
             <div class="mcp-reset-summary">
                 <strong>{{ 'clients.resetResult' | mcpT }}</strong
@@ -473,7 +732,11 @@ interface ClientOption {
 })
 export class TabbyMcpClientsTabComponent implements OnDestroy {
     @Output() changed = new EventEmitter<void>();
-    @Output() openConfig = new EventEmitter<void>();
+
+    /** 两个选项共用服务端的监听地址，切换期间禁止重复提交。 */
+    readonly localHost = DEFAULT_HTTP_BIND_HOST;
+    readonly lanHost = LAN_HTTP_BIND_HOST;
+    bindingPending = false;
 
     /** 初次打开时选中导航首项，后续切换由用户控制。 */
     clientPill: ClientPill = 'codex';
@@ -508,7 +771,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         private rotation: TokenRotationService,
         private mcp: McpServerService,
         private control: McpControlService,
-        private httpProcess: HttpProcessService,
+        public readonly httpProcess: HttpProcessService,
         private audit: AuditService,
         private zone: NgZone,
     ) {
@@ -822,6 +1085,52 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
         }
     }
 
+    /** “其他客户端”保留当前的地址输入，并就地定位到选中的监听范围。 */
+    focusBindScope(group: HTMLElement): void {
+        group.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus();
+    }
+
+    /** 按钮反映已选配置，提示单独反映 HTTP 入口已确认的监听状态。 */
+    get httpBindHost(): string {
+        return resolveHttpBindHost(null, this.config.store.tabbyMcp?.httpBindHost);
+    }
+
+    /** 共享入口尚未确认绑定时不推断为本机监听。 */
+    get liveBindHost(): string | null {
+        return this.httpProcess.liveBindHost;
+    }
+
+    /** 环境变量或另一个窗口可能让实际监听与当前选项不同。 */
+    get bindNotice(): string {
+        if (this.liveBindHost === this.lanHost) return t('clients.lanWarning');
+        if (this.liveBindHost === this.localHost) return t('clients.loopbackNote');
+        return t('clients.awaitingBind');
+    }
+
+    /** 保存失败时恢复先前选择。保存成功后由共享 HTTP 入口确认是否切换完成。 */
+    async setBindHost(
+        host: typeof DEFAULT_HTTP_BIND_HOST | typeof LAN_HTTP_BIND_HOST,
+    ): Promise<void> {
+        if (this.bindingPending || host === this.httpBindHost) return;
+        const cfg = this.config.store.tabbyMcp;
+        const previous = cfg.httpBindHost;
+        this.bindingPending = true;
+        try {
+            cfg.httpBindHost = host;
+            try {
+                await this.config.save();
+            } catch (error) {
+                cfg.httpBindHost = previous;
+                throw error;
+            }
+            await this.httpProcess.waitForConfiguredBinding();
+        } catch (error) {
+            this.toast.error(error instanceof Error ? error.message : String(error));
+        } finally {
+            this.bindingPending = false;
+        }
+    }
+
     get hasToken(): boolean {
         return !!this.tokenPlain;
     }
@@ -833,7 +1142,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     get tokenPreview(): string {
         const token = this.tokenPlain;
         if (!token) return t('clients.noTokenYet');
-        return this.tokenRevealed ? token : maskToken(token);
+        return this.tokenRevealed ? token : maskToken(token, '••••••••••••');
     }
 
     get lastRotatedLabel(): string {
@@ -871,7 +1180,7 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
 
     /** 根据当前窗口经验证的实际监听地址判断，配置值可能被环境变量覆盖。 */
     get lanAddressBlocked(): boolean {
-        return this.addressKind.startsWith('lan:') && this.httpProcess.liveBindHost === '127.0.0.1';
+        return this.addressKind.startsWith('lan:') && this.liveBindHost === this.localHost;
     }
 
     get otherAvailable(): boolean {
@@ -919,9 +1228,9 @@ export class TabbyMcpClientsTabComponent implements OnDestroy {
     }
 
     get bindSummary(): string {
-        const host = this.httpProcess.liveBindHost;
+        const host = this.liveBindHost;
         if (!host) return t('clients.bindUnknown');
-        return t(host === '0.0.0.0' ? 'clients.bindSummaryLan' : 'clients.bindSummaryLoopback', {
+        return t(host === this.lanHost ? 'clients.bindSummaryLan' : 'clients.bindSummaryLoopback', {
             port: this.httpPort,
         });
     }

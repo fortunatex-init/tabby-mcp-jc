@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'crypto';
 import { getStateDir } from './paths';
 import { BASE_SKILL_CONTENT, BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 import { withCleanup } from './async-cleanup';
+import { withSkillLock } from './skill-lock';
 
 const io = fs.promises;
 
@@ -490,77 +491,19 @@ export class SkillStore {
         }
     }
 
-    /** 先完整写入候选锁，再原子发布硬链接，避免进程在写 PID 前退出留下空锁。 */
+    /** 所有写入在独占锁内再次检查修订，避免两个窗口同时覆盖同一份技能。 */
     private async mutate<T>(operation: () => Promise<T>, assertActive?: () => void): Promise<T> {
         return this.checked(async () => {
             await io.mkdir(this.stateDir, { recursive: true });
-            const token = randomUUID();
-            const candidate = path.join(
-                this.stateDir,
-                '.skills-lock-' + process.pid + '-' + token + '.tmp',
-            );
-            let acquired = false;
-            return withCleanup(
+            return withSkillLock(
+                this.lockPath,
                 async () => {
-                    await io.writeFile(candidate, JSON.stringify({ pid: process.pid, token }), {
-                        flag: 'wx',
-                        mode: 0o600,
-                    });
-                    for (;;) {
-                        assertActive?.();
-                        try {
-                            await io.link(candidate, this.lockPath);
-                            acquired = true;
-                            break;
-                        } catch (error: any) {
-                            if (error.code !== 'EEXIST') throw error;
-                            await this.clearAbandonedLock();
-                            await new Promise(resolve => setTimeout(resolve, 25));
-                        }
-                    }
-                    assertActive?.();
                     await this.ensureRoot();
-                    return await operation();
+                    return operation();
                 },
-                () =>
-                    withCleanup(
-                        async () => {
-                            if (!acquired) return;
-                            try {
-                                const lock = JSON.parse(await io.readFile(this.lockPath, 'utf8'));
-                                if (lock.token === token) await io.unlink(this.lockPath);
-                            } catch (error) {
-                                if (!missing(error)) throw error;
-                            }
-                        },
-                        () => unlinkIfPresent(candidate),
-                    ),
+                assertActive,
             );
         });
-    }
-
-    /** PID 探测失败为 EPERM 时视为活进程，不能抢占其锁。 */
-    private async clearAbandonedLock(): Promise<void> {
-        try {
-            const content = await io.readFile(this.lockPath, 'utf8');
-            let lock: { pid: number; token: string };
-            try {
-                lock = JSON.parse(content);
-            } catch {
-                return;
-            }
-            if (!Number.isSafeInteger(lock.pid) || lock.pid <= 0) return;
-            try {
-                process.kill(lock.pid, 0);
-                return;
-            } catch (error: any) {
-                if (error.code !== 'ESRCH') return;
-            }
-            if ((await io.readFile(this.lockPath, 'utf8')) === content)
-                await io.unlink(this.lockPath);
-        } catch (error) {
-            if (!missing(error)) throw error;
-        }
     }
 
     /** 统一接受相对路径；禁止绝对路径、父级跳转和 Windows 备用数据流。 */

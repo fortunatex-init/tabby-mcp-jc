@@ -1,6 +1,6 @@
 import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 
-export const VERSION = '0.7.1';
+export const VERSION = '0.7.2';
 
 function sparkIcon(stroke: string): string {
     const svg =
@@ -42,6 +42,9 @@ Tabby 在实际写入时检查全局自动回车权限。权限关闭时只填�
 4. await_enter 返回 timed_out: true / submitted: false 时可以继续等待，不要重新写入命令
 5. write_terminal 返回 submitted: true 时，回车已发送。读取权限开启时用 read_terminal 查看结果，或用 await_output 等待指定输出。提交、文本匹配和输出静默都不能证明命令成功
 6. 用 search_terminal 搜索保留的历史，用 read_selection 读取用户选中的内容。没有选区时请用户重新选择
+
+list_tabs 的 connected、pending_input 和 ai_activity 分别反映连接、未提交输入和活动调用。open_tab 可传 reconnect_if_disconnected、wait_until_connected，遇到 auth_required 请用户在 Tabby 中认证。
+write_terminal 可传 wait 对象，只有实际提交且获准读取后才等待。wait.condition 或 await_output.condition 为 exit 时等待 Shell 报告结束，exit_code 为 null 表示未知。已提交的命令超时或等待中断后不要重发。可用 read_terminal 的 source: "last_command" 查看最近命令的输出。search_terminal 支持 patterns、exclude、ignore_case、count_only。
 
 支持原生重连的标签页断线后，可用 reconnect_tab(tab_id) 恢复连接。Tabby 可能弹出身份验证提示。收到 reconnect_failed 时请查看 Tabby 中的连接提示。
 

@@ -25,7 +25,6 @@ import { VERSION } from '../../core/server-info';
 import { t } from '../../i18n/t';
 import { MCP_UI_STYLES } from '../shared-ui-styles';
 import { configuredWhitelist } from '../whitelistRuleModal.component';
-import type { TabbyMcpConfigTabComponent } from './configTab.component';
 import { TabbyMcpSkillsTabComponent } from './skillsTab.component';
 
 const SETTINGS_TABS = [
@@ -169,7 +168,7 @@ type TabId = (typeof SETTINGS_TABS)[number]['id'];
                         <span
                             class="mcp-chip lan"
                             *ngIf="lanExposed"
-                            [attr.title]="'config.lanWarning' | mcpT"
+                            [attr.title]="'clients.lanWarning' | mcpT"
                         >
                             <i class="fas fa-network-wired" aria-hidden="true"></i
                             >{{ 'settings.lanChip' | mcpT }}
@@ -226,11 +225,10 @@ type TabId = (typeof SETTINGS_TABS)[number]['id'];
             [hidden]="tab !== item.id"
         >
             <ng-container *ngIf="tab === item.id" [ngSwitch]="tab">
-                <tabby-mcp-config-tab *ngSwitchCase="'config'" #mcpConfig></tabby-mcp-config-tab>
+                <tabby-mcp-config-tab *ngSwitchCase="'config'"></tabby-mcp-config-tab>
                 <tabby-mcp-clients-tab
                     *ngSwitchCase="'clients'"
                     (changed)="refreshBadges()"
-                    (openConfig)="openNetworkSettings()"
                 ></tabby-mcp-clients-tab>
                 <tabby-mcp-skills-tab *ngSwitchCase="'skills'"></tabby-mcp-skills-tab>
                 <tabby-mcp-whitelist-tab *ngSwitchCase="'whitelist'"></tabby-mcp-whitelist-tab>
@@ -257,16 +255,6 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
     @ViewChild(TabbyMcpSkillsTabComponent) skillsTab?: TabbyMcpSkillsTabComponent;
     private tabChangePending = false;
     private destroyed = false;
-    /** 客户端发出的导航请求由新建的配置组件消费。 */
-    private openNetworkOnRender = false;
-
-    @ViewChild('mcpConfig') set configView(page: TabbyMcpConfigTabComponent | undefined) {
-        if (!page || !this.openNetworkOnRender) return;
-        this.openNetworkOnRender = false;
-        queueMicrotask(() => {
-            if (!this.destroyed && this.tab === 'config') page.showNetworkSettings();
-        });
-    }
 
     constructor(
         private config: ConfigService,
@@ -393,12 +381,6 @@ export class TabbyMcpSettingsTabComponent implements OnDestroy {
         event.preventDefault();
         await this.setTab(this.tabs[next].id);
         navigation.querySelector<HTMLElement>('#mcp-tab-' + this.tab)?.focus();
-    }
-
-    /** 从接入卡片直接展开配置区的监听控件。 */
-    openNetworkSettings(): void {
-        this.openNetworkOnRender = true;
-        void this.setTab('config');
     }
 
     togglePause(): void {

@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.7.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -34,7 +34,7 @@
 更新前，原来的 `node dist/shim.js` 配置仍可用。新版将启动程序放在插件数据目录的 `bin` 下，后续重启 Tabby 时自动更新程序，无需再次改写 Claude 配置。
 先启动 Tabby 并确认 HTTP 入口运行正常，再连接 Claude。服务重启或工具列表变化后，可在 Claude 重新连接 MCP。
 
-HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用状态面板显示的实际地址。同一配置的多个窗口共用监听。在 **配置 → 高级网络** 中可调整监听范围。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
+HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用状态面板显示的实际地址。同一配置的多个窗口共用监听。在 **客户端 → 网络与访问凭证** 中可以切换「仅本机」和「局域网」，也可以查看、复制或重置共用的 Bearer Token。切换监听范围会重启 HTTP 入口，本机客户端仍使用 `127.0.0.1`。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
 
 ## MCP 工具
 
@@ -81,12 +81,49 @@ AI 操作期间，标签标题右侧会显示操作图标。青绿色屏幕表�
 
 `patterns` 默认逐行匹配正则，传 `regex: false` 可按字面匹配。先检查最近一次写入行之后的输出，写入位置已失效或未写入时只等新内容。命中返回 `matched_pattern`，默认 30 秒超时，超时返回 `timed_out: true`。省略 `patterns` 默认等待新输出，也可以指定 `condition` 为 `idle`（默认静默 1000 毫秒，可传 `idle_ms`）、`disconnected` 或 `alt_screen_exit`。等待回车仍用 `await_enter`。输出匹配或静默均不能证明命令已执行成功。
 
+### 连接状态、读取范围与命令退出码
+
+- `list_tabs` 返回配置 ID、分组、`connected` 和 `pending_input`。`ai_activity` 给出客户端、读写方向和持续时间，其他并发调用列在 `concurrent`，空闲时为 `null`。
+- `open_tab` 优先复用在线标签。可传 `reconnect_if_disconnected: true` 重连已断线的旧标签，或传 `wait_until_connected: true` 等待连接。两项默认都关闭。等待连接或重连时 `timeout` 默认 30 秒，超时保留标签。检测到交互认证时返回 `auth_required`，请在 Tabby 中处理。
+- `read_terminal.source` 默认 `auto` 保持原有行为。可选 `screen` 读可见区、`scrollback` 读历史尾部、`selection` 读选区、`incremental` 配合 `cursor` 增量读取、`last_command` 读取最近命令的输出。最后一种优先使用 Shell 标记，缺少标记时从最近一次写入行及其折行之后读取，可能包含后续提示符。位置失效时返回 `command_unavailable`。
+- `search_terminal` 使用 `keyword` 或 `patterns` 数组，支持 `regex`、`ignore_case` 和排除数组 `exclude`。`scope` 可取 `scrollback`（默认）、`screen` 或 `last_command`。重叠上下文会去重。`count_only: true` 仅返回命中逻辑行总数，不返回正文。
+
+`write_terminal` 可传 `wait` 对象，参数与 `await_output` 一致。省略 `wait` 或指定 `condition: "none"` 时立即返回。传入 `patterns` 时默认等待命中。以下请求会在实际提交且允许读取后等待退出。
+
+```json
+{
+  "tab_id": "1234:tab-1",
+  "text": "pnpm build",
+  "explanation": "构建项目并检查编译结果",
+  "submit": true,
+  "wait": {
+    "condition": "exit",
+    "timeout": 60,
+    "include_output": true,
+    "lines": 30
+  }
+}
+```
+
+未自动提交时返回 `awaiting_enter`，仍用 `await_enter` 等用户按回车。已提交且禁止读取时返回 `read_disabled`。等待超时或中断后先检查 `submitted`，已提交的命令不要重发，可用 `await_output` 继续等。
+
+`exit` 依赖 [Shell 集成标记](https://code.visualstudio.com/docs/terminal/shell-integration#_supported-escape-sequences) OSC 133 或 633。插件监听同一会话中的 C、D 标记，返回 `completed`、`exit_code` 和 `duration_ms`，不会改写命令或配置 Shell。无标记时等待至超时，缺失退出码时 `exit_code` 为 `null`。终端程序也能发出这类标记，请结合输出核对重要操作的结果。
+
+如果 Debian 的交互式 SSH 会话使用 Bash 4.4 或以上版本，却没有上报命令结束状态，可以先备份 `~/.bashrc`，再在末尾加入以下片段并重新登录。它仅在 `PS0` 和 `PROMPT_COMMAND` 都为空时启用。若已有其他 Shell 集成，请保留现有钩子。
+
+```bash
+if [[ $- == *i* && -n ${SSH_TTY-} && -z ${PS0-} && -z ${PROMPT_COMMAND[*]-} ]]; then
+    PS0='\[\e]133;C\a\]'
+    PROMPT_COMMAND='printf "\033]133;D;%d\007" "$?"'
+fi
+```
+
 ### 终端与文件权限
 
 在 **配置 → 模型权限** 中按需开启读取终端、等待回车、自动按回车、上传文件或下载文件。这些权限是全局设置，对所有标签页生效，默认均关闭。单次读取行数默认上限为
 200。插件设置保存在 Tabby 的 `config.yaml` 中，节点为 `tabbyMcp`。
 
-![模型权限按终端操作和文件传输分组，下方可展开高级网络](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/permissions.png)
+![模型权限按终端操作和文件传输分组](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/permissions.png)
 
 `write_terminal` 省略 `submit` 或传 `false` 时只填入命令。启用等待回车后，智能体可以用 `await_enter` 等待你核对并按回车。打开
 **允许模型自动按回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。实际写入时权限关闭的话，工具只填入命令，由你按回车。
@@ -133,7 +170,9 @@ Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板�
 
 ### 审计日志
 
-**日志** 显示执行时间、来源、工具、命令和结果。时间按本机时区显示，格式为 `yyyy-MM-dd HH:mm:ss`。记录按执行时间从新到旧排列，默认每页 10 条，可切换为 20、50 或 100 条，并按关键词、来源和结果筛选。点击写入命令旁的 **测试白名单**，弹窗会带入原命令并按当前规则匹配。关闭弹窗后可继续查看原来的页码和筛选结果。在 **日志 → 日志设置** 中可以切换审计记录并查看文件路径与保留期限。
+**日志** 显示执行时间、来源、工具、命令和结果。时间按本机时区显示，格式为 `yyyy-MM-dd HH:mm:ss`。记录按执行时间从新到旧排列，默认每页 10 条，可切换为 20、50 或 100 条，并按关键词、来源和结果筛选。点击写入命令旁的 **测试白名单**，弹窗会带入原命令并按当前规则匹配。关闭弹窗后可继续查看原来的页码和筛选结果。
+
+**日志设置** 弹窗可以开关审计记录、查看文件路径和设置日志保留天数。默认保留 30 天，今天计入天数。保存新的保留期后立即清理过期日志。旁边的 **清空全部日志** 会弹窗确认，确认后删除全部日志，包括其他页和被筛选隐藏的记录。
 
 ![分页日志，显示完整执行时间、来源和结果筛选，以及测试白名单入口](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/logs.png)
 

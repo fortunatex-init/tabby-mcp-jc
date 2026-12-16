@@ -338,7 +338,12 @@ async function listAcrossWindows(
     if (key === 'profiles') {
         for (const profile of items) {
             const previous = profiles.get(profile.id);
-            if (!previous || (!previous.opened && profile.opened))
+            // 同配置在多个窗口打开时，优先使用在线会话，避免误重连另一窗口。
+            if (
+                !previous ||
+                (!previous.opened && profile.opened) ||
+                (!previous.connected && profile.connected)
+            )
                 profiles.set(profile.id, profile);
         }
     }

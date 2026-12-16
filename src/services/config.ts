@@ -4,6 +4,7 @@ import { ConfigProvider } from 'tabby-core';
 
 import { DEFAULT_WHITELIST } from '../core/whitelist';
 import { DEFAULT_CONFIRM_NON_WHITELISTED } from '../core/confirm-non-whitelisted';
+import { DEFAULT_AUDIT_RETENTION_DAYS } from '../core/audit-retention';
 
 export {
     isConfirmNonWhitelisted,
@@ -16,6 +17,9 @@ export interface TabbyMcpConfig {
     confirmNonWhitelisted: boolean;
 
     auditLog: boolean;
+
+    /** 按本地自然日保留审计日志，今天计入天数。 */
+    auditRetentionDays: number;
 
     allowReadTerminal: boolean;
 
@@ -50,6 +54,7 @@ export class TabbyMcpConfigProvider extends ConfigProvider {
             confirmNonWhitelisted: DEFAULT_CONFIRM_NON_WHITELISTED,
 
             auditLog: true,
+            auditRetentionDays: DEFAULT_AUDIT_RETENTION_DAYS,
 
             allowReadTerminal: false,
             allowAutoEnter: false,
