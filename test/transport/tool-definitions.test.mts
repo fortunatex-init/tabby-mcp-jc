@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { marked } from 'marked';
+import { prepareOutputWait } from '../../src/core/await-output.ts';
+import { searchTerminal } from '../../src/core/terminal-output.ts';
 import { TOOL_DEFINITIONS } from '../../src/core/tool-definitions.ts';
 import { SERVER_INSTRUCTIONS } from '../../src/core/server-info.ts';
 import { BASE_SKILL_CONTENT } from '../../src/core/base-skill.ts';
@@ -205,4 +208,71 @@ test('read_terminal 描述写明写入锚点 / 末尾 N 行兜底', () => {
 test('await_enter include_output 描述与 read_terminal 同源逻辑', () => {
     const d = byName('await_enter').inputSchema.properties.include_output.description;
     assert.ok(d.includes('read_terminal') || d.includes('锚点'));
+});
+
+test('指南的选用表覆盖当前客户端的全部工具', () => {
+    const table = marked.lexer(BASE_SKILL_CONTENT).find(token => token.type === 'table');
+    assert.ok(table);
+    const choices = table.rows.map(row => row[1].text).join(' ');
+    for (const { name } of TOOL_DEFINITIONS) {
+        assert.ok(choices.includes('`' + name + '`'), name);
+    }
+});
+
+test('指南示例使用已声明的参数，并按真实的等待和搜索规则区分成功与失败', () => {
+    const examples = marked
+        .lexer(BASE_SKILL_CONTENT)
+        .filter(token => token.type === 'code' && token.lang === 'json')
+        .map(token => JSON.parse(token.text));
+    const names = ['write_terminal', 'search_terminal', 'await_output'];
+    assert.equal(examples.length, names.length);
+    for (const [index, args] of examples.entries()) {
+        const { properties, required } = byName(names[index]).inputSchema;
+        for (const key of required) assert.ok(Object.hasOwn(args, key), key);
+        for (const key of Object.keys(args)) assert.ok(Object.hasOwn(properties, key), key);
+    }
+
+    const [build, search, watch] = examples;
+    const wait = byName('write_terminal').inputSchema.properties.wait;
+    for (const key of Object.keys(build.wait)) assert.ok(Object.hasOwn(wait.properties, key), key);
+    assert.equal(build.submit, true);
+    assert.equal(prepareOutputWait(build.wait, true).condition, 'exit');
+
+    const lines = ['Found 0 errors.', 'Found 10 errors.'];
+    const result = searchTerminal(
+        {
+            type: 'normal',
+            baseY: 0,
+            length: lines.length,
+            getLine: index => ({ translateToString: () => lines[index] }),
+        },
+        search,
+        10,
+    );
+    assert.equal(search.scope, 'last_command');
+    assert.deepEqual(
+        result.matches.map(hit => hit.text),
+        ['Found 10 errors.'],
+    );
+
+    const output = prepareOutputWait(watch);
+    assert.equal(output.condition, 'match');
+    const signals = ['Application started', 'Startup failed'];
+    assert.deepEqual(
+        output.match(signals).map(hit => hit.pattern),
+        signals,
+    );
+});
+
+test('初始化指令、指南和等待工具都说明未知退出码及等待中断后的处理', () => {
+    for (const text of [
+        SERVER_INSTRUCTIONS,
+        BASE_SKILL_CONTENT,
+        byName('await_output').description,
+    ]) {
+        assert.match(text, /exit_code.*null.*未知/);
+        assert.match(text, /不要重发/);
+        assert.match(text, /superseded/);
+        assert.match(text, /matched_pattern/);
+    }
 });
