@@ -11,7 +11,9 @@ function header() {
         nextElementSibling: undefined as any,
         after(badge: any) {
             this.nextElementSibling = badge;
+            badge.isConnected = true;
             badge.remove = () => {
+                badge.isConnected = false;
                 this.nextElementSibling = undefined;
             };
         },
@@ -25,13 +27,14 @@ function header() {
 }
 
 test('分屏和并发读写共用一个星光终端，悬停区分操作，长任务持续显示且不替换原图标', t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    t.mock.method(performance, 'now', () => Date.now());
     const headers = [header(), header()];
     const paint = () => t.mock.timers.tick(1);
     let style: any;
     let backgroundColor = 'rgb(25, 25, 25)';
     Object.assign(globalThis, {
-        getComputedStyle: () => ({ backgroundColor }),
+        getComputedStyle: () => ({ backgroundColor, opacity: '0.78' }),
         document: {
             head: {
                 appendChild(sheet: any) {
@@ -40,13 +43,25 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
             },
             querySelectorAll: () => headers,
             createElement: () => ({
-                style: {},
+                style: {
+                    setProperty(key: string, value: string) {
+                        this[key] = value;
+                    },
+                },
+                fade: { animationName: 'tabby-mcp-fade', currentTime: 0 },
+                getAnimations() {
+                    return [this.fade];
+                },
                 attributes: new Map(),
+                hasAttribute(key: string) {
+                    return this.attributes.has(key);
+                },
                 setAttribute(key: string, value: string) {
                     this.attributes.set(key, value);
                 },
                 toggleAttribute(key: string, present: boolean) {
-                    this.attributes.set(key, present);
+                    if (present) this.attributes.set(key, true);
+                    else this.attributes.delete(key);
                 },
                 remove() {
                     style = undefined;
@@ -74,13 +89,17 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
     assert.equal(style.textContent.match(/data:image\/svg\+xml,/g)?.length, 1);
     assert.doesNotMatch(style.textContent, /::before|::after/);
     assert.match(style.textContent, /\[data-light\]/);
+    assert.match(style.textContent, /prefers-reduced-motion: no-preference/);
+    assert.match(style.textContent, /animation: tabby-mcp-breathe 2s ease-in-out infinite/);
+    assert.match(style.textContent, /animation: tabby-mcp-fade 3000ms ease-in-out forwards/);
     const endA = service.begin('a', 'read_terminal', 'Codex');
     paint();
     const marker = headers[0].badge;
     assert.equal(marker.className, 'tabby-mcp-client-activity');
     assert.equal(marker.style.opacity, '1');
     assert.equal(service.current('a').operation, 'read');
-    assert.equal(headers[0].badge.attributes.get('data-light'), false);
+    assert.equal(marker.hasAttribute('data-light'), false);
+    assert.equal(marker.hasAttribute('data-active'), true);
     const endB = service.begin('b', 'write_terminal', 'Claude');
     assert.equal(service.current('a').client, 'Codex');
     assert.equal(service.current('b').operation, 'write');
@@ -98,11 +117,16 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
     assert.equal(headers[0].badge, undefined);
     assert.match(headers[1].badge.title, /Claude 正在/);
     assert.equal(headers[1].badge.style.opacity, '1');
+    assert.equal(headers[1].badge.hasAttribute('data-active'), true);
     assert.equal(headers[1].badge.attributes.get('data-light'), true);
     endB();
     paint();
     assert.match(headers[1].badge.title, /刚刚/);
-    t.mock.timers.tick(3000);
+    assert.equal(headers[1].badge.hasAttribute('data-active'), false);
+    assert.equal(headers[1].badge.style['--tabby-mcp-fade-from'], '0.78');
+    t.mock.timers.tick(2998);
+    assert.ok(headers[1].badge);
+    t.mock.timers.tick(1);
     paint();
     assert.equal(headers[1].badge, undefined);
     const finish = service.begin('a', 'search_terminal', 'Other AI');
@@ -116,6 +140,18 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
     paint();
     assert.match(headers[1].badge.title, /刚刚.*写入/);
     assert.equal(headers[1].badge.style.opacity, '0.6');
+    // 淡出末尾的普通重绘保留动画进度，同一帧内完成的新请求才会重新计时。
+    const fading = headers[1].badge;
+    t.mock.timers.tick(2698);
+    app.tabsChanged$.next();
+    paint();
+    assert.equal(fading.fade.currentTime, 2700);
+    service.begin('a', 'read_terminal', 'Codex')();
+    paint();
+    assert.equal(headers[1].badge, fading);
+    assert.equal(fading.fade.currentTime, 1);
+    t.mock.timers.tick(400);
+    assert.equal(headers[1].badge, fading);
     for (const kind of [
         'read_selection',
         'await_output',
@@ -139,6 +175,7 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
     assert.equal(headers[1].badge.style.opacity, '1');
     assert.match(headers[1].badge.title, /Codex, Claude/);
     const shared = headers[1].badge;
+    assert.equal(shared.hasAttribute('data-active'), true);
     const finishWrite = service.begin('b', 'write_terminal', 'Other AI');
     paint();
     assert.equal(headers[1].badge, shared);
@@ -153,6 +190,7 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
     assert.equal(headers[1].badge, shared);
     assert.doesNotMatch(shared.title, /Other AI/);
     assert.equal(shared.style.opacity, '1');
+    assert.equal(shared.hasAttribute('data-active'), true);
     control.cancelWaits$.next();
     complete();
     completeOther();
