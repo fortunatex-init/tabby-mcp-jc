@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.7.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -145,8 +145,6 @@ Select **Test command** at the top right to see the matched rule for each segmen
 would prompt for confirmation. For an unmatched segment, select **Add to whitelist** to review the suggested rule
 before saving it.
 
-Screenshots from v0.5.0 · [Whitelist](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/whitelist.png) · [Test command](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/command-test.png)
-
 </details>
 
 ### Shared skills
@@ -171,8 +169,6 @@ saved order. Use **Edit** to change its name or parent folder. The node type and
 can also delete these nodes and drag the divider to adjust the tree's width.
 
 An upgrade refreshes an unmodified guide automatically. If both your copy and the bundled guide have changed, choose which version to keep.
-
-[Skill tree and Markdown preview in v0.5.0](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/skills.png)
 
 </details>
 
