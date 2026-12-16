@@ -7,13 +7,18 @@ import { BASE_SKILL_CONTENT } from '../../src/core/base-skill.ts';
 
 const byName = (name: string) => TOOL_DEFINITIONS.find(d => d.name === name);
 
-test('恒定暴露十个工具,顺序固定', () => {
+test('恒定暴露十五个工具，顺序固定', () => {
     assert.deepEqual(
         TOOL_DEFINITIONS.map(d => d.name),
         [
             'list_tabs',
+            'list_profiles',
+            'open_tab',
             'reconnect_tab',
             'read_terminal',
+            'read_selection',
+            'search_terminal',
+            'await_output',
             'write_terminal',
             'await_enter',
             'upload_file',
@@ -23,6 +28,22 @@ test('恒定暴露十个工具,顺序固定', () => {
             'save_skill',
         ],
     );
+});
+
+test('打开标签只接收配置 ID 和复用意图，输出工具遵循读取权限', () => {
+    assert.deepEqual(byName('list_profiles').inputSchema.properties, {});
+    assert.deepEqual(byName('open_tab').inputSchema.required, ['profile_id']);
+    assert.deepEqual(Object.keys(byName('open_tab').inputSchema.properties), [
+        'profile_id',
+        'reuse_existing',
+    ]);
+    assert.equal(byName('open_tab').inputSchema.properties.reuse_existing.default, true);
+    for (const name of ['read_selection', 'search_terminal', 'await_output']) {
+        assert.match(byName(name).description, /read_disabled/);
+        assert.ok(byName(name).inputSchema.required.includes('tab_id'));
+    }
+    assert.ok(byName('search_terminal').inputSchema.required.includes('keyword'));
+    assert.equal(byName('await_output').inputSchema.properties.patterns.items.type, 'string');
 });
 
 test('重连工具只需要标签 ID', () => {

@@ -109,6 +109,24 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                     if (message.method !== 'tools/call') continue;
                     assert.ok(caller);
                     assert.equal(message.params.caller, undefined);
+                    if (message.params.name === 'list_profiles') {
+                        reply(message.id, {
+                            structuredContent: {
+                                profiles: [
+                                    {
+                                        id: 'ssh:1',
+                                        name: 'test',
+                                        opened: behavior[entry.pid] === 'opened',
+                                    },
+                                ],
+                            },
+                        });
+                        continue;
+                    }
+                    if (message.params.name === 'open_tab') {
+                        reply(message.id, { structuredContent: { tab_id: 'tab-7', reused: true } });
+                        continue;
+                    }
                     if (
                         message.params.name === 'save_skill' &&
                         behavior[entry.pid] === 'disconnect-save'
@@ -555,6 +573,31 @@ test('共享路由认证探测失败后选择其它窗口，原终端标签路�
     assert.equal(reconnect.structuredContent.window, second);
     assert.equal(reconnect.structuredContent.tool, 'reconnect_tab');
     assert.deepEqual(reconnect.structuredContent.args, { tab_id: 'tab-7' });
+});
+
+test('跨窗口配置去重并只在已打开的窗口调用 open_tab，返回 ID 可继续路由三个读取工具', async t => {
+    const second = process.pid + 10000;
+    const f = await fixture(t, [process.pid, second], { [second]: 'opened' });
+    const call = (name: string, args: object) => f.api.dispatchToolCall(name, args, 'client');
+    const listed = await call('list_profiles', {});
+    assert.deepEqual(listed.structuredContent.profiles, [
+        { id: 'ssh:1', name: 'test', window: second, opened: true },
+    ]);
+    const opened = await call('open_tab', { profile_id: 'ssh:1' });
+    const tab_id = second + ':tab-7';
+    assert.equal(opened.structuredContent.tab_id, tab_id);
+    assert.deepEqual(JSON.parse(opened.content[0].text), opened.structuredContent);
+    assert.deepEqual(
+        f.traffic.filter(r => r.params?.name === 'open_tab').map(r => r.pid),
+        [second],
+    );
+    for (const name of ['search_terminal', 'await_output', 'read_selection']) {
+        const result = await call(name, { tab_id });
+        assert.equal(result.structuredContent.window, second);
+        assert.equal(result.structuredContent.args.tab_id, 'tab-7');
+    }
+    assert.equal(errorOf(await call('open_tab', {})), 'invalid_args');
+    assert.equal(errorOf(await call('open_tab', { profile_id: 'absent' })), 'unknown_profile');
 });
 
 test('保存技能一旦发送后断开，不在另一窗口重试或重复确认', async t => {

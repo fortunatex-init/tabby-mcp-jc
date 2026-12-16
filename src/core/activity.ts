@@ -2,8 +2,13 @@ import take from 'lodash/take';
 
 export type ActivityKind =
     | 'list_tabs'
+    | 'list_profiles'
+    | 'open_tab'
     | 'reconnect_tab'
     | 'read_terminal'
+    | 'read_selection'
+    | 'search_terminal'
+    | 'await_output'
     | 'write_terminal'
     | 'await_enter'
     | 'upload_file'

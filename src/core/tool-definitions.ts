@@ -14,6 +14,35 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
+        name: 'list_profiles',
+        description:
+            '列出 Tabby 已有的 SSH 和本地终端配置，返回 id、名称、分组、类型及是否已打开，不返回连接参数或凭据。用 id 调用 open_tab。',
+        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
+        name: 'open_tab',
+        description:
+            '按 list_profiles 返回的配置 ID 在 Tabby 中打开终端。默认复用同配置标签，身份验证由 Tabby 处理。' +
+            '返回 tab_id、reused、ready 和 connected。创建标签后连接可能仍在建立，不能据此认定已登录。已断开的旧标签可用 reconnect_tab。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                profile_id: {
+                    type: 'string',
+                    minLength: 1,
+                    description: 'list_profiles 返回的 id，不能传地址、命令或配置对象',
+                },
+                reuse_existing: {
+                    type: 'boolean',
+                    default: true,
+                    description: '优先复用已有标签，传 false 强制新开',
+                },
+            },
+            required: ['profile_id'],
+            additionalProperties: false,
+        },
+    },
+    {
         name: 'reconnect_tab',
         description:
             '使用 Tabby 原生重连功能恢复指定已断开的终端标签页，例如 SSH 标签页。保留原标签页和 tab_id。' +
@@ -52,6 +81,108 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     type: 'string',
                     description:
                         '上次 read_terminal 返回的 cursor;传入后只读该位置之后的新增内容。无效时返回 cursor_invalid 并回退默认行为',
+                },
+            },
+            required: ['tab_id'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'read_selection',
+        description:
+            '只读取指定标签页当前的鼠标选区，保留空白，不访问剪贴板。未选中时返回 has_selection: false。' +
+            '超出单次读取行数时保留开头并标记 truncated。终端读取关闭时返回 read_disabled。',
+        inputSchema: {
+            type: 'object',
+            properties: { tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' } },
+            required: ['tab_id'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'search_terminal',
+        description:
+            '在指定标签页保留的终端缓冲区中按字面关键词搜索，区分大小写。全屏程序只查当前画面。' +
+            '返回 matches，含从 1 开始的缓冲行号、命中内容和上下文。所有结果合计受单次读取行数限制。' +
+            '终端读取关闭时返回 read_disabled。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
+                keyword: { type: 'string', minLength: 1, description: '在行内查找的非空文本' },
+                before: {
+                    type: 'integer',
+                    minimum: 0,
+                    default: 0,
+                    description: '命中前的上下文行数',
+                },
+                after: {
+                    type: 'integer',
+                    minimum: 0,
+                    default: 0,
+                    description: '命中后的上下文行数',
+                },
+                limit: {
+                    type: 'integer',
+                    minimum: 1,
+                    default: 5,
+                    description: '最多返回多少条命中',
+                },
+                direction: {
+                    type: 'string',
+                    enum: ['backward', 'forward'],
+                    default: 'backward',
+                    description: 'backward 从最新行向前查，forward 从最早行向后查',
+                },
+            },
+            required: ['tab_id', 'keyword'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'await_output',
+        description:
+            '等待指定标签页的输出。传 patterns 时先查最近一次写入行之后的输出，再等新内容；没有写入锚点时只等新内容。' +
+            '命中返回 status: matched 和 matched_pattern，超时返回 timed_out: true。命中或静默均不能证明命令成功。' +
+            '需要终端读取权限，关闭时返回 read_disabled。等待用户按回车请用 await_enter。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
+                patterns: {
+                    type: 'array',
+                    items: { type: 'string', minLength: 1 },
+                    minItems: 1,
+                    description:
+                        '逐行匹配，任意一项命中即返回。例如 ["Started .*Application", "BUILD FAILURE"]',
+                },
+                regex: {
+                    type: 'boolean',
+                    default: true,
+                    description: 'patterns 默认用正则表达式，false 按字面文本匹配',
+                },
+                condition: {
+                    type: 'string',
+                    enum: ['match', 'new_output', 'idle', 'disconnected', 'alt_screen_exit'],
+                    description:
+                        '有 patterns 默认 match，否则默认 new_output 等新输出。也可等静默 idle、断线 disconnected 或退出全屏 alt_screen_exit',
+                },
+                idle_ms: {
+                    type: 'integer',
+                    minimum: 1,
+                    default: 1000,
+                    description: 'idle 条件下需要持续无输出的毫秒数',
+                },
+                timeout: {
+                    type: 'number',
+                    exclusiveMinimum: 0,
+                    default: 30,
+                    description: '最长等待秒数，可用小数',
+                },
+                include_output: {
+                    type: 'boolean',
+                    default: false,
+                    description: '命中或超时时附带受读取行数限制的 output 快照',
                 },
             },
             required: ['tab_id'],

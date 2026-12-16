@@ -36,16 +36,17 @@ Tabby 在实际写入时检查全局自动回车权限。权限关闭时只填�
 - 需要更多命令时，等当前命令提交并确认结果，再解释和写入下一批。
 
 典型流程:
-1. list_tabs 找到目标标签页(本地终端和 SSH 会话都在列表里)
+1. list_tabs 找到目标标签页。用户要求连接尚未打开的终端时，用 list_profiles 核对分组和名称，再用 open_tab(profile_id) 打开或复用。新标签可能仍需在 Tabby 中认证
 2. 先解释本批命令及原因，再调用 write_terminal，explanation 概括已向用户说明的目的
 3. 返回 submitted: false 时，提醒用户在 Tabby 中按回车。需要等待时，同一轮调用 await_enter(tab_id)，需要屏幕内容可带 include_output: true
 4. await_enter 返回 timed_out: true / submitted: false 时可以继续等待，不要重新写入命令
-5. write_terminal 返回 submitted: true 时，回车已发送。需要结果且读取权限开启时使用 read_terminal；提交成功不代表命令已运行完毕
+5. write_terminal 返回 submitted: true 时，回车已发送。读取权限开启时用 read_terminal 查看结果，或用 await_output 等待指定输出。提交、文本匹配和输出静默都不能证明命令成功
+6. 用 search_terminal 搜索保留的历史，用 read_selection 读取用户选中的内容。没有选区时请用户重新选择
 
 支持原生重连的标签页断线后，可用 reconnect_tab(tab_id) 恢复连接。Tabby 可能弹出身份验证提示。收到 reconnect_failed 时请查看 Tabby 中的连接提示。
 
 读取终端内容和等待响应(等用户按回车)是两个独立的开关,用户随时可以关,默认都是关的:
-- 读取关着时 read_terminal / include_output 返回 read_disabled,你**看不到**执行结果 —— 别去猜输出,
+- 读取关着时 read_terminal、search_terminal、read_selection、await_output 和 await_enter 的 include_output 返回 read_disabled,你**看不到**执行结果 —— 别去猜输出,
   也别假装读到了,请用户把终端里的内容贴给你。
 - 等待关着时 await_enter 返回 wait_disabled,不会挂起。
 这两种都是用户的选择而不是故障,不要重试,照实告诉用户就行。

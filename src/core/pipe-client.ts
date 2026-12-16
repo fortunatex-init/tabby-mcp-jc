@@ -279,6 +279,16 @@ export async function listTabsMerged(
     caller?: string | ClientInfoLike,
     signal?: AbortSignal,
 ): Promise<any> {
+    return listAcrossWindows('list_tabs', caller, signal);
+}
+
+/** 同一配置可存在于多个窗口。优先记录已打开它的窗口，后续只向一个窗口发出开启请求。 */
+async function listAcrossWindows(
+    name: 'list_tabs' | 'list_profiles',
+    caller?: string | ClientInfoLike,
+    signal?: AbortSignal,
+): Promise<any> {
+    const key = name === 'list_tabs' ? 'tabs' : 'profiles';
     const perWindow = (
         await Promise.all(
             listSocketPaths().map(async ({ pid }) => {
@@ -286,34 +296,26 @@ export async function listTabsMerged(
                 try {
                     conn = await openSession(pid, caller, signal);
                     if (!conn) return null;
-                    const r = await callTool(conn, 'list_tabs', {}, LIST_TABS_TIMEOUT_MS, signal);
+                    const r = await callTool(conn, name, {}, LIST_TABS_TIMEOUT_MS, signal);
                     if (r?.isError) {
-                        logPipe(
-                            `窗口 ${pid} 的 list_tabs 返回错误: ${r?.content?.[0]?.text ?? ''}`,
-                        );
-                        return { pid, tabs: null };
+                        logPipe(`窗口 ${pid} 的 ${name} 返回错误: ${r?.content?.[0]?.text ?? ''}`);
+                        return { pid, items: null };
                     }
-                    const tabs: any[] =
-                        r?.structuredContent?.tabs ??
-                        JSON.parse(r?.content?.[0]?.text ?? '{}').tabs ??
-                        [];
-                    return {
-                        pid,
-                        tabs: tabs.map(t => ({ ...t, id: `${pid}:${t.id}`, window: pid })),
-                    };
+                    const body = r?.structuredContent ?? JSON.parse(r?.content?.[0]?.text ?? '{}');
+                    return { pid, items: Array.isArray(body[key]) ? body[key] : null };
                 } catch (e: any) {
-                    logPipe(`窗口 ${pid} 的 list_tabs 失败: ${e.message}`);
-                    return { pid, tabs: null };
+                    logPipe(`窗口 ${pid} 的 ${name} 失败: ${e.message}`);
+                    return { pid, items: null };
                 } finally {
                     closeSession(conn);
                 }
             }),
         )
-    ).filter((w): w is { pid: number; tabs: any[] | null } => w !== null);
+    ).filter((w): w is { pid: number; items: any[] | null } => w !== null);
 
     if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
-    const answered = perWindow.filter(w => w.tabs !== null);
-    const unavailable = perWindow.filter(w => w.tabs === null).map(w => w.pid);
+    const answered = perWindow.filter(w => w.items !== null);
+    const unavailable = perWindow.filter(w => w.items === null).map(w => w.pid);
     if (!perWindow.length) {
         return toolErrorBody('tabby_not_running', NOT_RUNNING);
     }
@@ -325,11 +327,26 @@ export async function listTabsMerged(
                 '如果窗口明明运行正常,可能是 token 校验失败(token 文件被手动改过或重新生成过),请重启 MCP 客户端',
         );
     }
+    const items = answered.flatMap(({ pid, items }) =>
+        items.map(item => ({
+            ...item,
+            id: key === 'tabs' ? `${pid}:${item.id}` : item.id,
+            window: pid,
+        })),
+    );
+    const profiles = new Map<string, any>();
+    if (key === 'profiles') {
+        for (const profile of items) {
+            const previous = profiles.get(profile.id);
+            if (!previous || (!previous.opened && profile.opened))
+                profiles.set(profile.id, profile);
+        }
+    }
     return toolResultBody({
-        tabs: answered.flatMap(w => w.tabs as any[]),
+        [key]: key === 'tabs' ? items : [...profiles.values()],
         unavailable_windows: unavailable.length ? unavailable : undefined,
         unavailable_hint: unavailable.length
-            ? '这些 Tabby 窗口没有响应(可能卡住或正在关闭),它们的标签页不在上面的列表里'
+            ? '这些 Tabby 窗口没有响应，列表可能不完整'
             : undefined,
     });
 }
@@ -378,6 +395,7 @@ export async function routeSharedTool(
     args: any,
     caller?: string | ClientInfoLike,
     signal?: AbortSignal,
+    targetPid?: number,
 ): Promise<any> {
     if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
     const windows = listSocketPaths().sort((a, b) =>
@@ -385,12 +403,16 @@ export async function routeSharedTool(
     );
     if (!windows.length) return toolErrorBody('tabby_not_running', NOT_RUNNING);
     for (const { pid } of windows) {
+        if (targetPid !== undefined && pid !== targetPid) continue;
         if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
         let conn: Conn | null;
         try {
             conn = await openSession(pid, caller, signal);
             if (!conn) continue;
-            return await callTool(conn, name, args, undefined, signal);
+            const result = await callTool(conn, name, args, undefined, signal);
+            if (name !== 'open_tab' || result.isError) return result;
+            const tab = result.structuredContent ?? JSON.parse(result.content[0].text);
+            return toolResultBody({ ...tab, tab_id: `${pid}:${tab.tab_id}`, window: pid });
         } catch (e: any) {
             if (signal?.aborted || e?.code === 'client_cancelled') {
                 return toolErrorBody('client_cancelled', '调用方已经断开');
@@ -426,6 +448,22 @@ export async function dispatchToolCall(
     const source = clientInfo ?? caller;
     if (name === 'list_tabs') {
         return listTabsMerged(source, signal);
+    }
+    if (name === 'list_profiles') return listAcrossWindows(name, source, signal);
+    if (name === 'open_tab') {
+        if (typeof args?.profile_id !== 'string' || !args.profile_id.trim()) {
+            return toolErrorBody('invalid_args', '缺少 profile_id');
+        }
+        let targetPid: number | undefined;
+        if (listSocketPaths().length > 1) {
+            const listed = await listAcrossWindows('list_profiles', source, signal);
+            if (listed.isError) return listed;
+            const profile = listed.structuredContent.profiles.find(p => p.id === args.profile_id);
+            if (!profile)
+                return toolErrorBody('unknown_profile', '找不到终端配置，请重新调用 list_profiles');
+            targetPid = profile.window;
+        }
+        return routeSharedTool(name, args, source, signal, targetPid);
     }
     if (isSharedTool(name)) {
         return routeSharedTool(name, args, source, signal);

@@ -41,8 +41,13 @@ HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `
 | 工具               | 用途                                                                |
 |------------------|-------------------------------------------------------------------|
 | `list_tabs`      | 列出本地与 SSH 终端标签页及其 ID。                                             |
+| `list_profiles`  | 列出本地和 SSH 连接配置的 ID、名称、分组、类型及打开状态。 |
+| `open_tab`       | 按配置 ID 打开标签，默认复用已有标签。 |
 | `reconnect_tab`  | 通过 Tabby 原生重连功能恢复断开的标签页，保留原 ID。                                  |
 | `read_terminal`  | 读取纯文本输出。传入上一次的 `cursor` 可增量读取，写入命令后从写入行开始读取。                      |
+| `read_selection` | 读取指定标签的选区，保留缩进，不访问剪贴板。 |
+| `search_terminal` | 按关键词搜索缓冲区，返回命中行及上下文。 |
+| `await_output`   | 等待指定输出、新内容、静默、断线或退出全屏，可附带终端快照。 |
 | `write_terminal` | 默认将命令填入终端供你核对。开启自动回车权限后，可传 `submit: true` 请求立即提交。行上已有的待提交输入会受到保护。 |
 | `await_enter`    | 单次等待回车约 30 秒，返回 `submitted` 或 `timed_out`，可同时返回终端输出。              |
 | `upload_file`    | 通过所选 SSH 标签的 SFTP 连接上传单个文件，支持校验后续传。                               |
@@ -50,6 +55,31 @@ HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `
 | `list_skills`    | 列出共享 Markdown 文件和目录。                                              |
 | `read_skill`     | 读取技能正文及当前修订标识。                                                    |
 | `save_skill`     | 提交完整 Markdown 正文和修改说明，由你在 Tabby 中确认保存。                            |
+
+### 打开终端与查看 AI 操作
+
+在 `list_profiles` 中按分组和名称核对配置，将其 `id` 作为 `profile_id` 传给 `open_tab`。多窗口中优先复用已有标签，传 `reuse_existing: false` 可新开一个。客户端只收到配置摘要，认证由 Tabby 原生界面处理。返回的 `tab_id` 可以直接用于后续操作。`ready` 表示前端就绪，`connected` 表示会话已打开。新标签可能仍在连接，已断开的旧标签可调用 `reconnect_tab`。
+
+AI 操作期间，标签标题右侧会显示操作图标。青绿色屏幕表示查看、等待、下载或连接，橙黄色键盘表示写入命令或上传文件。读写同时进行时两个图标并排显示，悬停可查看客户端名称。调用结束后图标淡显 3 秒再消失。图标表示 MCP 调用状态，命令可能仍在终端运行。
+
+### 读取选区、搜索与等待输出
+
+这三项共用 **读取终端输出** 权限，返回内容受单次读取行数限制。调用时使用目标 `tab_id`，无需向终端发送新命令。
+
+- `read_selection` 只返回选中的文本。没有选区时 `has_selection` 为 `false`，超出行数时从开头保留并标记 `truncated`。
+- `search_terminal` 按大小写敏感的字面文本查找 `keyword`，默认从后向前返回最多 5 条命中。用 `direction: "forward"` 从头查，`limit` 调整条数，`before` 和 `after` 指定上下文行数。所有命中和上下文共享行数上限。全屏程序只查当前画面。
+- `await_output` 可以同时等待多种结果。例如等待构建成功或失败时可传下面的参数，将 `tab_id` 换成实际值。
+
+```json
+{
+  "tab_id": "1234:tab-1",
+  "patterns": ["BUILD SUCCESS", "BUILD FAILURE"],
+  "timeout": 60,
+  "include_output": true
+}
+```
+
+`patterns` 默认逐行匹配正则，传 `regex: false` 可按字面匹配。先检查最近一次写入行之后的输出，写入位置已失效或未写入时只等新内容。命中返回 `matched_pattern`，默认 30 秒超时，超时返回 `timed_out: true`。省略 `patterns` 默认等待新输出，也可以指定 `condition` 为 `idle`（默认静默 1000 毫秒，可传 `idle_ms`）、`disconnected` 或 `alt_screen_exit`。等待回车仍用 `await_enter`。输出匹配或静默均不能证明命令已执行成功。
 
 ### 终端与文件权限
 

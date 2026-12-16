@@ -1,4 +1,11 @@
 export const MESSAGES: Record<string, { zh: string; en: string }> = {
+    'activity.operating': {
+        zh: '{clients} 正在操作此标签页',
+        en: 'Active on this tab · {clients}',
+    },
+    'activity.recent': { zh: '{clients} 刚刚操作过此标签页', en: 'Recently active · {clients}' },
+    'activity.writing': { zh: '{clients} 正在请求写入', en: 'Write in progress · {clients}' },
+    'activity.wrote': { zh: '{clients} 刚刚请求过写入', en: 'Recent write request · {clients}' },
     'settings.portChip': {
         zh: '端口',
         en: 'Port',
@@ -236,8 +243,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Read terminal output',
     },
     'config.allowReadHelp': {
-        zh: '终端可能含密钥，默认关闭。关闭时读取请求会被拒绝。',
-        en: 'The terminal may contain secrets, so this is off by default. While off, read requests are rejected.',
+        zh: '允许读取输出和选区、搜索终端历史及等待输出。终端可能含密钥，默认关闭。',
+        en: 'Allows reading output and selections, searching scrollback and waiting for output. Off by default because terminals may contain secrets.',
     },
     'config.maxLines': {
         zh: '单次最多',
