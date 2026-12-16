@@ -3,8 +3,8 @@ import * as path from 'path';
 import { Injectable, NgZone } from '@angular/core';
 import { NEVER, firstValueFrom, fromEvent, merge, of, race, timer } from 'rxjs';
 import { debounceTime, filter, map, switchMap, take } from 'rxjs/operators';
-import { ConfigService, PlatformService } from 'tabby-core';
-import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { ConfigService, HostWindowService, PlatformService } from 'tabby-core';
+import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { BaseTerminalTabComponent, type ConnectableTerminalTabComponent } from 'tabby-terminal';
 
 import { BASE_SKILL_PATH } from '../core/base-skill';
@@ -61,6 +61,9 @@ export class ToolsService {
     private uploadQueues = new WeakMap<object, Map<string, Promise<void>>>();
     /** 防止多个 MCP 调用同时在同一标签页建立会话。 */
     private readonly reconnectingTabs = new WeakSet<BaseTerminalTabComponent<any>>();
+    /** 同一窗口的后台审批共用任务栏提醒，单个请求取消不能清除其他审批的提醒。 */
+    private readonly flashingApprovals = new Set<NgbModalRef>();
+
     constructor(
         private registry: TabRegistryService,
         private config: ConfigService,
@@ -70,6 +73,7 @@ export class ToolsService {
         private control: McpControlService,
         private platform: PlatformService,
         private skills: SkillService,
+        private hostWindow: HostWindowService,
     ) {}
 
     private get settings(): TabbyMcpConfig {
@@ -947,6 +951,33 @@ export class ToolsService {
         );
     }
 
+    /** 只控制审批所在窗口的任务栏闪烁，保留用户当前的窗口和键盘焦点。 */
+    private setApprovalFlash(modal: NgbModalRef, enabled: boolean): void {
+        const wasFlashing = this.flashingApprovals.size > 0;
+        if (enabled) this.flashingApprovals.add(modal);
+        else this.flashingApprovals.delete(modal);
+        const shouldFlash = this.flashingApprovals.size > 0;
+        if (wasFlashing === shouldFlash) return;
+
+        // 旧版 SDK 未声明桌面窗口接口。Tabby 的无参 flashFrame 只能启动闪烁，
+        // 优先使用 Electron 的布尔参数，以便请求在后台取消时也能立即停止。
+        const host = this.hostWindow as HostWindowService & {
+            getWindow?(): { flashFrame?(flag: boolean): void; isFocused?(): boolean };
+            flashFrame?(): void;
+        };
+        try {
+            const win = host?.getWindow?.();
+            if (win?.flashFrame) {
+                if (!shouldFlash || !win.isFocused?.()) win.flashFrame(shouldFlash);
+            } else if (shouldFlash) {
+                host?.flashFrame?.();
+            }
+        } catch {
+            // 窗口关闭或宿主不支持闪烁时，仍按原流程处理审批。
+        }
+    }
+
+    /** 展示命令审批，窗口回到前台后停止提醒并继续累计确认时间。 */
     private openConfirm(
         tabTitle: string,
         tabType: string,
@@ -986,6 +1017,7 @@ export class ToolsService {
             } catch {}
         };
         const stop = () => {
+            this.setApprovalFlash(modal, false);
             window.removeEventListener('focus', onFocus);
             window.removeEventListener('blur', onBlur);
             if (timer) {
@@ -1040,6 +1072,7 @@ export class ToolsService {
             };
             onFocus = () => {
                 this.zone.run(() => {
+                    this.setApprovalFlash(modal, false);
                     clock.focus(Date.now());
                     paint();
                     arm();
@@ -1084,10 +1117,12 @@ export class ToolsService {
                 signal?.addEventListener('abort', onAbort, { once: true });
             }
 
+            if (settled) return;
             if (document.hasFocus()) {
                 onFocus();
             } else {
                 paint();
+                this.setApprovalFlash(modal, true);
             }
         });
 
@@ -1097,12 +1132,13 @@ export class ToolsService {
         });
     }
 
+    /** 仅在用户仍停留于本窗口时恢复弹窗前的输入焦点。 */
     private restoreFocus(el: HTMLElement | null): void {
         if (!el || el === document.body) {
             return;
         }
         setTimeout(() => {
-            if (el.isConnected) {
+            if (el.isConnected && document.hasFocus()) {
                 el.focus();
             }
         }, 200);

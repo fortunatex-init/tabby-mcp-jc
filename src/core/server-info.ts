@@ -1,6 +1,6 @@
 import { BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 
-export const VERSION = '0.7.0';
+export const VERSION = '0.7.1';
 
 function sparkIcon(stroke: string): string {
     const svg =
