@@ -3,10 +3,143 @@ export const BASE_SKILL_PATH = 'SKILL.md';
 /** 技能管理中固定指南的显示名称。 */
 export const BASE_SKILL_NAME = 'MCP使用指南';
 
+/** 三处说明共用命令计数和提交规则，避免客户端只加载工具描述时遗漏关键约束。 */
+export const COMMAND_RULES =
+    '调用 write_terminal 前，先在对话中用用户的语言逐条说明命令的用途和原因，再用 explanation 概括。' +
+    '每次只写一行，优先 1 条短命令，最多 3 条。管道各段、分号、&&、|| 连接的命令及内联脚本、循环体、命令替换中的命令都逐条计数。' +
+    '复杂命令拆开，确认本批执行结果后再解释并写入下一批。';
+
+/** 区分本次实际提交情况与写入时的权限快照。 */
+export const SUBMISSION_RULES =
+    '默认只填入命令。需要自动回车时传 submit: true，权限关闭时只填入命令。' +
+    'auto_enter_allowed 仅表示写入时的权限，submitted: true 表示已发送回车，不能据此判定执行成功。';
+
+/** 只有 Shell 会话明确上报的退出码才能用于判断命令结果。 */
+export const EXIT_RULES =
+    'exit 依赖 Shell 的 OSC 133/633 标记。exit_code 为 0 通常表示命令成功，非零按命令语义判断，null 表示未知。' +
+    '输出匹配或静默都不能证明命令成功。';
+
 /** 随插件分发的指南，升级时按模板摘要检测用户修改。 */
 export const BASE_SKILL_CONTENT = `# ${BASE_SKILL_NAME}
 
-Tabby MCP 可以查阅共享技能、查看终端输出、把命令填入指定标签页，以及通过 SSH 标签页传输文件。默认由用户在 Tabby 中按回车。
+开始操作前先查找与任务相关的共享技能。以当前客户端列出的工具和参数为准。缺少工具时说明限制，必要时请用户刷新 MCP 连接。技能提供操作经验，权限和用户确认仍由 Tabby 控制。
+
+## 按目标选工具
+
+| 用户要做什么 | 优先使用 | 如何判断下一步 |
+| --- | --- | --- |
+| 查阅相关操作经验 | \`list_skills\` → \`read_skill\` | 按列表中的相对路径读取相关文件 |
+| 操作已打开的终端 | \`list_tabs\` | 确认窗口、分组和连接状态，取 \`id\` 作为 \`tab_id\` |
+| 打开保存的连接 | \`list_profiles\` → \`open_tab\` | 配置 \`id\` 传给 \`profile_id\`，后续使用返回的 \`tab_id\` |
+| 恢复已断开的标签 | \`reconnect_tab\` | 保留原标签，检查 \`reconnected\` 或 \`already_connected\` |
+| 解释用户划选的内容 | \`read_selection\` | 保留缩进，\`has_selection: false\` 时请用户重新选择 |
+| 查找已有日志 | \`search_terminal\` | 先定位关键行，需要上下文时再扩大范围 |
+| 查看命令结果或当前画面 | \`read_terminal\` | 最近命令用 \`last_command\`，当前画面用 \`screen\` |
+| 执行命令 | \`write_terminal\` | 读 \`submitted\` 决定等回车还是等结果 |
+| 等用户按回车 | \`await_enter\` | 检测到回车后再判断命令进度 |
+| 等退出码、日志或状态变化 | \`await_output\` | 检查 \`status\` 和对应结果字段 |
+| 在本机和 SSH 主机间传文件 | \`upload_file\`、\`download_file\` | 核对传输方向、目标路径和本次传输字节数 |
+| 保存可复用的操作经验 | \`read_skill\` → \`save_skill\` | 更新用原路径和版本，提交完整正文供用户确认 |
+
+## 先核对标签和会话
+
+- 多窗口或同名标签需核对 \`window\`、\`group\`、\`profile_name\`、\`title\` 和 \`type\`。原样使用工具返回的 ID，目标仍有歧义时请用户指定。
+- \`ready\` 表示终端界面就绪，\`connected\` 表示会话已连接。\`ai_activity\` 只反映智能体的读写活动，空值不能证明命令已结束。避免多个调用同时往同一标签写入。\`alt_screen: true\` 时先查看全屏程序的画面，避免向 vim、top 等程序发送 Shell 命令。
+- \`open_tab\` 默认复用同配置标签。需要等连接时传 \`wait_until_connected: true\`，复用时需要重连可加 \`reconnect_if_disconnected: true\`。遇到 \`auth_required\` 请用户在 Tabby 认证。连接超时会保留标签，先复查原标签。\`reconnect_failed\` 时查看 Tabby 的连接提示。
+- \`tabby_not_running\` 时请用户打开 Tabby 并确认插件已启用。标签关闭或连接更换后，重新定位会话，丢弃旧游标。
+
+## 从写入到确认结果
+
+${COMMAND_RULES} 例如 \`docker logs app | grep ERROR | tail -5\` 已经是 3 条。
+
+${SUBMISSION_RULES}白名单外的命令默认需要用户确认。写入后先看 \`submitted\`，再看等待结果。
+
+| 返回情况 | 下一步 |
+| --- | --- |
+| \`pending_input\` | 本次未写入。请用户执行或清空已有输入，等用户确认处理完再继续 |
+| \`user_declined\` / \`confirm_timeout\` | 本次未写入。尊重拒绝理由。确认框只在前台累计约 30 秒，超时后先询问用户是否重新发起 |
+| \`submitted: false\` / \`awaiting_enter\` | 写入成功但未提交。提醒用户在 Tabby 按回车，需要等待时同一轮调用 \`await_enter\` |
+| \`await_enter\` 超时 | \`submitted: false\` 可继续等回车。\`submitted: true\` 表示已按回车，输出可能仍在变化，转为等结果 |
+| 已提交，等待超时或被中断 | 不要重发命令。核对是否仍是同一条命令，再用 \`await_output\` 继续等或读取最近输出 |
+| \`superseded\` / \`disconnected\` | 命令已切换或连接中断。重新核对标签和会话，不能把后续输出归给原命令 |
+
+### 等哪一种结果
+
+提交时用 \`write_terminal\` 的 \`wait\` 对象，可捕获很快结束的命令。只有实际提交且获准读取才会等待。单独调用 \`await_output\` 时把等待参数放在顶层。两者传 \`patterns\` 都默认 \`match\`，不传时前者默认 \`none\`，后者默认 \`new_output\`。
+
+- **一次性命令**用 \`exit\`。${EXIT_RULES}\`status: exited\` 和 \`completed: true\` 表示已结束，退出码仍可能未知。\`completed: false\` 表示只看到了开始标记。缺少标记时按需读取输出，说明已确认的结果和仍未知的部分。
+- **持续运行的服务**用 \`match\` 同时列出就绪和失败信号，检查 \`matched_pattern\`。只有 \`match\` 使用 \`patterns\`，默认按正则匹配。日志就绪后按任务要求核实服务健康状态。
+- **观察变化**用 \`new_output\` 等新内容，\`idle\` 等持续静默（\`idle_ms\` 单位为毫秒），\`alt_screen_exit\` 等退出全屏，\`disconnected\` 等断线。\`timeout\` 单位为秒，默认 30 秒。
+
+## 少读无关内容
+
+- \`read_terminal\` 默认从最近一次写入行开始，无法定位时取末尾若干行。\`lines\` 可收窄范围，不能超过「单次读取行数」。等待时需要快照才传 \`include_output: true\`，内容在 \`output.text\`。
+- \`source: "last_command"\` 优先按 Shell 标记取最近命令的输出，缺标记时尝试从写入回显之后读取。遇到 \`command_unavailable\` 可查看 \`screen\` 或 \`scrollback\` 核对上下文，不能断定其中内容都属于最近命令。
+- 跟踪连续输出时，从同一标签的普通终端快照取 \`cursor\`，下次用 \`source: "incremental"\` 和最新游标。\`cursor_invalid: true\` 表示返回了回退快照，可能重复，按新快照继续。选区和最近命令不返回游标。
+- 搜索时 \`keyword\` 和 \`patterns\` 二选一，默认按字面且区分大小写。统计命中行数时用 \`count_only: true\` 读 \`count\`。要看原文用 \`limit\` 限制命中数，\`before\` 和 \`after\` 补上下文。\`truncated: true\` 表示结果不完整。
+
+## 三个调用示例
+
+以下 JSON 是工具参数。把 \`TAB_ID\` 换成实际标签 ID。执行示例前先核对目标、用户授权和当前目录。
+
+**构建项目**。先告诉用户将运行 \`pnpm build\` 验证项目能否构建。当前 Shell 支持退出标记且需要直接提交时，用 \`write_terminal\` 同时等退出码。
+
+\`\`\`json
+{
+  "tab_id": "TAB_ID",
+  "text": "pnpm build",
+  "explanation": "验证当前项目能否构建，失败时定位编译错误",
+  "submit": true,
+  "wait": {
+    "condition": "exit",
+    "timeout": 120,
+    "include_output": true,
+    "lines": 30
+  }
+}
+\`\`\`
+
+**定位构建失败原因**。用 \`search_terminal\` 只查最近命令，排除编译器报告零错误的提示，避免把旧日志中的错误当成本次结果。
+
+\`\`\`json
+{
+  "tab_id": "TAB_ID",
+  "scope": "last_command",
+  "patterns": ["error", "failed"],
+  "ignore_case": true,
+  "exclude": ["Found 0 errors."],
+  "before": 1,
+  "after": 2,
+  "limit": 3
+}
+\`\`\`
+
+**观察部署后的启动过程**。启动命令已提交，且终端持续输出日志时，用 \`await_output\` 等待项目实际的成功或失败信号。按项目替换下面的示例文本。查已有历史日志用 \`search_terminal\`。
+
+\`\`\`json
+{
+  "tab_id": "TAB_ID",
+  "condition": "match",
+  "patterns": ["Application started", "Startup failed"],
+  "regex": false,
+  "timeout": 60,
+  "include_output": true,
+  "lines": 15
+}
+\`\`\`
+
+## 文件传输与权限
+
+- 用已连接的 SSH 标签复用 SFTP，无需终端命令或回车。\`local_path\` 指运行 Tabby 的电脑上的文件，\`remote_path\` 指 SSH 主机上的完整文件路径，不展开 \`~\`。两端都要包含文件名，目标父目录需已存在。
+- 普通上传和下载成功后可替换同名文件，下载失败或取消保留原本地文件。Tabby 传输列表可查看进度或取消。核对 \`ok\`、两端路径和 \`bytes_transferred\`，必要时另行验证文件内容。
+- 仅上传支持 \`resume: true\`，直接写入目标，中断会保留部分文件。用相同源文件和目标路径续传，插件先校验远端已有内容。前缀不符时停止并核对文件。已有内容完整时本次可能传输 0 字节。
+- 「配置 → 模型权限」分别控制终端读取、自动回车、等待回车、上传和下载，默认关闭。\`read_disabled\` 时请用户粘贴所需输出，\`wait_disabled\` 时请用户告知执行进度。遇到 \`upload_disabled\` 或 \`download_disabled\` 时说明对应权限并停止。不要重试或借其他工具绕过权限。
+
+## 共享技能与维护
+
+所有智能体共用同一目录。保存可复用的步骤，避免写入凭据。只给名称时在根目录新建，如 \`Debian.md\`。用户指定目录时才用 \`运维/Debian.md\`。
+
+更新前读取原文，保留用户规则，把 \`revision\` 原样传给 \`expected_revision\`。沿用原 \`path\`，用 \`content\` 提交完整正文，\`description\` 说明原因和改动。遇到 \`skill_conflict\` 时重新读取、合并后再提交。每次保存都由用户在 Tabby 查看差异并确认，拒绝或取消后停止，不要通过其他文件工具绕过确认。
 
 ## 在 Tabby 中管理技能
 
@@ -14,35 +147,4 @@ Tabby MCP 可以查阅共享技能、查看终端输出、把命令填入指定�
 - 右键文件夹或文件树下方的空白处，选择「新建」。空白处默认使用根目录，可以在弹窗中切换父目录。新建或重命名 Markdown 文件时，输入名称即可，插件会补齐 \`.md\`。
 - 文件树支持同级拖动排序。右键普通文件和文件夹可编辑或删除，选择「编辑」可以更改节点名称或父目录。
 - 「${BASE_SKILL_NAME}」是共享目录的入口，固定在树顶并受删除保护。打开指南可编辑正文。右键指南并选择「恢复默认」，确认后用插件内置内容覆盖当前正文。智能体通过相对路径 \`${BASE_SKILL_PATH}\` 读取这份指南。
-
-## 查找和保存共享技能
-
-所有已接入的智能体共用同一份技能目录。将可复用的步骤和经验写在对应主题的 Markdown 文件里。
-
-1. **查找**。调用 \`list_skills\` 查看当前目录，再用列表返回的相对路径调用 \`read_skill\`。文档引用的其他文件也以实际列表为准。
-2. **新建**。调用 \`save_skill\`，传入相对路径 \`path\`、完整正文 \`content\` 和说明 \`description\`。只给技能名时在根目录新建，例如 \`Debian.md\`。用户指定文件夹时，使用 \`运维/Debian.md\` 这样的路径。
-3. **更新**。先读取原文件，保留用户明确的规则，沿用原路径，在 \`expected_revision\` 中带上读取时返回的 \`revision\`。遇到 \`skill_conflict\` 时，先重新读取并合并差异，再提交确认。
-
-新建和更新都要在说明里写清为什么改、改了什么。Tabby 会展示差异，用户确认后才保存。用户拒绝时结束本次保存。
-
-## 在终端中协作
-
-1. 调用 \`list_tabs\`，核对本地终端或 SSH 会话，后续传入其 \`id\` 作为 \`tab_id\`。用户要求连接尚未打开的终端时，用 \`list_profiles\` 核对分组与配置，再将配置 ID 传给 \`open_tab\`。默认复用已有标签。新标签可能仍在等待认证。
-2. 先向用户逐条说明命令及用途，再用 \`write_terminal\` 写入。每次优先写一条短命令，最多三条。管道各段、连接符和内联脚本中的命令分别计数。等本批命令提交并确认结果后，再继续下一批。
-3. 默认只填入命令。需要自动回车时，可传 \`submit: true\`。全局自动回车权限关闭时只填入命令。写入成功后用 \`auto_enter_allowed\` 判断下一次是否传 \`submit: true\`。返回 \`submitted: true\` 表示回车已发送，需要输出时用 \`read_terminal\`。返回 \`submitted: false\` 时提醒用户按回车，需要等待时用 \`await_enter\`，传入 \`include_output: true\` 可同时读取输出。
-
-读取权限开启后，用户指定选区时用 \`read_selection\`，找历史日志用 \`search_terminal\`。等待启动、构建等输出时用 \`await_output\`，可同时传入成功和失败的 \`patterns\`。超时可继续等待，无需重发命令。匹配到文本或短暂无输出都不能证明命令成功。
-
-\`list_tabs\` 的 \`connected\`、\`pending_input\` 和 \`ai_activity\` 分别反映连接、未提交输入和活动调用。\`open_tab\` 可传 \`reconnect_if_disconnected\`、\`wait_until_connected\`，遇到 \`auth_required\` 请用户在 Tabby 中认证。
-\`write_terminal\` 可传 \`wait\` 对象，只有实际提交且获准读取后才等待。\`wait.condition\` 或 \`await_output.condition\` 为 \`exit\` 时等待 Shell 报告结束，\`exit_code\` 为 \`null\` 表示未知。已提交的命令超时或等待中断后不要重发。可用 \`read_terminal\` 的 \`source: "last_command"\` 查看最近命令的输出。\`search_terminal\` 支持 \`patterns\`、\`exclude\`、\`ignore_case\`、\`count_only\`。
-
-白名单外的命令默认会弹出确认。收到 \`user_declined\` 时按用户反馈处理。收到 \`confirm_timeout\` 时先询问用户是否重新发起。收到 \`pending_input\` 时，请用户先确认并处理当前命令行里的内容。
-
-## 用 SFTP 上传和下载
-
-选定已连接的 SSH 标签页，用 \`upload_file\` 上传单个文件，用 \`download_file\` 下载单个文件。\`local_path\` 是运行 Tabby 的电脑上的路径，\`remote_path\` 是 SSH 主机上的路径。两个路径都填到文件名，目标父目录需已存在，远程路径使用完整路径。
-
-传输成功会替换同名目标。下载失败或取消会保留原来的本地目标文件。进度和取消入口在 Tabby 的传输列表中。
-
-「配置 → 模型权限」分别控制终端读取、自动回车、等待回车、上传和下载，默认均关闭。遇到权限关闭的提示时，告知用户对应选项并停止该操作。需要查看输出时，也可以请用户粘贴相关内容。
 `;
