@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.7.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -44,7 +44,8 @@ restart or to refresh the tool list.
 
 The HTTP listener runs inside Tabby and binds to `127.0.0.1` by default. The usual URL is `http://127.0.0.1:18765/mcp`.
 Use the address shown in settings if the port is occupied. Windows using the same configuration share one listener.
-Change the binding in **Settings → Advanced network**. **Restart MCP** restarts the current window’s MCP pipe and
+In **Clients → Network and credentials**, choose **Local only** or **LAN** and view, copy, or reset the shared Bearer token.
+Changing the scope restarts the HTTP listener. Local clients still use `127.0.0.1`. **Restart MCP** restarts the current window’s MCP pipe and
 refreshes its HTTP service. Loading an upgraded plugin requires restarting Tabby itself.
 
 ## MCP tools
@@ -102,13 +103,51 @@ A match returns `matched_pattern`. The default timeout is 30 seconds and returns
 Omit `patterns` to wait for new output or set `condition` to `idle` (default `idle_ms` is 1000), `disconnected` or
 `alt_screen_exit`. Use `await_enter` to wait for the user to press Enter. Neither a match nor an idle terminal proves success.
 
+### Connection status, read sources and exit codes
+
+- `list_tabs` includes the profile ID, group, `connected` and `pending_input`. The `ai_activity` field reports the active client, direction and elapsed milliseconds, with additional calls under `concurrent`. It is null when idle.
+- `open_tab` prefers connected tabs across windows. Enable `reconnect_if_disconnected` to reconnect a reused tab or `wait_until_connected` to wait for the session. Both default to false. The default 30-second connection timeout leaves the tab open. Complete interactive authentication in Tabby when the status is `auth_required`.
+- `read_terminal.source` defaults to `auto`. Choose `screen`, `scrollback`, `selection`, `incremental` (requires a `cursor`) or `last_command`. The last option uses shell boundaries when present. Its fallback starts after the last write and its wrapped rows, so later prompts may be included. Missing positions return `command_unavailable`.
+- `search_terminal` accepts either `keyword` or a `patterns` array. Use `regex`, `ignore_case` and an `exclude` array to adjust matching. Set `scope` to `scrollback` (default), `screen` or `last_command`. Overlapping context is deduplicated. Set `count_only: true` for the total number of matching logical lines without their text.
+
+The optional `wait` object on `write_terminal` takes the same options as `await_output`. Omit it or use `condition: "none"` for the original immediate response. Providing `patterns` selects pattern matching. The following request waits for the shell to report completion if the command was submitted and reading is enabled.
+
+```json
+{
+  "tab_id": "1234:tab-1",
+  "text": "pnpm build",
+  "explanation": "Build the project and check the compiler result",
+  "submit": true,
+  "wait": {
+    "condition": "exit",
+    "timeout": 60,
+    "include_output": true,
+    "lines": 30
+  }
+}
+```
+
+Use `await_enter` after `awaiting_enter`. A submitted command with reading disabled returns `read_disabled`.
+After a timeout or interrupted wait, check `submitted`. Resume waiting with `await_output` without resending the command.
+
+`exit` uses paired C and D [shell integration markers](https://code.visualstudio.com/docs/terminal/shell-integration#_supported-escape-sequences) from OSC 133 or 633 in the same session. It reports `completed`, `exit_code` and `duration_ms` without changing the command or shell configuration. Missing markers lead to a timeout. An unknown exit code is `null`. Terminal applications can also emit these markers, so check the output for important operations.
+
+For an interactive SSH session running Bash 4.4 or later without exit markers, back up `~/.bashrc`, append the following snippet and reconnect. It activates only when both `PS0` and `PROMPT_COMMAND` are empty, leaving existing hooks intact.
+
+```bash
+if [[ $- == *i* && -n ${SSH_TTY-} && -z ${PS0-} && -z ${PROMPT_COMMAND[*]-} ]]; then
+    PS0='\[\e]133;C\a\]'
+    PROMPT_COMMAND='printf "\033]133;D;%d\007" "$?"'
+fi
+```
+
 ### Terminal and file permissions
 
 Under **Settings → Model permissions**, enable terminal reading, waiting for Enter, automatic Enter, uploads or
 downloads as needed. These permissions apply to all tabs and are off by default. The default read limit is 200 lines.
 Plugin settings are stored under `tabbyMcp` in Tabby’s `config.yaml`.
 
-![Model permissions grouped into terminal operations and file transfer, with Advanced network below](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/permissions.png)
+![Model permissions grouped into terminal operations and file transfer](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/permissions.png)
 
 When `submit` is omitted or `false`, `write_terminal` types the command for review. If waiting for Enter is enabled, the
 agent can call `await_enter` until you press Enter. Turn on **Allow the model to press Enter** (`allowAutoEnter`) and
@@ -174,8 +213,9 @@ before saving it.
 **Logs** show the time, caller, tool, command and result. Times use the local time zone and the format
 `yyyy-MM-dd HH:mm:ss`. Entries appear newest first. The default is 10 entries per page. Choose 20, 50 or 100, and filter
 by keyword, caller or result. Select **Test whitelist** beside a written command to test it against the current rules.
-Closing the dialog returns you to the same page and filters. **Logs → Log settings** contains the audit switch, file
-path and retention information.
+Closing the dialog returns you to the same page and filters. In **Logs → Log settings**, toggle logging, view the file
+path or set how many days to keep, including today (default 30). Saving a new period removes expired logs.
+**Clear all logs** sits next to **Log settings** and asks for confirmation before deleting entries across all pages and filters.
 
 ![Paginated audit logs with execution times, caller and result filters, and Test whitelist actions](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/en/logs.png)
 

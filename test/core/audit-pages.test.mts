@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { loadService } from '../helpers/load-service.mjs';
+import { auditDayStamp } from '../../src/core/paths.ts';
 
 /** 临时目录模拟多个 Tabby 窗口追加、清理日志，并统计分页实际读取的字节。 */
 function fixture(t: TestContext) {
@@ -11,7 +12,11 @@ function fixture(t: TestContext) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     let readBytes = 0;
     const { AuditService } = loadService('src/services/audit.service.ts', {
-        '../core/paths': { getAuditDir: () => dir },
+        '../core/paths': {
+            getAuditDir: () => dir,
+            auditDayStamp,
+            getAuditPath: (day: string) => path.join(dir, 'audit-' + day + '.log'),
+        },
         fs: {
             ...fs,
             promises: {
@@ -31,12 +36,60 @@ function fixture(t: TestContext) {
             },
         },
     });
+    const config = {
+        store: { tabbyMcp: { auditLog: true, auditRetentionDays: 30 } },
+        save: async () => {},
+    };
     return {
-        audit: new AuditService({}),
+        config,
+        audit: new AuditService(config),
         file: day => path.join(dir, 'audit-' + day + '.log'),
         bytes: () => readBytes,
     };
 }
+
+test('保存保留天数按本地自然日立即生效，同日可再次调整，清理不影响其他文件', async t => {
+    const f = fixture(t);
+    const file = (daysAgo: number) => {
+        const day = new Date();
+        day.setDate(day.getDate() - daysAgo);
+        return f.file(auditDayStamp(day.getTime()));
+    };
+    for (let i = 0; i < 5; i++) fs.writeFileSync(file(i), '{}\n');
+    const other = f.file('other');
+    fs.writeFileSync(other, 'keep');
+    let changes = 0;
+    f.audit.changed$.subscribe(() => changes++);
+    await f.audit.saveSettings(true, 3);
+    assert.equal(f.audit.retentionDays, 3);
+    assert.equal(fs.existsSync(file(2)), true);
+    assert.equal(fs.existsSync(file(3)), false);
+    await f.audit.saveSettings(true, 1);
+    assert.equal(fs.existsSync(file(0)), true);
+    assert.equal(fs.existsSync(file(1)), false);
+    assert.equal(fs.existsSync(other), true);
+    assert.equal(changes, 2);
+    f.config.store.tabbyMcp.auditRetentionDays = -1;
+    assert.equal(f.audit.retentionDays, 30);
+});
+
+test('设置未落盘时并发写入不提前清理，保存失败不丢历史日志', async t => {
+    const f = fixture(t);
+    const past = new Date();
+    past.setDate(past.getDate() - 3);
+    const file = f.file(auditDayStamp(past.getTime()));
+    fs.writeFileSync(file, '{}\n');
+    f.config.save = async () => {
+        f.audit.write({ tool: 'list_tabs', result: 'ok' });
+        throw new Error('not saved');
+    };
+    await assert.rejects(f.audit.saveSettings(true, 1), /not saved/);
+    assert.equal(f.audit.retentionDays, 30);
+    assert.equal(fs.existsSync(file), true);
+    f.config.store.tabbyMcp.auditRetentionDays = 1;
+    f.audit.write({ tool: 'list_tabs', result: 'ok' });
+    assert.equal(fs.existsSync(file), false);
+});
 
 test('全历史按执行时间排序，同时间依日期和行号稳定排序，分页与筛选计数一致', async t => {
     const f = fixture(t);

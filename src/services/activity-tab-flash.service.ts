@@ -75,6 +75,8 @@ function lightBackground(): boolean {
 interface TabActivity {
     tabId: string;
     caller: string;
+    /** 按请求记录开始时间，列表查询不延长占用状态。 */
+    started: number;
     /** 写入命令和上传文件显示键盘，查看、等待、下载及连接操作显示屏幕。 */
     operation: 'screen' | 'keyboard';
     recent?: ReturnType<typeof setTimeout>;
@@ -106,7 +108,7 @@ export class ActivityTabFlashService implements OnDestroy {
         if (!this.registry.get(tabId)) return;
         const operation =
             kind === 'write_terminal' || kind === 'upload_file' ? 'keyboard' : 'screen';
-        const entry: TabActivity = { tabId, caller, operation };
+        const entry: TabActivity = { tabId, caller, operation, started: Date.now() };
         this.entries.add(entry);
         this.schedule();
         return () => {
@@ -124,6 +126,20 @@ export class ActivityTabFlashService implements OnDestroy {
             }, FLASH_MS);
             this.schedule();
         };
+    }
+
+    /** 列表只报告当前终端正在进行的调用，排除淡出图标与同一分屏的其他终端。 */
+    current(tabId: string) {
+        const now = Date.now();
+        const [latest, ...others] = [...this.entries]
+            .reverse()
+            .filter(entry => entry.tabId === tabId && !entry.recent)
+            .map(entry => ({
+                client: entry.caller,
+                operation: entry.operation === 'keyboard' ? 'write' : 'read',
+                duration_ms: Math.max(0, now - entry.started),
+            }));
+        return latest ? { ...latest, ...(others.length ? { concurrent: others } : {}) } : null;
     }
 
     /** 合并同一轮更新。窗口最小化后可能停止动画帧，使用任务队列保持后台标签状态同步。 */

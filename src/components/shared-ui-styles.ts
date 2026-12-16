@@ -843,33 +843,6 @@ export const MCP_UI_STYLES = `
         opacity: 0.45;
         cursor: not-allowed;
     }
-    .mcp-token-band {
-        margin-top: 12px;
-        padding: 12px 14px;
-        border-radius: 10px;
-        border: 1px solid rgba(127, 127, 127, 0.25);
-        background: rgba(127, 127, 127, 0.05);
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        flex-wrap: wrap;
-    }
-    .mcp-token-band .lab {
-        font-size: 12px;
-        font-weight: 700;
-        white-space: nowrap;
-    }
-    .mcp-token-band .grow,
-    .mcp-token-band .flex-grow-1 {
-        flex: 1;
-        min-width: 160px;
-    }
-    .mcp-token-band .mcp-client-actions {
-        margin-left: auto;
-    }
-    .mcp-token-band .mcp-code-chip {
-        border-color: rgba(127, 127, 127, 0.35) !important;
-    }
     .mcp-prompt-preview {
         max-height: 280px;
         overflow: auto;

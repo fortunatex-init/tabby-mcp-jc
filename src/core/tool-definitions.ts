@@ -6,24 +6,81 @@ export interface McpToolDefinition {
     inputSchema: any;
 }
 
+/** 独立等待与提交后等待使用相同参数，省略等待时维持旧版写入行为。 */
+function waitProperties(writing: boolean) {
+    return {
+        patterns: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+            minItems: 1,
+            description:
+                '逐行匹配，任意一项命中即返回。例如 ["Started .*Application", "BUILD FAILURE"]',
+        },
+        regex: {
+            type: 'boolean',
+            default: true,
+            description: 'patterns 默认用正则表达式，false 按字面文本匹配',
+        },
+        condition: {
+            type: 'string',
+            enum: [
+                'match',
+                'new_output',
+                'idle',
+                'disconnected',
+                'alt_screen_exit',
+                'exit',
+                ...(writing ? ['none'] : []),
+            ],
+            description:
+                (writing
+                    ? '有 patterns 默认 match，否则默认 none。'
+                    : '有 patterns 默认 match，否则等新输出。') +
+                'exit 等 Shell 集成报告命令结束，exit_code 为 null 时退出码未知。idle 只表示静默。',
+        },
+        idle_ms: {
+            type: 'integer',
+            minimum: 1,
+            default: 1000,
+            description: 'idle 条件下需要持续无输出的毫秒数',
+        },
+        timeout: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            default: 30,
+            description: '最长等待秒数，可用小数',
+        },
+        include_output: {
+            type: 'boolean',
+            default: false,
+            description: '命中或超时时附带受读取行数限制的 output 快照',
+        },
+        lines: {
+            type: 'integer',
+            minimum: 1,
+            description: '附带快照的最大行数，受用户设置上限约束',
+        },
+    };
+}
+
 export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'list_tabs',
         description:
-            '列出 Tabby 里所有终端标签页，含本地终端和 SSH 会话。返回的 id 用于终端及文件传输工具。',
+            '列出 Tabby 里所有终端标签页，含本地终端和 SSH 会话。返回的 id 用于终端及文件传输工具。含配置和分组、connected、pending_input 与正在进行的 ai_activity，空闲时为 null。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
         name: 'list_profiles',
         description:
-            '列出 Tabby 已有的 SSH 和本地终端配置，返回 id、名称、分组、类型及是否已打开，不返回连接参数或凭据。用 id 调用 open_tab。',
+            '列出 Tabby 已有的 SSH 和本地终端配置，返回 id、名称、分组、类型、是否已打开及是否在线，不返回连接参数或凭据。用 id 调用 open_tab。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
         name: 'open_tab',
         description:
             '按 list_profiles 返回的配置 ID 在 Tabby 中打开终端。默认复用同配置标签，身份验证由 Tabby 处理。' +
-            '返回 tab_id、reused、ready 和 connected。创建标签后连接可能仍在建立，不能据此认定已登录。已断开的旧标签可用 reconnect_tab。',
+            '返回 tab_id、reused、ready 和 connected。创建标签后连接可能仍在建立，不能据此认定已登录。可按需重连或等待连接。auth_required 表示需要用户在 Tabby 中认证，超时不会关闭标签。',
         inputSchema: {
             type: 'object',
             properties: {
@@ -36,6 +93,22 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     type: 'boolean',
                     default: true,
                     description: '优先复用已有标签，传 false 强制新开',
+                },
+                reconnect_if_disconnected: {
+                    type: 'boolean',
+                    default: false,
+                    description: '复用已断线标签时请求原生重连，不干预正在建立的连接',
+                },
+                wait_until_connected: {
+                    type: 'boolean',
+                    default: false,
+                    description: '等待前端就绪并且会话打开，或返回认证提示和超时状态',
+                },
+                timeout: {
+                    type: 'number',
+                    exclusiveMinimum: 0,
+                    default: 30,
+                    description: '打开标签后等待连接或重连的最长秒数',
                 },
             },
             required: ['profile_id'],
@@ -69,6 +142,20 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
             type: 'object',
             properties: {
                 tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
+                source: {
+                    type: 'string',
+                    enum: [
+                        'auto',
+                        'screen',
+                        'scrollback',
+                        'selection',
+                        'last_command',
+                        'incremental',
+                    ],
+                    default: 'auto',
+                    description:
+                        'auto 保持原有行为。screen 读可见区，scrollback 读历史尾部，selection 读选区，incremental 需 cursor。last_command 优先使用 Shell 标记，缺少时从写入行后读取，无法定位返回 command_unavailable。',
+                },
                 lines: {
                     type: 'number',
                     description: '最多返回多少行(不超过设置上限),默认取设置「单次读取行数」',
@@ -102,14 +189,43 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'search_terminal',
         description:
-            '在指定标签页保留的终端缓冲区中按字面关键词搜索，区分大小写。全屏程序只查当前画面。' +
-            '返回 matches，含从 1 开始的缓冲行号、命中内容和上下文。所有结果合计受单次读取行数限制。' +
+            '搜索终端逻辑行，keyword 和 patterns 二选一。默认按字面区分大小写。全屏程序只查当前画面。' +
+            '返回 matches，含从 1 开始的缓冲行号、命中内容和去重上下文。所有结果合计受单次读取行数限制。' +
             '终端读取关闭时返回 read_disabled。',
         inputSchema: {
             type: 'object',
             properties: {
                 tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
                 keyword: { type: 'string', minLength: 1, description: '在行内查找的非空文本' },
+                patterns: {
+                    type: 'array',
+                    minItems: 1,
+                    items: { type: 'string', minLength: 1 },
+                    description: '多个模式任选其一命中，与 keyword 互斥',
+                },
+                regex: {
+                    type: 'boolean',
+                    default: false,
+                    description: '对搜索和排除模式启用正则表达式',
+                },
+                ignore_case: { type: 'boolean', default: false, description: '忽略大小写' },
+                exclude: {
+                    type: 'array',
+                    minItems: 1,
+                    items: { type: 'string', minLength: 1 },
+                    description: '排除包含任意指定模式的行',
+                },
+                scope: {
+                    type: 'string',
+                    enum: ['scrollback', 'screen', 'last_command'],
+                    default: 'scrollback',
+                    description: '搜索保留历史、当前可见区或上次命令输出',
+                },
+                count_only: {
+                    type: 'boolean',
+                    default: false,
+                    description: '仅返回全部命中逻辑行数 count，不返回原文，不受 limit 限制',
+                },
                 before: {
                     type: 'integer',
                     minimum: 0,
@@ -135,7 +251,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     description: 'backward 从最新行向前查，forward 从最早行向后查',
                 },
             },
-            required: ['tab_id', 'keyword'],
+            required: ['tab_id'],
             additionalProperties: false,
         },
     },
@@ -149,41 +265,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
             type: 'object',
             properties: {
                 tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
-                patterns: {
-                    type: 'array',
-                    items: { type: 'string', minLength: 1 },
-                    minItems: 1,
-                    description:
-                        '逐行匹配，任意一项命中即返回。例如 ["Started .*Application", "BUILD FAILURE"]',
-                },
-                regex: {
-                    type: 'boolean',
-                    default: true,
-                    description: 'patterns 默认用正则表达式，false 按字面文本匹配',
-                },
-                condition: {
-                    type: 'string',
-                    enum: ['match', 'new_output', 'idle', 'disconnected', 'alt_screen_exit'],
-                    description:
-                        '有 patterns 默认 match，否则默认 new_output 等新输出。也可等静默 idle、断线 disconnected 或退出全屏 alt_screen_exit',
-                },
-                idle_ms: {
-                    type: 'integer',
-                    minimum: 1,
-                    default: 1000,
-                    description: 'idle 条件下需要持续无输出的毫秒数',
-                },
-                timeout: {
-                    type: 'number',
-                    exclusiveMinimum: 0,
-                    default: 30,
-                    description: '最长等待秒数，可用小数',
-                },
-                include_output: {
-                    type: 'boolean',
-                    default: false,
-                    description: '命中或超时时附带受读取行数限制的 output 快照',
-                },
+                ...waitProperties(false),
             },
             required: ['tab_id'],
             additionalProperties: false,
@@ -195,6 +277,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
             '将单行文本填入目标终端，移除文本中的换行。默认由用户按回车。' +
             '需要在同一次写入中按回车时，显式传 submit: true。全局自动回车权限默认关闭，关闭时只填入命令。' +
             '写入成功后返回 auto_enter_allowed，表示写入时的全局自动回车权限，可用于决定下一次是否传 submit: true。' +
+            ' 可传 wait 对象等待提交后的输出或退出码。仅在已提交且读取已授权时等待，超时或等待中断后切勿重发。' +
             ' 每次写入最多 3 条命令，优先写 1 条短命令。同一目的下，管道每段、分号、&&、|| 连接的命令，以及 sh -c 等内联脚本、循环体、命令替换中的命令，都逐条计数。' +
             '调用前必须先逐条向用户解释要做什么、为什么做，不能只填写 explanation 参数。' +
             '一行难以读懂时，即使未满 3 条也要拆开。等本批命令提交并确认结果后，再解释和写入下一批。' +
@@ -221,6 +304,13 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     description:
                         '显式请求在本次写入后按一次回车。全局自动回车权限关闭时只填入命令。',
                 },
+                wait: {
+                    type: 'object',
+                    properties: waitProperties(true),
+                    additionalProperties: false,
+                    description:
+                        '可选提交后等待。传 patterns 等匹配，condition 为 exit 等真实退出标记，可指定 timeout、include_output 与 lines。',
+                },
                 explanation: {
                     type: 'string',
                     description:
@@ -245,6 +335,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
             type: 'object',
             properties: {
                 tab_id: { type: 'string', description: 'list_tabs 返回的标签页 id' },
+                lines: { type: 'integer', minimum: 1, description: '附带的终端快照最多返回多少行' },
                 include_output: {
                     type: 'boolean',
                     description:

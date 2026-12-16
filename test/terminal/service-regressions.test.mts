@@ -241,7 +241,7 @@ test('AI 写入之前的回车失效，同毫秒内之后的回车仍可消费',
 test('可视区及全屏读取遵守行数限制，缺省数量采用用户设置', () => {
     const { ToolsService } = loadService('src/services/tools.service.ts');
     const cfg = { store: { tabbyMcp: { maxReadLines: 500 } } };
-    const tools = new ToolsService({ getReadAnchor: () => undefined }, cfg, {}, {}, {}, {});
+    const tools = new ToolsService({ readCursorFrame: () => undefined }, cfg, {}, {}, {}, {});
     assert.equal(tools.readLimit(undefined), 500);
     assert.equal(tools.readLimit(900), 500);
     cfg.store.tabbyMcp.maxReadLines = 5;

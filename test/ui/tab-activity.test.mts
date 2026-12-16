@@ -74,10 +74,13 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
     assert.equal(headers[0].badge.attributes.get('data-operation'), 'screen');
     assert.equal(headers[0].badge.attributes.get('data-light'), false);
     const endB = service.begin('b', 'write_terminal', 'Claude');
+    assert.equal(service.current('a').client, 'Codex');
+    assert.equal(service.current('b').operation, 'write');
     paint();
     assert.equal(headers[0].badge.attributes.get('data-operation'), 'screen keyboard');
     assert.match(headers[0].badge.title, /Codex.*\nClaude.*写入/);
     endA();
+    assert.equal(service.current('a'), null);
     t.mock.timers.tick(5000);
     backgroundColor = 'rgb(245, 245, 245)';
     app.tabs.reverse();
@@ -116,6 +119,9 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
     }
     const complete = service.begin('b', 'read_terminal', 'Codex');
     const completeOther = service.begin('b', 'search_terminal', 'Claude');
+    assert.equal(service.current('b').client, 'Claude');
+    assert.equal(service.current('b').concurrent[0].client, 'Codex');
+    assert.ok(service.current('b').duration_ms >= 0);
     paint();
     assert.equal(headers[1].badge.attributes.get('data-operation'), 'screen');
     assert.match(headers[1].badge.title, /Codex, Claude/);

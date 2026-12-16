@@ -5,6 +5,7 @@ import { Observable, Subject } from 'rxjs';
 import { ConfigService } from 'tabby-core';
 
 import { auditDayStamp, getAuditDir, getAuditPath } from '../core/paths';
+import { DEFAULT_AUDIT_RETENTION_DAYS, validRetentionDays } from '../core/audit-retention';
 import {
     AuditLogIndex,
     type AuditEntry,
@@ -13,8 +14,6 @@ import {
 } from '../core/audit-index';
 
 export type { AuditEntry, AuditRow, AuditFilters, AuditPage } from '../core/audit-index';
-
-const RETENTION_DAYS = 30;
 
 const DATED_LOG = /^audit-(\d{4}-\d{2}-\d{2})\.log$/;
 
@@ -31,6 +30,8 @@ function datedPaths(dir: string, names: string[]): string[] {
 export class AuditService {
     private warned = false;
     private cleanedOn = '';
+    /** 保存期间禁止按未落盘的草稿清理文件。 */
+    private savingSettings = false;
     private changed = new Subject<void>();
     private readonly pages = new AuditLogIndex(async () => {
         const dir = getAuditDir();
@@ -126,7 +127,39 @@ export class AuditService {
     }
 
     get retentionDays(): number {
-        return RETENTION_DAYS;
+        const days = this.config.store?.tabbyMcp?.auditRetentionDays;
+        return validRetentionDays(days) ? days : DEFAULT_AUDIT_RETENTION_DAYS;
+    }
+
+    /** 先持久化两个字段，保存失败恢复原配置。只有变更保留天数才立即清理过期日志。 */
+    async saveSettings(enabled: boolean, days: number): Promise<void> {
+        if (!validRetentionDays(days) || typeof enabled !== 'boolean')
+            throw new Error('Invalid audit settings');
+        if (this.savingSettings) throw new Error('Audit settings are being saved');
+        const settings = (this.config.store.tabbyMcp ??= {});
+        const oldEnabled = settings.auditLog;
+        const oldDays = settings.auditRetentionDays;
+        const changedDays = this.retentionDays !== days;
+        if (!changedDays && (oldEnabled !== false) === enabled) return;
+        this.savingSettings = true;
+        try {
+            settings.auditLog = enabled;
+            if (changedDays) settings.auditRetentionDays = days;
+            await this.config.save();
+        } catch (error) {
+            if (settings.auditLog === enabled) {
+                if (oldEnabled === undefined) delete settings.auditLog;
+                else settings.auditLog = oldEnabled;
+            }
+            if (changedDays && settings.auditRetentionDays === days) {
+                if (oldDays === undefined) delete settings.auditRetentionDays;
+                else settings.auditRetentionDays = oldDays;
+            }
+            throw error;
+        } finally {
+            this.savingSettings = false;
+        }
+        if (changedDays && this.maybePrune(auditDayStamp())) this.changed.next();
     }
 
     clear(): void {
@@ -151,20 +184,28 @@ export class AuditService {
         return datedPaths(dir, names);
     }
 
-    private maybePrune(day: string): void {
-        if (this.cleanedOn === day) {
-            return;
-        }
-        this.cleanedOn = day;
-
-        const cutoff = auditDayStamp(Date.now() - RETENTION_DAYS * 86400_000);
-        try {
-            for (const name of fs.readdirSync(getAuditDir())) {
-                const m = DATED_LOG.exec(name);
-                if (m && m[1] < cutoff) {
-                    fs.unlinkSync(path.join(getAuditDir(), name));
-                }
+    /** 保留期含今天，按本机日历回退，跨夏令时也以日期文件名为准。 */
+    private maybePrune(day: string): boolean {
+        const days = this.retentionDays;
+        const key = day + '/' + days;
+        if (this.savingSettings || this.cleanedOn === key) return false;
+        const first = new Date(day + 'T12:00:00');
+        first.setDate(first.getDate() - days + 1);
+        if (!Number.isFinite(first.getTime()) || first.getFullYear() < 1) return false;
+        const cutoff = auditDayStamp(first.getTime());
+        let removed = false;
+        let failed = false;
+        for (const file of this.logFiles()) {
+            const date = DATED_LOG.exec(path.basename(file))?.[1];
+            if (!date || date >= cutoff) continue;
+            try {
+                fs.unlinkSync(file);
+                removed = true;
+            } catch (error: any) {
+                if (error.code !== 'ENOENT') failed = true;
             }
-        } catch {}
+        }
+        if (!failed) this.cleanedOn = key;
+        return removed;
     }
 }

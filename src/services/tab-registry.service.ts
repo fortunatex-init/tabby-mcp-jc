@@ -14,6 +14,7 @@ import {
 } from '../core/line-state';
 import { ReadCursorFrame } from '../core/read-slice';
 import { ToolError } from '../core/tool-error';
+import { ShellCommand } from '../core/shell-command';
 
 /** xterm 在行滚动、移除及终端重置时维护标记位置，失效时 line 为 -1。 */
 interface LineMarker {
@@ -35,14 +36,20 @@ export class TabRegistryService {
     private byId = new Map<string, BaseTerminalTabComponent<any>>();
     private seq = 0;
 
-    private enterAt = new WeakMap<BaseTerminalTabComponent<any>, number>();
-    private typedAt = new WeakMap<BaseTerminalTabComponent<any>, number>();
+    /** 单独记录用户是否提交了待确认的 MCP 输入，避免新命令读取旧的退出码。 */
+    private enterAt = new WeakMap<
+        BaseTerminalTabComponent<any>,
+        { at: number; afterWrite: boolean }
+    >();
+    private awaitingSubmit = new WeakSet<BaseTerminalTabComponent<any>>();
     private readAnchors = new WeakMap<BaseTerminalTabComponent<any>, LineMarker>();
     private readFrames = new WeakMap<
         BaseTerminalTabComponent<any>,
         ReadCursorFrame & { marker: LineMarker; originalLine: number }
     >();
     private enterSubject = new Subject<BaseTerminalTabComponent<any>>();
+    /** 每个标签只跟踪当前会话的最近命令。 */
+    private commands = new WeakMap<BaseTerminalTabComponent<any>, ShellCommand>();
 
     private lines = new WeakMap<BaseTerminalTabComponent<any>, LineTracker>();
     private aiWriting: BaseTerminalTabComponent<any> | null = null;
@@ -62,17 +69,27 @@ export class TabRegistryService {
         return all.filter(p => p.id && !p.isTemplate && (p.type === 'ssh' || p.type === 'local'));
     }
 
+    /** 标签和配置查询统一返回宿主解析的分组名称。 */
+    groupName(group?: string): string {
+        return group ? this.profiles.resolveProfileGroupName(group) : '';
+    }
+
     /** 展示用户能识别的分组名称，按配置 ID 判断打开状态，避免同名连接混淆。 */
     async listProfiles() {
         const profiles = await this.terminalProfiles();
-        const opened = new Set(this.list().map(({ tab }) => tab.profile?.id));
+        const tabs = this.list();
+        const opened = new Set(tabs.map(({ tab }) => tab.profile?.id));
+        const connected = new Set(
+            tabs.filter(({ tab }) => tab.session?.open).map(({ tab }) => tab.profile?.id),
+        );
         return {
             profiles: profiles.map(p => ({
                 id: p.id,
                 name: p.name,
-                group: p.group ? this.profiles.resolveProfileGroupName(p.group) : '',
+                group: this.groupName(p.group),
                 type: p.type,
                 opened: opened.has(p.id),
+                connected: connected.has(p.id),
             })),
         };
     }
@@ -126,17 +143,61 @@ export class TabRegistryService {
     }
 
     markEnter(tab: BaseTerminalTabComponent<any>): void {
-        this.enterAt.set(tab, Date.now());
+        // 手动提交 AI 已填入的命令时，保留该次写入的起点与等待者。
+        const afterWrite = this.awaitingSubmit.delete(tab);
+        if (!afterWrite && !this.commands.get(tab)?.running) {
+            this.newCommand(tab);
+            this.readAnchors.get(tab)?.dispose();
+            this.readAnchors.delete(tab);
+        }
+        this.enterAt.set(tab, { at: Date.now(), afterWrite });
         this.enterSubject.next(tab);
     }
 
+    /** 允许在 Shell 报告开始前订阅退出事件。 */
+    command(tab: BaseTerminalTabComponent<any>): ShellCommand {
+        return this.commands.get(tab) ?? this.newCommand(tab);
+    }
+
+    /** 新写入与上一次已经完成的命令使用不同的观察对象。 */
+    private newCommand(tab: BaseTerminalTabComponent<any>): ShellCommand {
+        this.commands.get(tab)?.dispose();
+        const command = new ShellCommand();
+        this.commands.set(tab, command);
+        return command;
+    }
+
+    /** xterm 已负责拼合分块序列。只解析命令边界，不读取 OSC 中的命令正文。 */
+    recordShellMarker(tab: BaseTerminalTabComponent<any>, protocol: number, data: string): void {
+        if (!tab.session?.open || !/^[CDA](?:;|$)/.test(data)) return;
+        const [kind, ...args] = data.split(';');
+        const at = () => ({
+            marker: this.registerReadMarker(tab),
+            column: (tab.frontend as any)?.xterm?.buffer.active.cursorX ?? 0,
+        });
+        const id = args.find(arg => arg.startsWith('aid='));
+        let current = this.command(tab);
+        if (kind === 'C') {
+            if (current.result || current.running) current = this.newCommand(tab);
+            current.begin(protocol, id, at());
+            this.awaitingSubmit.delete(tab);
+        } else if (kind === 'D') {
+            current.finish(protocol, id, args[0], at);
+        } else if (current.running && !args.some(arg => /^k=[src]$/.test(arg))) {
+            // 新提示符出现时仍未收到 D，不能将后续取消输入的 D 当成上次的退出码。
+            this.newCommand(tab);
+        }
+    }
+
     /** 新的 AI 输入使之前未消费的回车失效，避免同毫秒时间戳混淆先后顺序。 */
-    markTyped(tab: BaseTerminalTabComponent<any>): void {
+    markTyped(tab: BaseTerminalTabComponent<any>, submitted = false): void {
         this.enterAt.delete(tab);
-        this.typedAt.set(tab, Date.now());
+        if (submitted) this.awaitingSubmit.delete(tab);
+        else this.awaitingSubmit.add(tab);
     }
 
     markReadAnchor(tab: BaseTerminalTabComponent<any>): void {
+        this.newCommand(tab);
         this.readAnchors.get(tab)?.dispose();
         this.readAnchors.delete(tab);
         const marker = this.registerReadMarker(tab);
@@ -178,9 +239,11 @@ export class TabRegistryService {
 
     /** 换会话后，旧命令、回车和滚动位置均不属于新的会话。 */
     resetSession(tab: BaseTerminalTabComponent<any>): void {
+        this.commands.get(tab)?.dispose();
+        this.commands.delete(tab);
         this.resetLine(tab);
         this.enterAt.delete(tab);
-        this.typedAt.delete(tab);
+        this.awaitingSubmit.delete(tab);
         this.readAnchors.get(tab)?.dispose();
         this.readAnchors.delete(tab);
         this.readFrames.get(tab)?.marker.dispose();
@@ -194,13 +257,8 @@ export class TabRegistryService {
             return false;
         }
 
-        const typed = this.typedAt.get(tab);
-        const hit = typed === undefined ? Date.now() - enter <= RECENT_ENTER_MS : enter >= typed;
-
-        if (hit) {
-            this.enterAt.delete(tab);
-        }
-        return hit;
+        this.enterAt.delete(tab);
+        return enter.afterWrite || Date.now() - enter.at <= RECENT_ENTER_MS;
     }
 
     recordInput(tab: BaseTerminalTabComponent<any>, data: Buffer, origin: LineOrigin): void {

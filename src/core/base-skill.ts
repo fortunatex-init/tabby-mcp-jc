@@ -33,6 +33,9 @@ Tabby MCP 可以查阅共享技能、查看终端输出、把命令填入指定�
 
 读取权限开启后，用户指定选区时用 \`read_selection\`，找历史日志用 \`search_terminal\`。等待启动、构建等输出时用 \`await_output\`，可同时传入成功和失败的 \`patterns\`。超时可继续等待，无需重发命令。匹配到文本或短暂无输出都不能证明命令成功。
 
+\`list_tabs\` 的 \`connected\`、\`pending_input\` 和 \`ai_activity\` 分别反映连接、未提交输入和活动调用。\`open_tab\` 可传 \`reconnect_if_disconnected\`、\`wait_until_connected\`，遇到 \`auth_required\` 请用户在 Tabby 中认证。
+\`write_terminal\` 可传 \`wait\` 对象，只有实际提交且获准读取后才等待。\`wait.condition\` 或 \`await_output.condition\` 为 \`exit\` 时等待 Shell 报告结束，\`exit_code\` 为 \`null\` 表示未知。已提交的命令超时或等待中断后不要重发。可用 \`read_terminal\` 的 \`source: "last_command"\` 查看最近命令的输出。\`search_terminal\` 支持 \`patterns\`、\`exclude\`、\`ignore_case\`、\`count_only\`。
+
 白名单外的命令默认会弹出确认。收到 \`user_declined\` 时按用户反馈处理。收到 \`confirm_timeout\` 时先询问用户是否重新发起。收到 \`pending_input\` 时，请用户先确认并处理当前命令行里的内容。
 
 ## 用 SFTP 上传和下载

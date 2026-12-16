@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import * as path from 'path';
 import { Injectable, NgZone } from '@angular/core';
-import { NEVER, firstValueFrom, fromEvent, merge, of, race, timer } from 'rxjs';
-import { debounceTime, filter, map, switchMap, take } from 'rxjs/operators';
+import { NEVER, from, merge, of, timer } from 'rxjs';
+import { debounceTime, filter, ignoreElements, map, switchMap, take, tap } from 'rxjs/operators';
 import { ConfigService, HostWindowService, PlatformService } from 'tabby-core';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { BaseTerminalTabComponent, type ConnectableTerminalTabComponent } from 'tabby-terminal';
@@ -20,8 +20,13 @@ import { SkillService } from './skill.service';
 import { assertNoSubmit, sanitizeCommandText } from '../core/sanitize';
 import { describePending } from '../core/line-state';
 import { encodeCursor, resolveReadWithCursor } from '../core/read-slice';
-import { awaitOutput } from '../core/await-output';
-import { OutputChanges, searchTerminal, selectionResult } from '../core/terminal-output';
+import { awaitOutput, prepareOutputWait, waitTerminal, timeoutMs } from '../core/await-output';
+import {
+    bufferRange,
+    OutputChanges,
+    searchTerminal,
+    selectionResult,
+} from '../core/terminal-output';
 import { ToolError } from '../core/tool-error';
 import { checkWhitelist } from '../core/whitelist';
 import { FocusCountdown } from '../core/focus-countdown';
@@ -40,8 +45,6 @@ const WAIT_DISABLED_REASON =
 const CONFIRM_TIMEOUT_SEC = 30;
 const AWAIT_ENTER_TIMEOUT_SEC = 30;
 
-type WaitOutcome = 'idle' | 'timeout' | 'destroyed' | 'paused' | 'client_cancelled';
-
 interface ConfirmOutcome {
     confirmed: boolean;
     timedOut?: boolean;
@@ -50,7 +53,12 @@ interface ConfirmOutcome {
     feedback?: string;
 }
 
-const toolCallCtx = new AsyncLocalStorage<{ caller?: string; signal?: AbortSignal }>();
+const toolCallCtx = new AsyncLocalStorage<{
+    caller?: string;
+    signal?: AbortSignal;
+    /** 打开标签后或写入转入等待时切换图标，调用结束时统一释放。 */
+    observing?: (id: string, kind: 'open_tab' | 'await_output') => void;
+}>();
 
 @Injectable({ providedIn: 'root' })
 export class ToolsService {
@@ -132,9 +140,14 @@ export class ToolsService {
                 ? args?.tab_id
                 : undefined;
         let finish = tabId ? this.tabActivity?.begin(tabId, kind, caller) : undefined;
+        const context = toolCallCtx.getStore();
+        if (context)
+            context.observing = (id, operation) => {
+                finish?.();
+                finish = this.tabActivity?.begin(id, operation, caller);
+            };
         try {
             const result = await this.dispatchInner(name, args);
-            if (name === 'open_tab') finish = this.tabActivity?.begin(result.tab_id, name, caller);
             this.control.record(kind, name, { tabId: tabId ?? result?.tab_id, result: 'ok' });
             return result;
         } catch (e: any) {
@@ -193,15 +206,38 @@ export class ToolsService {
                 this.writeAudit({ tool: name, result: 'ok' });
                 return result;
             }
+            const { reconnect_if_disconnected = false, wait_until_connected = false } = args;
+            if (
+                typeof reconnect_if_disconnected !== 'boolean' ||
+                typeof wait_until_connected !== 'boolean'
+            )
+                throw new ToolError(
+                    'invalid_args',
+                    'reconnect_if_disconnected 与 wait_until_connected 必须为布尔值',
+                );
+            const timeout = timeoutMs(args.timeout);
             const result = await this.registry.openTab(args, check);
             const tab = this.registry.get(result.tab_id);
+            toolCallCtx.getStore()?.observing?.(result.tab_id, 'open_tab');
+            const state =
+                reconnect_if_disconnected || wait_until_connected
+                    ? await this.connectOpenedTab(
+                          tab,
+                          result.tab_id,
+                          result.reused && reconnect_if_disconnected,
+                          wait_until_connected,
+                          timeout,
+                          signal,
+                      )
+                    : undefined;
+            check();
             this.writeAudit({
                 tool: name,
                 tabId: result.tab_id,
                 tabTitle: tab.customTitle || tab.title,
                 result: 'ok',
             });
-            return result;
+            return state ? { ...result, ...state } : result;
         } catch (error) {
             const safe =
                 error instanceof ToolError
@@ -213,6 +249,69 @@ export class ToolsService {
             this.writeAudit({ tool: name, result: 'error', error: safe.code });
             throw safe;
         }
+    }
+
+    /** 仅对已复用且确已断线的标签发起原生重连。Tabby 在握手期间也可能没有 session。 */
+    private async connectOpenedTab(
+        tab: BaseTerminalTabComponent<any>,
+        tabId: string,
+        reconnect: boolean,
+        wait: boolean,
+        timeout: number,
+        signal?: AbortSignal,
+    ) {
+        const host = tab as BaseTerminalTabComponent<any> & {
+            activeKIPrompt?: unknown;
+            reconnectOffered?: boolean;
+            isDisconnectedByHand?: boolean;
+        };
+        const state = () => {
+            if (this.registry.get(tabId) !== tab)
+                throw new ToolError('tab_closed', '连接期间标签已关闭');
+            if (host.activeKIPrompt) return 'auth_required';
+            if (tab.session?.open && tab.frontendIsReady) return 'connected';
+            if (
+                !tab.session?.open &&
+                tab.frontendIsReady &&
+                !this.reconnectingTabs.has(tab) &&
+                (host.reconnectOffered ||
+                    host.isDisconnectedByHand ||
+                    (host.reconnectOffered === undefined && tab.session?.open === false))
+            )
+                return 'disconnected';
+            return 'connecting';
+        };
+        let status = state();
+        let attempt: Promise<{ status: string }> | undefined;
+        if (reconnect && status === 'disconnected') {
+            attempt = this.reconnectTab(tabId).then(
+                () => ({ status: state() }),
+                error => {
+                    if (error instanceof ToolError && error.code === 'reconnect_failed')
+                        return { status: 'reconnect_failed' };
+                    throw error;
+                },
+            );
+            status = 'connecting';
+        }
+        if (status === 'connecting' && (wait || attempt)) {
+            // open 切换和交互认证提示在宿主中没有统一的可观察事件，等待期间短暂检查状态。
+            const result = await waitTerminal(
+                { tab, signal, cancel$: this.control.cancelWaits$ },
+                timeout,
+                merge(
+                    attempt ? from(attempt) : NEVER,
+                    timer(0, 100).pipe(map(() => ({ status: state() }))),
+                ).pipe(filter(item => item.status !== 'connecting')),
+            );
+            status = result.status;
+        }
+        return {
+            status,
+            timed_out: status === 'timed_out',
+            connected: tab.session?.open === true,
+            ready: tab.frontendIsReady === true,
+        };
     }
 
     /** 技能工具与终端标签无关，所有 MCP 客户端共享同一个本地技能目录。 */
@@ -420,6 +519,11 @@ export class ToolsService {
                 title: tab.customTitle || tab.title || '(untitled)',
                 type: tab.profile?.type ?? 'unknown',
                 profile_name: tab.profile?.name,
+                profile_id: tab.profile?.id ?? null,
+                group: this.registry.groupName(tab.profile?.group),
+                connected: tab.session?.open === true,
+                pending_input: this.registry.judgeLine(tab) !== null,
+                ai_activity: this.tabActivity?.current?.(id) ?? null,
                 active,
                 ready: !!xterm,
                 cols: xterm?.cols,
@@ -482,18 +586,20 @@ export class ToolsService {
         return { ok: true, status: 'reconnected' };
     }
 
+    /** 单独读取和写入后等待均在返回数据之前重新检查权限。 */
+    private checkRead(signal?: AbortSignal): void {
+        if (!this.readTerminalEnabled)
+            throw new ToolError(
+                'read_disabled',
+                '用户关闭了终端读取，请用户把需要查看的内容贴给你。',
+            );
+        if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
+    }
+
     /** 四种只读操作共用权限和审计。审计只记录目标与状态，不保存选区、搜索词或输出。 */
     private async observeTerminal(name: string, args: any): Promise<any> {
         const signal = toolCallCtx.getStore()?.signal;
-        const check = () => {
-            if (!this.readTerminalEnabled) {
-                throw new ToolError(
-                    'read_disabled',
-                    '用户关闭了终端读取，请用户把需要查看的内容贴给你。',
-                );
-            }
-            if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
-        };
+        const check = () => this.checkRead(signal);
         const audit: Pick<AuditEntry, 'tool' | 'tabId' | 'tabTitle'> = {
             tool: name,
             tabId: args.tab_id,
@@ -505,26 +611,60 @@ export class ToolsService {
             const frontend = tab.frontend;
             const xterm = this.xtermOf(tab);
             let result: any;
-            if (name === 'read_selection') {
+            const source = name === 'read_selection' ? 'selection' : (args.source ?? 'auto');
+            if (name === 'read_terminal') {
+                if (
+                    ![
+                        'auto',
+                        'screen',
+                        'scrollback',
+                        'selection',
+                        'last_command',
+                        'incremental',
+                    ].includes(source)
+                )
+                    throw new ToolError('invalid_args', '未知的读取来源');
+                if (args.lines !== undefined && !Number.isFinite(args.lines))
+                    throw new ToolError('invalid_args', 'lines 必须是数字');
+                if (source === 'incremental' && (typeof args.cursor !== 'string' || !args.cursor))
+                    throw new ToolError('invalid_args', 'incremental 需要上次读取的 cursor');
+            }
+            if (name === 'read_selection' || (name === 'read_terminal' && source === 'selection')) {
                 if (!tab.frontendIsReady || !frontend?.getSelection) {
                     throw new ToolError('tab_not_ready', '终端前端无法读取选区');
                 }
-                result = selectionResult(frontend.getSelection(), this.readLimit(undefined));
+                result = selectionResult(frontend.getSelection(), this.readLimit(args.lines));
             } else if (!xterm) {
                 throw new ToolError('tab_not_ready', '该标签页的终端前端尚未就绪');
             } else if (name === 'search_terminal') {
-                result = searchTerminal(xterm.buffer.active, args, this.readLimit(undefined));
+                const buf = xterm.buffer.active;
+                const scope = args.scope ?? 'scrollback';
+                if (!['scrollback', 'screen', 'last_command'].includes(scope))
+                    throw new ToolError('invalid_args', '未知的搜索范围');
+                const range =
+                    scope === 'last_command'
+                        ? this.registry.command(tab).range(buf, this.registry.getReadAnchor(tab))
+                        : scope === 'screen'
+                          ? {
+                                start: buf.viewportY,
+                                end: Math.min(buf.length, buf.viewportY + xterm.rows),
+                            }
+                          : undefined;
+                result = searchTerminal(buf, args, this.readLimit(undefined), range);
             } else if (name === 'await_output') {
-                result = await this.waitForOutput(tab, args, check, signal);
+                result = await this.waitForOutput(
+                    tab,
+                    args.tab_id,
+                    prepareOutputWait(args),
+                    signal,
+                );
             } else {
-                if (args.lines !== undefined && !Number.isFinite(args.lines)) {
-                    throw new ToolError('invalid_args', 'lines 必须是数字');
-                }
                 result = this.snapshot(
                     tab,
                     this.readLimit(args.lines),
-                    args.include_scrollback !== false,
-                    args.cursor,
+                    source === 'auto' ? args.include_scrollback !== false : source !== 'screen',
+                    source === 'auto' || source === 'incremental' ? args.cursor : undefined,
+                    source,
                 );
             }
             this.writeAudit({ ...audit, result: 'ok' });
@@ -542,23 +682,24 @@ export class ToolsService {
     /** 只观察开始时的会话。等待期间暂停、换标签或失去读取权限时不能继续取快照。 */
     private async waitForOutput(
         tab: BaseTerminalTabComponent<any>,
-        args: any,
-        checkRead: () => void,
+        tabId: string,
+        options: ReturnType<typeof prepareOutputWait>,
         signal?: AbortSignal,
     ) {
         const xterm = this.xtermOf(tab);
         const session = tab.session;
         const changes = new OutputChanges();
+        const command = this.registry.command(tab);
         const check = () => {
-            checkRead();
-            if (this.registry.get(args.tab_id) !== tab)
-                throw new ToolError('tab_closed', '标签页已关闭');
+            this.checkRead(signal);
+            if (this.registry.get(tabId) !== tab) throw new ToolError('tab_closed', '标签页已关闭');
             if (this.xtermOf(tab) !== xterm) throw new ToolError('tab_not_ready', '终端前端已切换');
         };
         const result = await awaitOutput(
             {
                 tab,
                 signal,
+                command,
                 check,
                 config: this.config,
                 cancel$: this.control.cancelWaits$,
@@ -569,7 +710,7 @@ export class ToolsService {
                         useAnchor ? this.registry.getReadAnchor(tab) : undefined,
                     ),
             },
-            args,
+            options,
         );
         check();
         if (this.control.paused) throw new ToolError('paused', '等待输出时服务已暂停');
@@ -578,10 +719,16 @@ export class ToolsService {
             session?.open === false ||
             result.status === 'disconnected'
         ) {
-            return { status: 'disconnected', timed_out: false };
+            return {
+                status: 'disconnected',
+                timed_out: false,
+                ...(options.condition === 'exit' ? { completed: null, exit_code: null } : {}),
+            };
         }
-        return args.include_output
-            ? { ...result, output: this.snapshot(tab, this.readLimit(undefined), true) }
+        if (command !== this.registry.command(tab))
+            return { status: 'superseded', timed_out: false, completed: null, exit_code: null };
+        return options.include_output
+            ? { ...result, output: this.snapshot(tab, this.readLimit(options.lines), true) }
             : result;
     }
 
@@ -599,13 +746,17 @@ export class ToolsService {
         want: number,
         includeScrollback: boolean,
         cursorRaw?: unknown,
+        source = 'auto',
     ): any {
         const xterm = this.xtermOf(tab);
         if (!xterm) {
             throw new ToolError('tab_not_ready', '等待结束后终端前端已不可用');
         }
 
-        const buf = xterm.buffer.active;
+        const active = xterm.buffer.active;
+        const command = source === 'last_command' ? this.registry.command(tab) : undefined;
+        const range = command?.range(active, this.registry.getReadAnchor(tab));
+        const buf = range ? bufferRange(active, range) : active;
         const total: number = buf.length;
         const altScreen = buf.type === 'alternate';
 
@@ -620,13 +771,18 @@ export class ToolsService {
         let cursorInvalidReason: string | undefined;
         let nextCursor: string;
 
+        // 普通屏幕与回滚历史共享同一套行坐标，切换到增量读取时仍能校验滚动位移。
+        const frame = range || altScreen ? undefined : this.registry.readCursorFrame(tab);
         if (altScreen || !includeScrollback) {
             start = buf.viewportY;
             end = Math.min(total, start + xterm.rows);
+            if (!altScreen) {
+                while (end > start && !lineAt(end - 1).trim()) end--;
+            }
             // 可视区域和全屏程序同样遵守读取上限，保留区域末尾的行。
             start = Math.max(start, end - want);
-            const lastLine = end > start ? lineAt(end - 1) : '';
-            nextCursor = encodeCursor(end, lastLine);
+            const lastLine = end > 0 ? lineAt(end - 1) : '';
+            nextCursor = encodeCursor(end, lastLine, frame);
             if (cursorRaw !== undefined && cursorRaw !== null && cursorRaw !== '') {
                 cursorInvalid = true;
                 cursorInvalidReason = 'cursor_not_applicable_viewport_or_alt';
@@ -636,7 +792,6 @@ export class ToolsService {
             while (end > 0 && !lineAt(end - 1).trim()) {
                 end--;
             }
-            const frame = this.registry.readCursorFrame(tab);
             // 不支持行标记的宿主无法验证两次读取之间是否发生滚动，回退到当前快照。
             const cursorUntracked =
                 !frame && cursorRaw !== undefined && cursorRaw !== null && cursorRaw !== '';
@@ -644,7 +799,7 @@ export class ToolsService {
                 lineAt,
                 end,
                 want,
-                this.registry.getReadAnchor(tab),
+                source === 'scrollback' || range ? undefined : this.registry.getReadAnchor(tab),
                 cursorUntracked ? undefined : cursorRaw,
                 frame,
             );
@@ -673,10 +828,18 @@ export class ToolsService {
             total_buffer_lines: total,
             alt_screen: buf.type === 'alternate',
 
-            term_cursor: { x: buf.cursorX, y: buf.cursorY },
+            term_cursor: { x: active.cursorX, y: active.cursorY },
 
             cursor: nextCursor,
         };
+        if (command) {
+            // 局部范围中的行号不能用作整个缓冲区的增量游标。
+            delete result.cursor;
+            result.completed = command.result?.completed ?? (command.running ? false : null);
+            result.exit_code = command.result?.exit_code ?? null;
+            result.duration_ms = command.result?.duration_ms;
+            result.truncated = start > 0;
+        }
         if (cursorInvalid) {
             result.cursor_invalid = true;
             result.cursor_invalid_reason = cursorInvalidReason;
@@ -701,43 +864,47 @@ export class ToolsService {
                   filter(t => t === tab && this.registry.takePendingEnter(tab)),
               );
         // 等回车及等待输出稳定共用取消订阅，断开的调用不能再消费回车或读取屏幕。
-        const outcome = await firstValueFrom(
-            race(
-                signal
-                    ? fromEvent(signal, 'abort').pipe(map((): WaitOutcome => 'client_cancelled'))
-                    : NEVER,
-                tab.destroyed$.pipe(map((): WaitOutcome => 'destroyed')),
-                this.control.cancelWaits$.pipe(map((): WaitOutcome => 'paused')),
-                timer(Math.max(0, deadline - Date.now())).pipe(map((): WaitOutcome => 'timeout')),
+        const session = tab.session;
+        const check = () => {
+            if (this.config.store?.tabbyMcp && !this.waitForEnterEnabled)
+                throw new ToolError('wait_disabled', '用户关闭了等待回车');
+        };
+        const outcome = await waitTerminal(
+            { tab, signal, cancel$: this.control.cancelWaits$ },
+            Math.max(0, deadline - Date.now()),
+            merge(
+                (this.config.changed$ ?? NEVER).pipe(tap(check), ignoreElements()),
+                (tab.sessionChanged$ ?? NEVER).pipe(
+                    filter(next => next !== session),
+                    map((): never => {
+                        throw new ToolError('session_changed', '等待回车时会话已切换');
+                    }),
+                ),
                 enter.pipe(
                     take(1),
                     switchMap(() => {
                         enterDetected = true;
-                        const frontend = tab.frontend;
-                        return frontend
-                            ? merge(of(null), frontend.contentUpdated$).pipe(debounceTime(IDLE_MS))
+                        const updates = tab.frontend?.contentUpdated$;
+                        return updates
+                            ? merge(of(null), updates).pipe(debounceTime(IDLE_MS))
                             : of(null);
                     }),
-                    map((): WaitOutcome => 'idle'),
+                    map(() => ({ status: 'idle' })),
                 ),
             ),
         );
-        if (outcome === 'client_cancelled' || signal?.aborted) {
-            throw new ToolError('client_cancelled', '调用方已断开，已停止等待回车');
-        }
-        if (outcome === 'destroyed') {
-            throw new ToolError('tab_closed', `标签页 ${tabId} 在等待回车的过程中被关闭了`);
-        }
-        if (outcome === 'paused' || this.control.paused) {
-            throw new ToolError('paused', '等待回车时服务被「全部断开并暂停」取消');
-        }
-        return { enterDetected, timedOut: outcome === 'timeout' };
+        if (this.control.paused) throw new ToolError('paused', '等待回车时服务已暂停');
+        if (tab.session !== session) throw new ToolError('session_changed', '等待回车时会话已切换');
+        return { enterDetected, timedOut: outcome.status === 'timed_out' };
     }
 
+    /** 提交前校验等待参数；只有实际发送了回车才开始观察结果。 */
     private async writeTerminal(args: any): Promise<any> {
         const tab = this.requireTab(args.tab_id);
         const session = tab.session;
         const tabTitle = tab.customTitle || tab.title || '(untitled)';
+        const options = args.wait === undefined ? undefined : prepareOutputWait(args.wait, true);
+        const wantsWait = options && options.condition !== 'none';
 
         if (args.submit !== undefined && typeof args.submit !== 'boolean') {
             throw new ToolError('invalid_args', 'submit 必须是布尔值');
@@ -862,14 +1029,34 @@ export class ToolsService {
         const autoEnterAllowed = this.autoEnterAllowed;
         const submitted = submitOnApproval && autoEnterAllowed;
         if (submitted) payload += '\r';
+        const observe = wantsWait && submitted && this.readTerminalEnabled;
+        if (observe && !this.xtermOf(tab)) {
+            throw new ToolError('tab_not_ready', '无法等待终端输出，未写入命令');
+        }
 
         this.registry.recordInput(tab, Buffer.from(payload, 'utf-8'), 'ai');
 
         this.registry.markReadAnchor(tab);
+        const startedAt = Date.now();
+        const abort = observe ? new AbortController() : undefined;
+        const signal = toolCallCtx.getStore()?.signal;
+        // 先订阅再送入命令，避免本地短命令同步写完输出。发送失败立即释放等待。
+        const cancel = () => abort.abort();
+        if (observe) signal?.addEventListener('abort', cancel, { once: true });
+        const waiting = observe
+            ? this.waitForOutput(tab, args.tab_id, options, abort.signal).finally(() =>
+                  signal?.removeEventListener('abort', cancel),
+              )
+            : undefined;
+        try {
+            this.registry.runAiWrite(tab, () => this.zone.run(() => tab.sendInput(payload)));
+        } catch (error) {
+            abort?.abort();
+            await waiting?.catch(() => undefined);
+            throw error;
+        }
 
-        this.registry.runAiWrite(tab, () => this.zone.run(() => tab.sendInput(payload)));
-
-        this.registry.markTyped(tab);
+        this.registry.markTyped(tab, submitted);
 
         this.writeAudit({
             tool: 'write_terminal',
@@ -884,7 +1071,7 @@ export class ToolsService {
             result: 'ok',
         });
 
-        return {
+        const written = {
             ok: true,
             written: clean.text,
             sanitized: clean.modified,
@@ -906,6 +1093,41 @@ export class ToolsService {
                     '(需要屏幕内容就带 include_output: true)。不要结束回复等用户回消息。'
                   : undefined,
         };
+        if (!wantsWait) return written;
+        if (!submitted) return { ...written, status: 'awaiting_enter' };
+        if (!waiting) return { ...written, status: 'read_disabled', read_disabled: true };
+        toolCallCtx.getStore()?.observing?.(args.tab_id, 'await_output');
+        try {
+            const result = await waiting;
+            this.checkRead(signal);
+            this.writeAudit({ tool: 'await_output', tabId: args.tab_id, tabTitle, result: 'ok' });
+            return {
+                ...written,
+                ...result,
+                elapsed_ms: Date.now() - startedAt,
+                next_step: result.timed_out
+                    ? '命令已提交，超时后可继续调用 await_output，不要重复写入。'
+                    : undefined,
+            };
+        } catch (error) {
+            // 等待被中断也要保留已经提交的事实，防止客户端重试导致重复执行。
+            const code = error instanceof ToolError ? error.code : 'wait_failed';
+            this.writeAudit({
+                tool: 'await_output',
+                tabId: args.tab_id,
+                tabTitle,
+                result: 'error',
+                error: code,
+            });
+            return {
+                ...written,
+                status: code,
+                completed: null,
+                exit_code: null,
+                elapsed_ms: Date.now() - startedAt,
+                next_step: '命令已提交，等待中断。请核对终端状态，不要重复写入。',
+            };
+        }
     }
 
     private async awaitEnter(args: any): Promise<any> {
@@ -960,7 +1182,7 @@ export class ToolsService {
                 result.hint +=
                     ' 用户关闭了"允许读取终端内容",看不到屏幕 —— 别猜输出,请用户把内容贴给你。';
             } else {
-                result.output = this.snapshot(tab, this.readLimit(undefined), true);
+                result.output = this.snapshot(tab, this.readLimit(args.lines), true);
                 this.writeAudit({
                     tool: 'read_terminal',
                     tabId: args.tab_id,

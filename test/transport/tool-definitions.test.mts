@@ -30,19 +30,31 @@ test('恒定暴露十五个工具，顺序固定', () => {
     );
 });
 
-test('打开标签只接收配置 ID 和复用意图，输出工具遵循读取权限', () => {
+test('打开标签只接收配置 ID 和连接策略，输出工具遵循读取权限', () => {
     assert.deepEqual(byName('list_profiles').inputSchema.properties, {});
     assert.deepEqual(byName('open_tab').inputSchema.required, ['profile_id']);
     assert.deepEqual(Object.keys(byName('open_tab').inputSchema.properties), [
         'profile_id',
         'reuse_existing',
+        'reconnect_if_disconnected',
+        'wait_until_connected',
+        'timeout',
     ]);
     assert.equal(byName('open_tab').inputSchema.properties.reuse_existing.default, true);
     for (const name of ['read_selection', 'search_terminal', 'await_output']) {
         assert.match(byName(name).description, /read_disabled/);
         assert.ok(byName(name).inputSchema.required.includes('tab_id'));
     }
-    assert.ok(byName('search_terminal').inputSchema.required.includes('keyword'));
+    assert.deepEqual(byName('search_terminal').inputSchema.required, ['tab_id']);
+    assert.equal(byName('search_terminal').inputSchema.properties.patterns.items.type, 'string');
+    assert.ok(byName('read_terminal').inputSchema.properties.source.enum.includes('last_command'));
+    for (const props of [
+        byName('write_terminal').inputSchema.properties.wait.properties,
+        byName('await_output').inputSchema.properties,
+    ]) {
+        assert.ok(props.condition.enum.includes('exit'));
+        assert.equal(props.lines.minimum, 1);
+    }
     assert.equal(byName('await_output').inputSchema.properties.patterns.items.type, 'string');
 });
 

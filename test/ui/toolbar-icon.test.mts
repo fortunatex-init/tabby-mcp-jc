@@ -14,6 +14,7 @@ test('工具栏图标用局部内联样式保留彩色填充，暂停时显示�
     const control = { paused: false };
     const provider = new TabbyMcpToolbarButtonProvider({}, control, {}, { hotkey$: EMPTY });
     const [{ icon }] = provider.provide();
+    assert.match(icon, /transform:scale\(1\.125\)/);
     assert.deepEqual(
         [...icon.matchAll(/<path style="fill:(#[0-9A-F]{6});fill-opacity:1"/g)].map(
             match => match[1],

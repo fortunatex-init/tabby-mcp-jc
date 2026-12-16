@@ -83,7 +83,9 @@ test('v4 status/network keys resolve in zh and en', () => {
             zh: '解除暂停，并重启管道和 HTTP',
             en: 'Clears pause and restarts pipe and HTTP',
         },
-        'config.networkBadge': { zh: 'HTTP 监听策略', en: 'HTTP listen policy' },
+        'clients.networkCredentials': { zh: '网络与访问凭证', en: 'Network and credentials' },
+        'clients.sharedAccess': { zh: '所有客户端共用', en: 'Shared by all clients' },
+        'clients.bindAddress': { zh: 'HTTP 监听范围', en: 'HTTP listener scope' },
     };
     for (const [id, want] of Object.entries(expect)) {
         assert.equal(MESSAGES[id]?.zh, want.zh, id + '.zh');

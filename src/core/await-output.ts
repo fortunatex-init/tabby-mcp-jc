@@ -1,4 +1,5 @@
-import { createContext, Script } from 'vm';
+import { createMatcher } from './terminal-match';
+import type { ShellCommand } from './shell-command';
 import { fromEvent, merge, NEVER, Observable, of, timer, firstValueFrom } from 'rxjs';
 import { filter, ignoreElements, map, pairwise, startWith, switchMap, tap } from 'rxjs/operators';
 import type { ConfigService } from 'tabby-core';
@@ -6,10 +7,48 @@ import type { BaseTerminalTabComponent } from 'tabby-terminal';
 import { ToolError } from './tool-error';
 
 /** 等待只观察本次调用对应的标签和会话。订阅的生命周期由 firstValueFrom 统一管理。 */
-export interface OutputWatch {
+export interface TerminalWatch {
     tab: BaseTerminalTabComponent<any>;
     signal?: AbortSignal;
     cancel$: Observable<void>;
+}
+
+/** 限制计时器范围，避免溢出后被运行时改为立即超时。 */
+export function timeoutMs(seconds: unknown = 30): number {
+    if (typeof seconds !== 'number' || !(seconds > 0 && seconds * 1000 <= 2147483647))
+        throw new ToolError('invalid_args', 'timeout 必须为有效的正数秒数');
+    return Math.ceil(seconds * 1000);
+}
+
+/** 回车、输出和连接等待共用取消、超时及销毁处理，首个结果会释放全部监听器。 */
+export async function waitTerminal<T extends { status: string }>(
+    { tab, signal, cancel$ }: TerminalWatch,
+    milliseconds: number,
+    events: Observable<T>,
+): Promise<T | { status: 'timed_out' }> {
+    const stop = (code: string, message: string) =>
+        map((): never => {
+            throw new ToolError(code, message);
+        });
+    if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
+    const result = await firstValueFrom(
+        merge(
+            signal
+                ? fromEvent(signal, 'abort').pipe(stop('client_cancelled', '调用方已断开'))
+                : NEVER,
+            (cancel$ ?? NEVER).pipe(stop('paused', '服务已暂停')),
+            (tab.destroyed$ ?? NEVER).pipe(stop('tab_closed', '等待时标签页已关闭')),
+            timer(milliseconds).pipe(map(() => ({ status: 'timed_out' as const }))),
+            events,
+        ),
+    );
+    if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
+    return result;
+}
+
+/** 等待输出额外检查读取授权和会话身份。 */
+export interface OutputWatch extends TerminalWatch {
+    command: ShellCommand;
     config: ConfigService;
     /** 在读取缓冲区前及返回结果前重新检查授权。 */
     check: () => void;
@@ -17,96 +56,80 @@ export interface OutputWatch {
     capture: (useAnchor: boolean) => string[];
 }
 
-/** 固定脚本只对数据做正则测试，参数不拼进代码。限制单批回溯时间，避免卡住 Tabby 窗口。 */
-const testLines = new Script(
-    '(() => { for (const line of lines) { const i = expressions.findIndex(re => re.test(line)); if (i >= 0) return i; } })()',
-);
-
-/** 逐行按传入顺序匹配，字面模式不解释正则元字符。 */
-function createMatcher(patterns: string[], regex: boolean) {
-    if (!regex)
-        return (lines: string[]) => {
-            for (const line of lines) {
-                const hit = patterns.find(p => line.includes(p));
-                if (hit !== undefined) return hit;
-            }
-            return undefined;
-        };
-    let expressions: RegExp[];
-    try {
-        expressions = patterns.map(pattern => new RegExp(pattern));
-    } catch {
-        throw new ToolError('invalid_args', 'patterns 中包含无效正则表达式');
-    }
-    const context = createContext({ expressions });
-    return (lines: string[]): string | undefined => {
-        if (!lines.length) return undefined;
-        try {
-            context.lines = lines;
-            return patterns[testLines.runInContext(context, { timeout: 100 })];
-        } catch {
-            throw new ToolError(
-                'pattern_error',
-                '正则匹配超时或失败，请简化表达式或使用 regex: false',
-            );
-        } finally {
-            context.lines = undefined;
-        }
-    };
-}
-
 /** 优先监听 xterm 完成解析的事件，避免在新内容写入缓冲区之前读取。 */
 function parsedOutput(tab: BaseTerminalTabComponent<any>): Observable<void> {
     const xterm = (tab.frontend as any).xterm;
-    if (!xterm.onWriteParsed) return tab.frontend.contentUpdated$;
+    if (!xterm.onWriteParsed) return tab.frontend.contentUpdated$ ?? NEVER;
     return new Observable(subscriber => {
         const handle = xterm.onWriteParsed(() => subscriber.next());
         return () => handle.dispose();
     });
 }
 
-/** 按条件选择事件源。回车、终端静默及命令退出互不等价。 */
-function conditionEvents(watch: OutputWatch, args: Record<string, unknown>) {
+/** 在写入之前完成类型检查和正则编译，参数错误不会产生终端输入。 */
+export function prepareOutputWait(args: Record<string, unknown>, writing = false) {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+        throw new ToolError('invalid_args', 'wait 必须是对象');
+    }
     const {
         patterns,
-        condition = patterns === undefined ? 'new_output' : 'match',
+        condition = patterns !== undefined ? 'match' : writing ? 'none' : 'new_output',
         regex = true,
         idle_ms = 1000,
+        include_output = false,
+        lines,
     } = args;
+    const milliseconds = timeoutMs(args.timeout);
     if (
         typeof regex !== 'boolean' ||
+        typeof include_output !== 'boolean' ||
         typeof idle_ms !== 'number' ||
         !Number.isInteger(idle_ms) ||
         idle_ms < 1 ||
-        idle_ms > 2147483647
+        idle_ms > 2147483647 ||
+        (lines !== undefined &&
+            (typeof lines !== 'number' || !Number.isSafeInteger(lines) || lines < 1))
     ) {
-        throw new ToolError('invalid_args', 'regex 必须为布尔值，idle_ms 必须为有效的正整数毫秒数');
+        throw new ToolError(
+            'invalid_args',
+            'regex 和 include_output 必须为布尔值，idle_ms 和 lines 必须为正整数',
+        );
     }
-    if (condition !== 'match' && patterns !== undefined) {
+    if (
+        typeof condition !== 'string' ||
+        (!['match', 'new_output', 'idle', 'disconnected', 'alt_screen_exit', 'exit'].includes(
+            condition,
+        ) &&
+            !(writing && condition === 'none'))
+    ) {
+        throw new ToolError('invalid_args', '未知的等待条件');
+    }
+    if (condition !== 'match' && patterns !== undefined)
         throw new ToolError('invalid_args', 'patterns 只用于 match 条件');
-    }
+    const match = condition === 'match' ? createMatcher(patterns, regex) : undefined;
+    return { milliseconds, condition, match, idle_ms, include_output, lines, writing };
+}
+
+/** 按条件选择事件源。回车、终端静默及命令退出互不等价。 */
+function conditionEvents(
+    watch: OutputWatch,
+    options: ReturnType<typeof prepareOutputWait>,
+): Observable<{ status: string }> {
+    const { condition, match, idle_ms } = options;
     const { tab } = watch;
     switch (condition) {
+        case 'exit':
+            return watch.command.exit$;
         case 'match':
         case 'new_output': {
-            let match: (lines: string[]) => string | undefined;
-            if (condition === 'match') {
-                if (
-                    !Array.isArray(patterns) ||
-                    !patterns.length ||
-                    !patterns.every(p => typeof p === 'string' && p.length)
-                ) {
-                    throw new ToolError('invalid_args', 'match 条件需要非空字符串数组 patterns');
-                }
-                match = createMatcher(patterns, regex);
-            }
             return parsedOutput(tab).pipe(
                 startWith(undefined),
-                map(() => {
+                map((_, index) => {
                     watch.check();
-                    const lines = watch.capture(!!match);
+                    // 合并写入时第一次采样在发送前，仅建立基线。后续也排除刚输入的回显。
+                    const lines = watch.capture(options.writing ? index !== 0 : !!match);
                     if (!match) return lines.length ? { status: 'new_output' } : undefined;
-                    const pattern = match(lines);
+                    const pattern = match(lines).find(Boolean)?.pattern;
                     return pattern === undefined
                         ? undefined
                         : { status: 'matched', matched_pattern: pattern };
@@ -135,33 +158,17 @@ function conditionEvents(watch: OutputWatch, args: Record<string, unknown>) {
 }
 
 /** 超时或断线正常返回，暂停、撤权、关闭标签和客户端取消则终止读取。 */
-export async function awaitOutput(watch: OutputWatch, args: Record<string, unknown>) {
-    const { timeout = 30, include_output = false } = args;
-    if (
-        typeof timeout !== 'number' ||
-        !(timeout > 0 && timeout * 1000 <= 2147483647) ||
-        typeof include_output !== 'boolean'
-    ) {
-        throw new ToolError(
-            'invalid_args',
-            'timeout 必须为有效的正数秒数，include_output 必须为布尔值',
-        );
-    }
-    const { tab, signal, cancel$, config, check } = watch;
+export async function awaitOutput(
+    watch: OutputWatch,
+    options: ReturnType<typeof prepareOutputWait>,
+) {
+    const { tab, config, check } = watch;
     const session = tab.session;
-    const condition = conditionEvents(watch, args);
-    const stop = (code: string, message: string) =>
-        map((): never => {
-            throw new ToolError(code, message);
-        });
     const disconnected = { status: 'disconnected' };
-    const result = await firstValueFrom(
+    const result = await waitTerminal(
+        watch,
+        options.milliseconds,
         merge(
-            signal
-                ? fromEvent(signal, 'abort').pipe(stop('client_cancelled', '调用方已断开'))
-                : NEVER,
-            cancel$.pipe(stop('paused', '等待输出时服务已暂停')),
-            tab.destroyed$.pipe(stop('tab_closed', '等待输出时标签页已关闭')),
             (config.changed$ ?? NEVER).pipe(tap(check), ignoreElements()),
             (tab.sessionChanged$ ?? NEVER).pipe(
                 filter(next => next !== session),
@@ -169,10 +176,17 @@ export async function awaitOutput(watch: OutputWatch, args: Record<string, unkno
             ),
             (session?.closed$ ?? NEVER).pipe(map(() => disconnected)),
             !session || session.open === false ? of(disconnected) : NEVER,
-            timer(Math.ceil(timeout * 1000)).pipe(map(() => ({ status: 'timed_out' }))),
-            condition,
+            options.condition === 'exit'
+                ? NEVER
+                : watch.command.exit$.pipe(filter(event => event.status === 'superseded')),
+            conditionEvents(watch, options),
         ),
     );
     check();
-    return { ...result, timed_out: result.status === 'timed_out' };
+    const unknown = options.condition === 'exit' && result.status !== 'exited';
+    return {
+        ...result,
+        timed_out: result.status === 'timed_out',
+        ...(unknown ? { completed: null, exit_code: null } : {}),
+    };
 }

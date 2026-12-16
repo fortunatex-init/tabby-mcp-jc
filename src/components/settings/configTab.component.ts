@@ -1,10 +1,9 @@
-import { Component, ElementRef, OnDestroy, ViewChild } from '@angular/core';
+import { Component, OnDestroy } from '@angular/core';
 
 import { ConfigService } from 'tabby-core';
 
 import { type TabbyMcpConfig } from '../../services/config';
 import { ConfirmService } from '../../services/confirm.service';
-import { HttpProcessService } from '../../services/http-process.service';
 import { ToastService } from '../../services/toast.service';
 import { t } from '../../i18n/t';
 
@@ -159,69 +158,12 @@ import { t } from '../../i18n/t';
                 </div>
             </div>
         </section>
-
-        <details
-            #networkDetails
-            class="mcp-cfg-section mcp-network mb-0"
-            [attr.aria-label]="'config.networkBadge' | mcpT"
-        >
-            <summary class="mcp-cfg-section-h mcp-pointer">
-                {{ 'config.networkSection' | mcpT }}
-                <span class="small text-muted ms-2">{{
-                    ((httpProcess.liveBindHost ?? httpProcess.configuredBindHost) === '0.0.0.0'
-                        ? 'config.bindLan'
-                        : 'config.bindLoopback'
-                    ) | mcpT
-                }}</span>
-            </summary>
-            <div class="mcp-cfg-row">
-                <div>
-                    <label class="form-label mb-1" for="cmcp-bind">{{
-                        'config.bindAddress' | mcpT
-                    }}</label>
-                    <div class="mcp-cfg-help" id="cmcp-bind-help">
-                        {{ 'config.bindHelp' | mcpT }}
-                    </div>
-                </div>
-                <select
-                    #networkSelect
-                    id="cmcp-bind"
-                    class="form-select form-select-sm"
-                    style="max-width: 10rem;"
-                    aria-describedby="cmcp-bind-help"
-                    [(ngModel)]="httpBindHost"
-                    (ngModelChange)="onHttpBindHostChange()"
-                >
-                    <option value="127.0.0.1">{{ 'config.bindLoopback' | mcpT }}</option>
-                    <option value="0.0.0.0">{{ 'config.bindLan' | mcpT }}</option>
-                </select>
-            </div>
-            <div
-                class="mcp-cfg-help mx-3 mb-2"
-                *ngIf="httpBindHost !== httpProcess.configuredBindHost"
-            >
-                {{ 'config.bindEnvOverride' | mcpT: { host: httpProcess.configuredBindHost } }}
-            </div>
-            <div
-                class="alert alert-warning small mx-3 mb-2"
-                *ngIf="httpProcess.liveBindHost === '0.0.0.0'"
-            >
-                {{ 'config.lanWarning' | mcpT }}
-            </div>
-        </details>
     `,
 
     styles: [
         `
             .mcp-cfg-section-h h3 {
                 font: inherit;
-            }
-            .mcp-network > summary {
-                display: list-item;
-                list-style-position: inside;
-            }
-            .mcp-network:not([open]) {
-                padding-bottom: 4px;
             }
         `,
     ],
@@ -231,46 +173,15 @@ export class TabbyMcpConfigTabComponent implements OnDestroy {
     autoEnterPending = false;
     private destroyed = false;
 
-    @ViewChild('networkDetails', { static: true })
-    private networkDetails!: ElementRef<HTMLDetailsElement>;
-    @ViewChild('networkSelect', { static: true })
-    private networkSelect!: ElementRef<HTMLSelectElement>;
-
     constructor(
         private config: ConfigService,
         private toast: ToastService,
-        public httpProcess: HttpProcessService,
         private confirm: ConfirmService,
     ) {}
 
     /** 已关闭的设置页不能用先前打开的确认框授予权限。 */
     ngOnDestroy(): void {
         this.destroyed = true;
-    }
-
-    /** 客户端入口跳转时，直接展开网络分组并聚焦监听范围。 */
-    showNetworkSettings(): void {
-        this.networkDetails.nativeElement.open = true;
-        this.networkSelect.nativeElement.focus();
-    }
-
-    get httpBindHost(): string {
-        const v = this.config.store.tabbyMcp?.httpBindHost;
-        return v === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
-    }
-
-    set httpBindHost(v: string) {
-        this.cfg.httpBindHost = v === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
-    }
-
-    async onHttpBindHostChange(): Promise<void> {
-        try {
-            await this.config.save();
-            this.toast.notice(t('clients.rebindHttp'));
-            await this.httpProcess.waitForConfiguredBinding();
-        } catch (error) {
-            this.toast.error(error instanceof Error ? error.message : String(error));
-        }
     }
 
     /** 旧配置缺少该字段时，设置页与工具调用都默认由用户按回车。 */

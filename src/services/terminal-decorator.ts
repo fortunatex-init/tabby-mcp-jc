@@ -86,6 +86,18 @@ export class TabbyMcpDecorator extends TerminalDecorator {
         const written = xterm.onWriteParsed(() => this.registry.recordOutput(tab));
         this.subscribeUntilDetached(tab, new Subscription(() => written.dispose()));
 
+        // 兼容 FinalTerm 和 VS Code 的 Shell 集成，返回 false 让其他插件继续处理。
+        const parser = xterm.parser;
+        if (parser?.registerOscHandler) {
+            for (const protocol of [133, 633]) {
+                const handle = parser.registerOscHandler(protocol, (data: string) => {
+                    this.registry.recordShellMarker(tab, protocol, data);
+                    return false;
+                });
+                this.subscribeUntilDetached(tab, new Subscription(() => handle.dispose()));
+            }
+        }
+
         const textarea: HTMLTextAreaElement | undefined = xterm.textarea;
         if (textarea) {
             const onStart = () => this.registry.setComposing(tab, true);

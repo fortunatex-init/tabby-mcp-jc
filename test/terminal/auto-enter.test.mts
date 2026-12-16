@@ -49,6 +49,125 @@ function fixture() {
     return { tools, settings, registry, tab, tab_id, sent, audits, control, write };
 }
 
+/** 用同步回显模拟比宿主 sendInput 返回更快的本地命令。 */
+function outputFixture() {
+    const f = fixture();
+    const rows = ['$ '];
+    const parsed = new Subject<void>();
+    const active = {
+        type: 'normal',
+        cursorX: 0,
+        cursorY: 0,
+        baseY: 0,
+        get length() {
+            return rows.length;
+        },
+        getLine(i: number) {
+            return rows[i] === undefined ? undefined : { translateToString: () => rows[i] };
+        },
+    };
+    const xterm = {
+        buffer: { active },
+        rows: 8,
+        registerMarker: () => ({ line: active.cursorY, dispose() {} }),
+        onWriteParsed(fn: () => void) {
+            const sub = parsed.subscribe(fn);
+            return { dispose: () => sub.unsubscribe() };
+        },
+    };
+    Object.assign(f.tab.frontend, { xterm });
+    Object.assign(f.tab, { frontendIsReady: true, destroyed$: new Subject<void>() });
+    f.settings.allowReadTerminal = true;
+    f.settings.allowAutoEnter = true;
+    return { ...f, rows, parsed, active };
+}
+
+test('提交后等待命中或退出时不会漏掉同步输出，快照受行数限制，提交内容不增加脚本', async () => {
+    for (const wait of [
+        { patterns: ['result'] },
+        { condition: 'exit' },
+        { condition: 'new_output' },
+    ]) {
+        const f = outputFixture();
+        f.tab.sendInput = (payload: string) => {
+            f.sent.push(payload);
+            f.rows[0] = '$ echo hello';
+            f.active.cursorY = 1;
+            f.registry.recordShellMarker(f.tab, 633, 'C');
+            f.rows.push('first', 'result', '');
+            f.active.cursorY = 3;
+            f.registry.recordShellMarker(f.tab, 633, 'D;23');
+            f.parsed.next();
+        };
+        const r = await f.write({
+            submit: true,
+            wait: { ...wait, include_output: true, lines: 1, timeout: 0.2 },
+        });
+        assert.deepEqual(f.sent, ['\x1b[200~echo hello\x1b[201~\r']);
+        assert.equal(r.submitted, true);
+        assert.ok(r.elapsed_ms >= 0);
+        assert.equal(r.output.text, 'result');
+        assert.equal(
+            r.status,
+            wait.patterns ? 'matched' : wait.condition === 'exit' ? 'exited' : 'new_output',
+        );
+        if (wait.condition === 'exit') assert.equal(r.exit_code, 23);
+        if (wait.patterns) assert.equal(r.matched_pattern, 'result');
+        assert.equal(f.parsed.observed, false);
+    }
+});
+
+test('非法等待不会发送，手动提交与未授权读取仍保留原本的权限边界', async () => {
+    const f = outputFixture();
+    for (const wait of [
+        null,
+        1,
+        [],
+        { patterns: ['['] },
+        { condition: 'bad' },
+        { timeout: 0 },
+        { lines: -1 },
+        { include_output: 1 },
+    ]) {
+        await assert.rejects(f.write({ submit: true, wait }), { code: 'invalid_args' });
+    }
+    assert.deepEqual(f.sent, []);
+    f.settings.allowReadTerminal = false;
+    const wait = { condition: 'exit', include_output: true };
+    const r = await f.write({ submit: true, wait });
+    assert.equal(r.read_disabled, true);
+    assert.equal(r.output, undefined);
+    assert.equal(r.submitted, true);
+    f.settings.allowAutoEnter = false;
+    assert.equal((await f.write({ submit: true, wait })).status, 'awaiting_enter');
+    assert.equal(f.sent.length, 2);
+    assert.ok(!f.sent[1].endsWith('\r'));
+    assert.equal(f.parsed.observed, false);
+});
+
+test('超时、暂停和撤销读取不重发，取消后返回已提交的事实并释放等待', async () => {
+    for (const status of ['timed_out', 'paused', 'read_disabled', 'client_cancelled']) {
+        const f = outputFixture();
+        const abort = new AbortController();
+        const pending = f.write(
+            { submit: true, wait: { patterns: ['x'], timeout: 0.05, include_output: true } },
+            abort.signal,
+        );
+        if (status === 'paused') f.control.cancelWaits$.next();
+        if (status === 'client_cancelled') abort.abort();
+        if (status === 'read_disabled') {
+            f.settings.allowReadTerminal = false;
+            f.parsed.next();
+        }
+        const r = await pending;
+        assert.equal(r.status, status);
+        assert.equal(r.submitted, true);
+        assert.equal(f.sent.length, 1);
+        if (status !== 'timed_out') assert.equal(r.output, undefined);
+        assert.equal(f.parsed.observed, false);
+    }
+});
+
 test('自动回车关闭或旧配置缺少权限时，提交请求只填入命令并返回权限', async () => {
     for (const value of [false, undefined]) {
         const f = fixture();

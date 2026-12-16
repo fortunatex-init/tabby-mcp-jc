@@ -72,7 +72,7 @@ test('状态面板在同一入口暂停和恢复，保留已故障入口的真�
     page.ngOnDestroy();
 });
 
-test('方向键和首尾导航遵守技能草稿保护，监听设置请求只消费一次', async () => {
+test('方向键和首尾导航遵守技能草稿保护', async () => {
     const { page } = fixture();
     const focused: string[] = [];
     let prevented = 0;
@@ -98,15 +98,5 @@ test('方向键和首尾导航遵守技能草稿保护，监听设置请求只�
     await key('Tab');
     assert.equal(prevented, 5);
 
-    await page.setTab('clients');
-    let opened = 0;
-    page.openNetworkSettings();
-    assert.equal(page.tab, 'config');
-    //noinspection JSUnusedGlobalSymbols
-    const config = { showNetworkSettings: () => opened++ };
-    page.configView = config;
-    page.configView = config;
-    await Promise.resolve();
-    assert.equal(opened, 1);
     page.ngOnDestroy();
 });

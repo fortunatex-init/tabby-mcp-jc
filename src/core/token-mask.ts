@@ -1,8 +1,9 @@
-export function maskToken(token: string): string {
+/** 仅保留长凭证的首尾各四位，界面可指定固定长度的遮罩。 */
+export function maskToken(token: string, separator = '…'): string {
     const t = (token || '').trim();
     if (!t) return '(空)';
     if (t.length <= 8) return '*'.repeat(t.length);
-    return t.slice(0, 4) + '…' + t.slice(-4);
+    return t.slice(0, 4) + separator + t.slice(-4);
 }
 
 export function tokenFingerprint(token: string): string {

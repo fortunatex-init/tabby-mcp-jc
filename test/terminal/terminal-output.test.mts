@@ -27,7 +27,11 @@ function fixture(lines: string[] = ['$ '], maxReadLines = 200) {
         },
         getLine(i: number) {
             return i >= 0 && i < lines.length
-                ? { translateToString: () => lines[i], isWrapped: wrapped.has(i) }
+                ? {
+                      translateToString: (_trim: boolean, start?: number, end?: number) =>
+                          lines[i].slice(start, end),
+                      isWrapped: wrapped.has(i),
+                  }
                 : undefined;
         },
     };
@@ -65,7 +69,7 @@ function fixture(lines: string[] = ['$ '], maxReadLines = 200) {
         registry,
         { store: { tabbyMcp: settings }, changed$ },
         { write: (entry: any) => audits.push(entry) },
-        {},
+        { run: (work: () => void) => work() },
         {},
         control,
     );
@@ -104,6 +108,183 @@ function fixture(lines: string[] = ['$ '], maxReadLines = 200) {
         audits,
     };
 }
+
+test('读取来源可区分选区、屏幕、全部历史、命令范围和增量，位置失效不泄露历史', async () => {
+    const f = fixture(['old', '$ cmd', 'part', 'result', 'tail']);
+    f.active.cursorY = 1;
+    f.active.viewportY = 2;
+    f.tab.frontend.xterm.rows = 2;
+    f.wrapped.add(2);
+    f.tab.frontend.getSelection = () => '  foo\nbar';
+    const read = (source: string, extra = {}) => f.call('read_terminal', { source, ...extra });
+    await assert.rejects(read('last_command'), { code: 'command_unavailable' });
+    await assert.rejects(read('incremental'), { code: 'invalid_args' });
+    await assert.rejects(read('unknown'), { code: 'invalid_args' });
+    f.registry.markReadAnchor(f.tab);
+    assert.equal((await read('selection', { lines: 1 })).text, '  foo');
+    assert.equal((await read('screen')).text, 'part\nresult');
+    assert.equal((await read('auto')).text, '$ cmd\npart\nresult\ntail');
+    const previous = await read('scrollback');
+    assert.equal(previous.text, f.lines.join('\n'));
+    assert.equal((await read('last_command')).text, 'result\ntail');
+    f.lines.push('next');
+    assert.equal((await read('incremental', { cursor: previous.cursor })).text, 'next');
+    f.registry.resetSession(f.tab);
+    await assert.rejects(read('last_command'), { code: 'command_unavailable' });
+});
+
+test('普通屏幕与旧版可视读取的游标可以接续增量，空白尾行不计为输出', async () => {
+    for (const opts of [{ source: 'screen' }, { include_scrollback: false }]) {
+        const f = fixture(['earlier', 'result', '$ ', '', '']);
+        f.active.cursorY = 2;
+        const snapshot = await f.call('read_terminal', { ...opts, lines: 2 });
+        assert.equal(snapshot.text, 'result\n$ ');
+        const delta = () =>
+            f.call('read_terminal', { source: 'incremental', cursor: snapshot.cursor });
+        const idle = await delta();
+        assert.equal(idle.cursor_invalid, undefined);
+        assert.equal(idle.lines_returned, 0);
+        f.lines[3] = 'new';
+        assert.equal((await delta()).text, 'new');
+        f.registry.resetSession(f.tab);
+        assert.equal((await delta()).cursor_invalid, true);
+    }
+});
+
+test('可视游标跟随滚动裁剪，不能把备用屏幕游标用于普通历史', async () => {
+    const f = fixture(['old', 'line', 'end']);
+    f.active.cursorY = 2;
+    const { cursor } = await f.call('read_terminal', { source: 'screen' });
+    f.lines.shift();
+    f.lines.push('next');
+    for (const marker of f.marks) marker.line--;
+    const delta = await f.call('read_terminal', { source: 'incremental', cursor });
+    assert.equal(delta.cursor_invalid, undefined);
+    assert.equal(delta.text, 'next');
+    f.active.type = 'alternate';
+    const alt = await f.call('read_terminal', { source: 'screen' });
+    f.active.type = 'normal';
+    const invalid = await f.call('read_terminal', { source: 'incremental', cursor: alt.cursor });
+    assert.equal(invalid.cursor_invalid, true);
+});
+
+test('多模式搜索支持排除和大小写，合并共享上下文，计数按逻辑行去重且不返回正文', async () => {
+    const f = fixture([
+        'ERROR old',
+        '$ ERROR',
+        'Error 1',
+        'between',
+        'exceptION 2',
+        'DEBUG error 3',
+        'end',
+    ]);
+    f.active.cursorY = 1;
+    f.registry.markReadAnchor(f.tab);
+    const query = {
+        patterns: ['error', 'exception', '1'],
+        ignore_case: true,
+        exclude: ['debug'],
+        scope: 'last_command',
+    };
+    const search = (args: object) => f.call('search_terminal', args);
+    const found = await search({ ...query, before: 1, after: 1, direction: 'forward' });
+    assert.deepEqual(found.matches, [
+        { line: 3, text: 'Error 1', before: [], after: ['between'] },
+        { line: 5, text: 'exceptION 2', before: [], after: [] },
+    ]);
+    assert.equal(found.lines_returned, 3);
+    f.settings.maxReadLines = 1;
+    assert.deepEqual(await search({ ...query, limit: 1, count_only: true }), {
+        count: 2,
+        lines_returned: 0,
+        alt_screen: false,
+    });
+    f.active.viewportY = 3;
+    f.tab.frontend.xterm.rows = 2;
+    assert.equal(
+        (await search({ patterns: ['^ex.*2$'], regex: true, ignore_case: true, scope: 'screen' }))
+            .matches[0].line,
+        5,
+    );
+    assert.equal((await search({ keyword: '.*', ignore_case: true })).matches.length, 0);
+    for (const args of [
+        {},
+        { patterns: [] },
+        { keyword: 'x', patterns: ['x'] },
+        { keyword: '[', regex: true },
+        { keyword: 'x', exclude: [1] },
+        { keyword: 'x', scope: 'not-valid' },
+    ])
+        await assert.rejects(search(args), { code: 'invalid_args' });
+});
+
+test('同一会话的 OSC 133 和 633 边界可重读，退出码为零或非零均原样返回，命令范围不包含后续提示符', async () => {
+    for (const protocol of [133, 633]) {
+        const f = fixture(['old', '$ cmd', 'out', 'done$ next', 'unrelated']);
+        const marker = (value: string) => f.registry.recordShellMarker(f.tab, protocol, value);
+        f.active.cursorY = 1;
+        f.registry.markReadAnchor(f.tab);
+        const pending = f.wait({ condition: 'exit' });
+        marker('D;0');
+        f.active.cursorY = 2;
+        marker('C;aid=5');
+        f.registry.recordShellMarker(f.tab, protocol === 133 ? 633 : 133, 'D;2;aid=5');
+        marker('D;4;aid=6');
+        f.active.cursorY = 3;
+        f.active.cursorX = 4;
+        const code = protocol === 133 ? 7 : 0;
+        marker('D;' + code + ';aid=5');
+        marker('D;9');
+        const exited = await pending;
+        assert.equal(exited.completed, true);
+        assert.equal(exited.exit_code, code);
+        assert.ok(exited.duration_ms >= 0);
+        assert.deepEqual(await f.wait({ condition: 'exit' }), exited);
+        const last = await f.call('read_terminal', { source: 'last_command' });
+        assert.deepEqual(last.term_cursor, { x: 4, y: 3 });
+        assert.equal(last.text, 'out\ndone');
+        assert.equal(last.exit_code, code);
+        const result = await f.call('search_terminal', {
+            scope: 'last_command',
+            patterns: ['next', 'unrelated', 'out'],
+        });
+        assert.deepEqual(
+            result.matches.map((m: any) => m.text),
+            ['out'],
+        );
+        f.registry.resetSession(f.tab);
+        assert.equal(f.marks.size, 0);
+        f.assertReleased();
+    }
+});
+
+test('缺少标记、缺码、过期命令或切换会话均不会伪造成功', async () => {
+    const f = fixture();
+    const marker = (value: string) => f.registry.recordShellMarker(f.tab, 133, value);
+    marker('D;0');
+    const missing = await f.wait({ condition: 'exit', timeout: 0.01 });
+    assert.equal(missing.timed_out, true);
+    assert.equal(missing.exit_code, null);
+    assert.equal(missing.completed, null);
+    for (const status of ['D', 'D;invalid', 'D;999']) {
+        marker('C');
+        marker(status);
+        const r = await f.wait({ condition: 'exit' });
+        assert.equal(r.completed, true);
+        assert.equal(r.exit_code, null);
+    }
+    f.registry.markReadAnchor(f.tab);
+    const old = f.wait({ condition: 'exit' });
+    f.registry.markReadAnchor(f.tab);
+    marker('C');
+    marker('D;0');
+    assert.equal((await old).status, 'superseded');
+    f.registry.markReadAnchor(f.tab);
+    const pending = f.wait({ condition: 'exit' });
+    f.tab.sessionChanged$.next(null);
+    assert.equal((await pending).exit_code, null);
+    f.assertReleased();
+});
 
 test('三个工具均受读取权限控制，未授权时不会接触终端或泄露请求内容', async () => {
     const f = fixture();
