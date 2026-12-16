@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.7.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -123,8 +123,6 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 
 点击右上角的 **命令测试**，可以查看每个命令片段命中的规则，以及写入时是否需要确认。片段未命中时，可点 **添加到白名单**，核对建议规则后保存。
 
-v0.5.0 界面参考 · [白名单](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/whitelist.png) · [命令测试](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/command-test.png)
-
 </details>
 
 ### 共享技能
@@ -143,8 +141,6 @@ Windows 上的技能目录为 `%APPDATA%\tabby\tabby-mcp-jc\skills`，所有已�
 Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板的分隔线可以调整树的宽度。
 
 升级插件时，未修改过的基础指南会自动更新。如果本地内容和内置模板都有更新，可以选择保留当前内容或采用新版。
-
-[v0.5.0 技能树与 Markdown 预览](https://raw.githubusercontent.com/fortunatex-init/tabby-mcp-jc/master/docs/screenshots/v0.5.0/zh/skills.png)
 
 </details>
 

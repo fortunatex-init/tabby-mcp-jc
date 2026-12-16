@@ -6,7 +6,7 @@ import {
     SUBMISSION_RULES,
 } from './base-skill';
 
-export const VERSION = '0.7.2';
+export const VERSION = '0.7.3';
 
 function sparkIcon(stroke: string): string {
     const svg =
