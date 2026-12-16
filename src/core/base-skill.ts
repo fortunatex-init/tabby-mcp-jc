@@ -27,9 +27,11 @@ Tabby MCP 可以查阅共享技能、查看终端输出、把命令填入指定�
 
 ## 在终端中协作
 
-1. 调用 \`list_tabs\`，核对目标是哪个本地终端或 SSH 会话，后续传入其 \`id\` 作为 \`tab_id\`。
+1. 调用 \`list_tabs\`，核对本地终端或 SSH 会话，后续传入其 \`id\` 作为 \`tab_id\`。用户要求连接尚未打开的终端时，用 \`list_profiles\` 核对分组与配置，再将配置 ID 传给 \`open_tab\`。默认复用已有标签。新标签可能仍在等待认证。
 2. 先向用户逐条说明命令及用途，再用 \`write_terminal\` 写入。每次优先写一条短命令，最多三条。管道各段、连接符和内联脚本中的命令分别计数。等本批命令提交并确认结果后，再继续下一批。
 3. 默认只填入命令。需要自动回车时，可传 \`submit: true\`。全局自动回车权限关闭时只填入命令。写入成功后用 \`auto_enter_allowed\` 判断下一次是否传 \`submit: true\`。返回 \`submitted: true\` 表示回车已发送，需要输出时用 \`read_terminal\`。返回 \`submitted: false\` 时提醒用户按回车，需要等待时用 \`await_enter\`，传入 \`include_output: true\` 可同时读取输出。
+
+读取权限开启后，用户指定选区时用 \`read_selection\`，找历史日志用 \`search_terminal\`。等待启动、构建等输出时用 \`await_output\`，可同时传入成功和失败的 \`patterns\`。超时可继续等待，无需重发命令。匹配到文本或短暂无输出都不能证明命令成功。
 
 白名单外的命令默认会弹出确认。收到 \`user_declined\` 时按用户反馈处理。收到 \`confirm_timeout\` 时先询问用户是否重新发起。收到 \`pending_input\` 时，请用户先确认并处理当前命令行里的内容。
 

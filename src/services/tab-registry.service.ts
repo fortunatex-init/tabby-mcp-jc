@@ -1,7 +1,7 @@
-import { Injectable } from '@angular/core';
+import { Injectable, NgZone } from '@angular/core';
 import { randomUUID } from 'crypto';
 import { Observable, Subject } from 'rxjs';
-import { AppService, BaseTabComponent, SplitTabComponent } from 'tabby-core';
+import { AppService, BaseTabComponent, ProfilesService, SplitTabComponent } from 'tabby-core';
 import { BaseTerminalTabComponent } from 'tabby-terminal';
 
 import {
@@ -13,6 +13,7 @@ import {
     readLineSignature,
 } from '../core/line-state';
 import { ReadCursorFrame } from '../core/read-slice';
+import { ToolError } from '../core/tool-error';
 
 /** xterm 在行滚动、移除及终端重置时维护标记位置，失效时 line 为 -1。 */
 interface LineMarker {
@@ -46,7 +47,79 @@ export class TabRegistryService {
     private lines = new WeakMap<BaseTerminalTabComponent<any>, LineTracker>();
     private aiWriting: BaseTerminalTabComponent<any> | null = null;
 
-    constructor(private app: AppService) {}
+    /** 同一窗口内同时请求复用一个配置时，只向 Tabby 提交一次开启请求。 */
+    private readonly opening = new Map<string, Promise<string>>();
+
+    constructor(
+        private app: AppService,
+        private profiles: ProfilesService,
+        private zone: NgZone,
+    ) {}
+
+    /** 仅接受宿主提供的终端配置。模板不能直接打开，配置选项及认证数据不传给客户端。 */
+    private async terminalProfiles() {
+        const all = await this.profiles.getProfiles();
+        return all.filter(p => p.id && !p.isTemplate && (p.type === 'ssh' || p.type === 'local'));
+    }
+
+    /** 展示用户能识别的分组名称，按配置 ID 判断打开状态，避免同名连接混淆。 */
+    async listProfiles() {
+        const profiles = await this.terminalProfiles();
+        const opened = new Set(this.list().map(({ tab }) => tab.profile?.id));
+        return {
+            profiles: profiles.map(p => ({
+                id: p.id,
+                name: p.name,
+                group: p.group ? this.profiles.resolveProfileGroupName(p.group) : '',
+                type: p.type,
+                opened: opened.has(p.id),
+            })),
+        };
+    }
+
+    /** 复用已打开的终端或委托 Tabby 原生流程创建，打开标签和会话连接成功分别报告。 */
+    async openTab(args: Record<string, unknown>, check: () => void) {
+        const { profile_id: id, reuse_existing: reuse = true } = args;
+        if (typeof id !== 'string' || !id.trim() || typeof reuse !== 'boolean') {
+            throw new ToolError(
+                'invalid_args',
+                '需要 profile_id 字符串，reuse_existing 必须为布尔值',
+            );
+        }
+        const profile = (await this.terminalProfiles()).find(p => p.id === id);
+        check();
+        if (!profile)
+            throw new ToolError('unknown_profile', '找不到终端配置，请重新调用 list_profiles');
+        const existing = reuse ? this.list().filter(t => t.tab.profile?.id === id) : [];
+        const preferred = existing.find(t => t.tab.session?.open) ?? existing[0];
+        const pending = reuse ? this.opening.get(id) : undefined;
+        const create = async () => {
+            const tab = await this.zone.run(() => this.profiles.openNewTabForProfile(profile));
+            if (!(tab instanceof BaseTerminalTabComponent)) {
+                throw new ToolError('open_failed', 'Tabby 未能打开该终端，请检查连接配置');
+            }
+            return this.register(tab);
+        };
+        let tabId = preferred?.id;
+        if (!tabId) {
+            const request = pending ?? create();
+            if (reuse && !pending) this.opening.set(id, request);
+            try {
+                tabId = await request;
+            } finally {
+                if (this.opening.get(id) === request) this.opening.delete(id);
+            }
+        }
+        check();
+        const tab = this.get(tabId);
+        if (!tab) throw new ToolError('tab_closed', '标签页已关闭，请重新调用 list_tabs');
+        return {
+            tab_id: tabId,
+            reused: !!preferred || !!pending,
+            ready: tab.frontendIsReady === true,
+            connected: tab.session?.open === true,
+        };
+    }
 
     get enter$(): Observable<BaseTerminalTabComponent<any>> {
         return this.enterSubject.asObservable();

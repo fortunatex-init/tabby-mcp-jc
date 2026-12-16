@@ -52,8 +52,13 @@ refreshes its HTTP service. Loading an upgraded plugin requires restarting Tabby
 | Tool             | What it does                                                                                                                                                 |
 |------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `list_tabs`      | Lists local and SSH terminal tabs and their IDs.                                                                                                             |
+| `list_profiles` | Lists local and SSH profile IDs, names, groups, types and open status. |
+| `open_tab` | Opens a saved profile by ID, reusing an existing tab by default. |
 | `reconnect_tab`  | Reconnects a disconnected tab using Tabby’s built-in reconnect feature and keeps the same tab ID.                                                              |
 | `read_terminal`  | Reads plain text. Pass the previous `cursor` to read new output. After a write, reading starts at the written line.                                          |
+| `read_selection` | Reads the tab’s selected text with indentation preserved, without accessing the clipboard. |
+| `search_terminal` | Finds a keyword in the terminal buffer and returns matching lines with context. |
+| `await_output` | Waits for a match, new output, inactivity, disconnection or exit from the alternate screen. |
 | `write_terminal` | Types a command for review by default. With permission, the agent can send `submit: true` to submit it immediately. Existing unsubmitted input is protected. |
 | `await_enter`    | Waits up to about 30 seconds for your Enter key. Returns `submitted` or `timed_out`, with optional terminal output.                                          |
 | `upload_file`    | Uploads one local file through the selected SSH tab’s SFTP connection. Supports verified resume.                                                             |
@@ -61,6 +66,41 @@ refreshes its HTTP service. Loading an upgraded plugin requires restarting Tabby
 | `list_skills`    | Lists shared Markdown files and folders.                                                                                                                     |
 | `read_skill`     | Reads a Markdown file and its revision.                                                                                                                      |
 | `save_skill`     | Proposes complete Markdown content and a change description for approval in Tabby.                                                                           |
+
+### Opening terminals and identifying the active client
+
+Check the group and name in `list_profiles`, then pass the profile’s `id` to `open_tab` as `profile_id`.
+Tabby reuses a matching tab across windows by default. Set `reuse_existing: false` to open a new one.
+Clients receive profile summaries only. Tabby handles authentication. Use the returned `tab_id` for subsequent calls.
+`ready` reports frontend readiness and `connected` reports whether the session is open. New tabs may still be connecting.
+Use `reconnect_tab` for an existing disconnected tab.
+
+A teal monitor after the tab title indicates reading, waiting, downloading or connecting. An amber keyboard indicates
+a command write or file upload. Both appear during concurrent reads and writes. Hover to see the client names.
+The indicator dims for three seconds after the call ends. A command may still be running.
+
+### Reading a selection, searching and waiting for output
+
+All three tools require **Read terminal output** and respect the configured line limit. Each takes a `tab_id` and sends no commands.
+
+- `read_selection` returns `has_selection: false` for an empty selection. Long selections keep the first lines and set `truncated`.
+- `search_terminal` looks for a case-sensitive literal `keyword`. It returns up to five hits, newest first. Use `direction: "forward"` for oldest first, `limit` for the hit count and `before` and `after` for context. Hits and context share one line limit. Alternate-screen searches cover only the current screen.
+- `await_output` can wait for several outcomes. Replace `tab_id` in this build example with the target tab’s ID.
+
+```json
+{
+  "tab_id": "1234:tab-1",
+  "patterns": ["BUILD SUCCESS", "BUILD FAILURE"],
+  "timeout": 60,
+  "include_output": true
+}
+```
+
+`patterns` are line-based regular expressions by default. Set `regex: false` for literal matches. The tool first checks
+output after the most recent write line. Without a valid write marker it watches new output only.
+A match returns `matched_pattern`. The default timeout is 30 seconds and returns `timed_out: true`.
+Omit `patterns` to wait for new output or set `condition` to `idle` (default `idle_ms` is 1000), `disconnected` or
+`alt_screen_exit`. Use `await_enter` to wait for the user to press Enter. Neither a match nor an idle terminal proves success.
 
 ### Terminal and file permissions
 

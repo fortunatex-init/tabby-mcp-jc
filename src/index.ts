@@ -14,7 +14,6 @@ import { TabbyMcpDecorator } from './services/terminal-decorator';
 import { McpServerService } from './services/mcp-server.service';
 import { TabbyMcpToolbarButtonProvider } from './services/toolbar-button.provider';
 import { TabbyMcpHotkeyProvider } from './services/hotkey.provider';
-import { ActivityTabFlashService } from './services/activity-tab-flash.service';
 import { ToastHostService } from './services/toast-host.service';
 import { ConfirmModalComponent } from './components/confirmModal.component';
 import { SimpleConfirmComponent } from './components/simpleConfirm.component';
@@ -69,7 +68,6 @@ export default class TabbyMcpModule {
     constructor(
         config: ConfigService,
         server: McpServerService,
-        _flash: ActivityTabFlashService,
         _i18n: McpI18nService,
         toastHost: ToastHostService,
         skills: SkillService,
