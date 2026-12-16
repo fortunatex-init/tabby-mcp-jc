@@ -11,6 +11,9 @@ outputs
 *.tgz
 *.zip
 
+# README videos are hosted on YouTube. Keep only the GIF preview here.
+/docs/media/*.mp4
+
 # Logs
 *.log
 npm-debug.log*
