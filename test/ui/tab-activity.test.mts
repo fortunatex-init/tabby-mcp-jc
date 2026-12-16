@@ -24,7 +24,7 @@ function header() {
     };
 }
 
-test('分屏共享顶层标记，支持并发、排序和暂停，长任务期间持续显示且不替换原图标', t => {
+test('分屏和并发读写共用一个星光终端，悬停区分操作，长任务持续显示且不替换原图标', t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const headers = [header(), header()];
     const paint = () => t.mock.timers.tick(1);
@@ -69,15 +69,24 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
     t.after(() => service.ngOnDestroy());
     assert.match(style.textContent, /margin-left: 6px/);
     assert.match(style.textContent, /width: 16px/);
+    assert.match(style.textContent, /height: 16px/);
+    // 标签本身仅使用一个遮罩，避免并发读写时额外生成第二个图标。
+    assert.equal(style.textContent.match(/data:image\/svg\+xml,/g)?.length, 1);
+    assert.doesNotMatch(style.textContent, /::before|::after/);
+    assert.match(style.textContent, /\[data-light\]/);
     const endA = service.begin('a', 'read_terminal', 'Codex');
     paint();
-    assert.equal(headers[0].badge.attributes.get('data-operation'), 'screen');
+    const marker = headers[0].badge;
+    assert.equal(marker.className, 'tabby-mcp-client-activity');
+    assert.equal(marker.style.opacity, '1');
+    assert.equal(service.current('a').operation, 'read');
     assert.equal(headers[0].badge.attributes.get('data-light'), false);
     const endB = service.begin('b', 'write_terminal', 'Claude');
     assert.equal(service.current('a').client, 'Codex');
     assert.equal(service.current('b').operation, 'write');
     paint();
-    assert.equal(headers[0].badge.attributes.get('data-operation'), 'screen keyboard');
+    assert.equal(headers[0].badge, marker);
+    assert.equal(marker.attributes.get('aria-label'), marker.title);
     assert.match(headers[0].badge.title, /Codex.*\nClaude.*写入/);
     endA();
     assert.equal(service.current('a'), null);
@@ -88,7 +97,7 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
     paint();
     assert.equal(headers[0].badge, undefined);
     assert.match(headers[1].badge.title, /Claude 正在/);
-    assert.equal(headers[1].badge.attributes.get('data-operation'), 'keyboard');
+    assert.equal(headers[1].badge.style.opacity, '1');
     assert.equal(headers[1].badge.attributes.get('data-light'), true);
     endB();
     paint();
@@ -98,12 +107,14 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
     assert.equal(headers[1].badge, undefined);
     const finish = service.begin('a', 'search_terminal', 'Other AI');
     paint();
-    assert.equal(headers[1].badge.attributes.get('data-operation'), 'screen');
+    assert.equal(service.current('a').operation, 'read');
     assert.match(headers[1].badge.title, /Other AI/);
     finish();
-    service.begin('a', 'upload_file', 'Other AI')();
+    const finishUpload = service.begin('a', 'upload_file', 'Other AI');
+    assert.equal(service.current('a').operation, 'write');
+    finishUpload();
     paint();
-    assert.equal(headers[1].badge.attributes.get('data-operation'), 'keyboard');
+    assert.match(headers[1].badge.title, /刚刚.*写入/);
     assert.equal(headers[1].badge.style.opacity, '0.6');
     for (const kind of [
         'read_selection',
@@ -113,9 +124,11 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
         'reconnect_tab',
         'open_tab',
     ]) {
-        service.begin('a', kind, 'Other AI')();
+        const finishRead = service.begin('a', kind, 'Other AI');
+        assert.equal(service.current('a').operation, 'read', kind);
+        finishRead();
         paint();
-        assert.equal(headers[1].badge.attributes.get('data-operation'), 'screen');
+        assert.match(headers[1].badge.title, /刚刚操作/, kind);
     }
     const complete = service.begin('b', 'read_terminal', 'Codex');
     const completeOther = service.begin('b', 'search_terminal', 'Claude');
@@ -123,8 +136,23 @@ test('分屏共享顶层标记，支持并发、排序和暂停，长任务期�
     assert.equal(service.current('b').concurrent[0].client, 'Codex');
     assert.ok(service.current('b').duration_ms >= 0);
     paint();
-    assert.equal(headers[1].badge.attributes.get('data-operation'), 'screen');
+    assert.equal(headers[1].badge.style.opacity, '1');
     assert.match(headers[1].badge.title, /Codex, Claude/);
+    const shared = headers[1].badge;
+    const finishWrite = service.begin('b', 'write_terminal', 'Other AI');
+    paint();
+    assert.equal(headers[1].badge, shared);
+    assert.match(shared.title, /Codex, Claude.*\nOther AI.*写入/);
+    assert.equal(service.current('b').operation, 'write');
+    assert.deepEqual(
+        service.current('b').concurrent.map(item => item.operation),
+        ['read', 'read'],
+    );
+    finishWrite();
+    paint();
+    assert.equal(headers[1].badge, shared);
+    assert.doesNotMatch(shared.title, /Other AI/);
+    assert.equal(shared.style.opacity, '1');
     control.cancelWaits$.next();
     complete();
     completeOther();
