@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { Subject } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
@@ -204,10 +204,24 @@ test('默认白名单确认区分填写和提交，拒绝不会写入，批准�
     }
 });
 
-test('实际打开的非白名单确认弹窗会收到本次命令的提交模式', async t => {
+/** 模拟审批所在的窗口，分别记录任务栏闪烁和主动请求焦点的调用。 */
+function approvalWindow(t: TestContext, focused = false) {
+    const events = new EventTarget();
+    const flashes: boolean[] = [];
+    const focus = t.mock.fn();
+    const win = {
+        flashFrame: (flag: boolean) => flashes.push(flag),
+        isFocused: () => focused,
+        focus,
+    };
+    const host = { getWindow: () => win, bringToFront: focus };
+    const doc = {
+        activeElement: null as { isConnected: boolean; focus: () => void } | null,
+        hasFocus: () => focused,
+    };
     for (const [key, value] of Object.entries({
-        window: new EventTarget(),
-        document: { activeElement: null, hasFocus: () => false },
+        window: events,
+        document: doc,
     })) {
         const previous = Object.getOwnPropertyDescriptor(globalThis, key);
         Object.defineProperty(globalThis, key, { configurable: true, value });
@@ -216,8 +230,23 @@ test('实际打开的非白名单确认弹窗会收到本次命令的提交模�
             else Reflect.deleteProperty(globalThis, key);
         });
     }
+    return {
+        host,
+        flashes,
+        focus,
+        doc,
+        setFocused(value: boolean) {
+            focused = value;
+            events.dispatchEvent(new Event(value ? 'focus' : 'blur'));
+        },
+    };
+}
+
+test('实际打开的非白名单确认弹窗会收到本次命令的提交模式', async t => {
+    const ui = approvalWindow(t, true);
     for (const submit of [true, false]) {
         const f = fixture();
+        f.tools.hostWindow = ui.host;
         f.settings.allowAutoEnter = true;
         const instance: { submit?: boolean; command?: string } = {};
         f.tools.ngbModal = {
@@ -228,6 +257,73 @@ test('实际打开的非白名单确认弹窗会收到本次命令的提交模�
         assert.equal(instance.command, 'example-tool --status');
         assert.equal(f.sent.length, 1);
     }
+    assert.deepEqual(ui.flashes, []);
+});
+
+test('后台命令审批只闪烁任务栏，回到前台即停止，切走不重复提醒', async t => {
+    const ui = approvalWindow(t);
+    const f = fixture();
+    f.tools.hostWindow = ui.host;
+    const decision = Promise.withResolvers<boolean>();
+    const instance: { running?: boolean } = {};
+    f.tools.ngbModal = {
+        open: () => ({ componentInstance: instance, result: decision.promise }),
+    };
+    const pending = f.write({ text: 'example-tool --status' });
+    assert.deepEqual(ui.flashes, [true]);
+    assert.equal(instance.running, false);
+    assert.deepEqual(f.sent, []);
+    ui.setFocused(true);
+    assert.equal(instance.running, true);
+    assert.deepEqual(ui.flashes, [true, false]);
+    ui.setFocused(false);
+    decision.resolve(false);
+    await assert.rejects(pending, { code: 'user_declined' });
+    assert.deepEqual(ui.flashes, [true, false]);
+    assert.equal(ui.focus.mock.callCount(), 0);
+});
+
+test('并发审批共用提醒，断开和暂停清理最后一个请求后停止闪烁且不抢焦点', async t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ui = approvalWindow(t);
+    ui.doc.activeElement = { isConnected: true, focus: ui.focus };
+    const f = fixture();
+    f.tools.hostWindow = ui.host;
+    f.tools.ngbModal = {
+        open() {
+            const decision = Promise.withResolvers<boolean>();
+            return { componentInstance: {}, result: decision.promise, dismiss: decision.reject };
+        },
+    };
+    const ac = new AbortController();
+    const args = { text: 'example-tool --status' };
+    const first = f.write(args, ac.signal);
+    const second = f.write(args);
+    ac.abort();
+    await assert.rejects(first, { code: 'client_cancelled' });
+    assert.deepEqual(ui.flashes, [true]);
+    f.control.cancelWaits$.next();
+    await assert.rejects(second, { code: 'paused' });
+    await assert.rejects(f.write(args, ac.signal), { code: 'client_cancelled' });
+    t.mock.timers.tick(250);
+    assert.deepEqual(ui.flashes, [true, false]);
+    assert.equal(ui.focus.mock.callCount(), 0);
+    assert.deepEqual(f.sent, []);
+});
+
+test('宿主闪烁接口异常不影响原有审批和命令写入', async t => {
+    approvalWindow(t);
+    const f = fixture();
+    f.tools.hostWindow = {
+        getWindow() {
+            throw new Error('window unavailable');
+        },
+    };
+    f.tools.ngbModal = {
+        open: () => ({ componentInstance: {}, result: Promise.resolve(true) }),
+    };
+    await f.write({ text: 'example-tool --status' });
+    assert.equal(f.sent.length, 1);
 });
 
 test('确认期间自动回车权限变化时只填入命令，并返回实际写入时的权限', async () => {

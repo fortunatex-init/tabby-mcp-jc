@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.7.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -111,9 +111,11 @@ template.
 ### Command confirmation and whitelist
 
 In **Whitelist**, **Confirm outside the whitelist** is on by default and applies to both typing and automatic
-submission. When a submission needs approval, the dialog shows **Type and press Enter**. The 30-second countdown runs
-while the Tabby window is in the foreground. A timeout or client disconnect dismisses the request without typing the
-command. `write_terminal` strips newlines and returns `pending_input` if the line already contains unsubmitted text.
+submission. When a submission needs approval, the dialog shows **Type and press Enter**. If the dialog opens in the
+background, Tabby's taskbar icon flashes without taking focus. Returning to that window stops the flashing.
+The 30-second countdown runs while the Tabby window is in the foreground. A timeout or client disconnect dismisses the
+request without typing the command. `write_terminal` strips newlines and returns `pending_input` if the line already
+contains unsubmitted text.
 
 The **Whitelist** tab shows compact groups by command prefix. The regular expression group starts collapsed, and long
 expressions wrap when expanded. When saving or matching a plain command rule, Tabby trims the ends and collapses

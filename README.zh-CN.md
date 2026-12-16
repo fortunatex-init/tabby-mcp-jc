@@ -1,6 +1,6 @@
 # tabby-mcp-jc
 
-[![version](https://img.shields.io/badge/version-0.7.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.7.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
@@ -89,7 +89,9 @@ Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板�
 
 ### 命令确认与白名单
 
-**白名单** 页的 **白名单外需确认** 默认开启，填入命令和自动回车都遵循这个开关。自动回车请求触发确认时，按钮会显示 **写入并按回车**。30 秒倒计时只在该 Tabby 窗口位于前台时累计。超时或客户端断开后，确认框关闭，命令不会写入。`write_terminal` 会去掉换行，遇到行上已有待提交文本时返回 `pending_input`。
+**白名单** 页的 **白名单外需确认** 默认开启，填入命令和自动回车都遵循这个开关。自动回车请求触发确认时，按钮会显示 **写入并按回车**。
+如果命令确认框在后台打开，Tabby 的任务栏图标会闪烁，当前窗口仍保留焦点。切回 Tabby 后闪烁停止。
+30 秒倒计时只在该 Tabby 窗口位于前台时累计。超时或客户端断开后，确认框关闭，命令不会写入。`write_terminal` 会去掉换行，遇到行上已有待提交文本时返回 `pending_input`。
 
 **白名单** 页按命令前缀紧凑分组。正则表达式分组默认折叠，展开后长正则自动换行。保存和匹配普通命令规则时，都会去掉首尾空白，并把参数之间的连续空格和制表符合并为一个空格。引号中的空格照原样保留。
 
