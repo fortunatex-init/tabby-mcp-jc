@@ -43,7 +43,7 @@
         "LICENSE"
     ],
     "author": "FortunateX",
-    "license": "CC-BY-NC-4.0",
+    "license": "MIT",
     "devDependencies": {
         "@angular/cdk": "15.2.9",
         "@angular/common": "^15.2.10",

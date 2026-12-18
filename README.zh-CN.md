@@ -4,7 +4,7 @@
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
-[![license](https://img.shields.io/badge/license-CC%20BY--NC%204.0-green)](https://creativecommons.org/licenses/by-nc/4.0/)
+[![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
 
 [English](README.md) · **简体中文** · [快速上手](#安装与接入) · [使用示例](#使用示例) · [权限](#终端与文件权限) · [MCP 工具](#mcp-工具) · [开发](#开发)
 
@@ -294,4 +294,6 @@ macOS 交叉编译用 Zig 和 cargo-zigbuild，可以放在 PATH 中，也可以
 
 ## 许可协议
 
-[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/deed.zh)
+Copyright (c) 2026 FortunateX
+
+本项目采用 [MIT 许可](https://opensource.org/license/mit)。
