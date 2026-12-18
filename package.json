@@ -42,8 +42,8 @@
         "README.zh-CN.md",
         "LICENSE"
     ],
-    "author": "JCSUN",
-    "license": "CC-BY-NC-4.0",
+    "author": "FortunateX",
+    "license": "MIT",
     "devDependencies": {
         "@angular/cdk": "15.2.9",
         "@angular/common": "^15.2.10",
