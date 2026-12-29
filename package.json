@@ -1,6 +1,6 @@
 {
     "name": "tabby-mcp-jc",
-    "version": "0.8.0",
+    "version": "0.8.1",
     "description": "Tabby plugin that exposes Tabby terminals to AI agents via MCP (Claude Desktop, Codex/ChatGPT, Grok Build). Local pipe + Streamable HTTP, one-click client setup, whitelist and confirmation.",
     "keywords": [
         "tabby-plugin",
@@ -25,6 +25,7 @@
     "scripts": {
         "build": "node scripts/build-shim.mjs && webpack --progress --color",
         "build:shim": "node scripts/build-shim.mjs",
+        "check:shim": "node --import ./test/helpers/register-ts.mjs scripts/check-shim.mts",
         "watch": "webpack --progress --color --watch",
         "typecheck": "tsc --noEmit",
         "format": "prettier --write .",

@@ -1,7 +1,8 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.8.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.8.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
@@ -359,7 +360,13 @@ pnpm install
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm check:shim
 ```
+
+For MCP discovery alone, run `pnpm exec webpack --config-name shim` after installing dependencies.
+Start `node dist/shim.js` over stdio to inspect the instructions and tool schemas.
+`pnpm check:shim` verifies that handshake in an isolated directory without calling any tools.
+Terminal operations require a running Tabby instance on the same machine. A hosted inspector cannot access your desktop sessions.
 
 Start Tabby with `TABBY_PLUGINS` pointing to this repository to load the local build. Runtime styles use Tabby and
 Bootstrap CSS variables. `src/styles/tabby-theme-vars.css` provides editor references.

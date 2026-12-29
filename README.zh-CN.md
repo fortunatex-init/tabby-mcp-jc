@@ -1,7 +1,8 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.8.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.8.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
@@ -310,7 +311,12 @@ pnpm install
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm check:shim
 ```
+
+如果只需检查 MCP 工具清单，安装依赖后执行 `pnpm exec webpack --config-name shim`，再通过 stdio 启动
+`node dist/shim.js` 即可读取使用指南和工具定义。`pnpm check:shim` 在隔离目录中验证握手和清单，不调用任何工具。
+实际操作终端需要同一台机器上运行的 Tabby，云端检查器无法访问你的桌面会话。
 
 设置 `TABBY_PLUGINS` 指向本仓库后启动 Tabby，即可加载本地构建。界面使用 Tabby 和 Bootstrap 提供的 CSS 变量，
 `src/styles/tabby-theme-vars.css` 供编辑器参考。
@@ -324,7 +330,7 @@ pnpm build
 在 Windows 发布机上，用 `rustup target add` 安装脚本中列出的六个目标，准备 MSVC x64 和 ARM64 构建工具与 Windows SDK。
 macOS 交叉编译用 Zig 和 cargo-zigbuild，可以放在 PATH 中，也可以分别用
 `python -m pip install --target build/zig-sdk ziglang` 和 `python -m pip install --target build/zig-tools --no-deps cargo-zigbuild`。
-可用 `pnpm build:shim linux-arm64` 单独编译一个目标。包内的 `dist/shim.js` 仅保留给尚未迁移的旧配置。
+可用 `pnpm build:shim linux-arm64` 单独编译一个目标。包内的 `dist/shim.js` 仍支持尚未迁移的旧配置。
 
 </details>
 
