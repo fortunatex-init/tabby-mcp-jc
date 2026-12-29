@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 
 import { getSocketPath, getTokenPath, listSocketPaths } from './paths';
-import { TOOL_DEFINITIONS } from './tool-definitions';
+import { TOOL_DEFINITIONS, validConnectTarget } from './tool-definitions';
 import { onLines } from './stream-lines';
 import { PREFERRED_PROTOCOL_VERSION } from './protocol';
 import type { ClientInfoLike } from './caller';
@@ -298,11 +298,21 @@ async function listAcrossWindows(
                     if (!conn) return null;
                     const r = await callTool(conn, name, {}, LIST_TABS_TIMEOUT_MS, signal);
                     if (r?.isError) {
+                        if (
+                            name === 'list_profiles' &&
+                            JSON.parse(r.content[0].text).error === 'profiles_disabled'
+                        ) {
+                            return { pid, items: null, denied: r };
+                        }
                         logPipe(`窗口 ${pid} 的 ${name} 返回错误: ${r?.content?.[0]?.text ?? ''}`);
                         return { pid, items: null };
                     }
                     const body = r?.structuredContent ?? JSON.parse(r?.content?.[0]?.text ?? '{}');
-                    return { pid, items: Array.isArray(body[key]) ? body[key] : null };
+                    return {
+                        pid,
+                        items: Array.isArray(body[key]) ? body[key] : null,
+                        permissions: body.permissions,
+                    };
                 } catch (e: any) {
                     logPipe(`窗口 ${pid} 的 ${name} 失败: ${e.message}`);
                     return { pid, items: null };
@@ -311,9 +321,15 @@ async function listAcrossWindows(
                 }
             }),
         )
-    ).filter((w): w is { pid: number; items: any[] | null } => w !== null);
+    ).filter(
+        (w): w is { pid: number; items: any[] | null; permissions?: any; denied?: any } =>
+            w !== null,
+    );
 
     if (signal?.aborted) return toolErrorBody('client_cancelled', '调用方已经断开');
+    // 禁止把权限拒绝误报成窗口故障，或借另一窗口返回被拒绝的配置。
+    const denied = perWindow.find(w => w.denied);
+    if (denied) return denied.denied;
     const answered = perWindow.filter(w => w.items !== null);
     const unavailable = perWindow.filter(w => w.items === null).map(w => w.pid);
     if (!perWindow.length) {
@@ -347,7 +363,10 @@ async function listAcrossWindows(
                 profiles.set(profile.id, profile);
         }
     }
+    // 所有窗口共享设置。旧窗口可能没有权限字段，优先使用已返回快照的窗口。
+    const permissions = key === 'tabs' ? answered.find(w => w.permissions)?.permissions : undefined;
     return toolResultBody({
+        ...(permissions && { permissions }),
         [key]: key === 'tabs' ? items : [...profiles.values()],
         unavailable_windows: unavailable.length ? unavailable : undefined,
         unavailable_hint: unavailable.length
@@ -378,12 +397,20 @@ export async function routeByTab(
                 `标签页 ${args.tab_id} 所在的 Tabby 窗口已经关闭或不可用,请重新调用 list_tabs`,
             );
         }
-        return await callTool(conn, name, { ...args, tab_id: m[2] }, undefined, signal);
+        const result = await callTool(conn, name, { ...args, tab_id: m[2] }, undefined, signal);
+        return withWindowId(name, result, Number(m[1]));
     } catch (e: any) {
         return toolErrorBody(e instanceof PipeError ? e.code : 'internal', e?.message ?? String(e));
     } finally {
         closeSession(conn);
     }
+}
+
+/** 新连接和原标签重连对外统一返回带窗口前缀的可路由 ID。 */
+function withWindowId(name: string, result: any, pid: number) {
+    if (name !== 'connect_tab' || result.isError) return result;
+    const tab = result.structuredContent ?? JSON.parse(result.content[0].text);
+    return toolResultBody({ ...tab, tab_id: pid + ':' + tab.tab_id, window: pid });
 }
 
 /** 技能库属于所有窗口共享的数据目录，不要求终端标签 ID。 */
@@ -415,9 +442,7 @@ export async function routeSharedTool(
             conn = await openSession(pid, caller, signal);
             if (!conn) continue;
             const result = await callTool(conn, name, args, undefined, signal);
-            if (name !== 'open_tab' || result.isError) return result;
-            const tab = result.structuredContent ?? JSON.parse(result.content[0].text);
-            return toolResultBody({ ...tab, tab_id: `${pid}:${tab.tab_id}`, window: pid });
+            return withWindowId(name, result, pid);
         } catch (e: any) {
             if (signal?.aborted || e?.code === 'client_cancelled') {
                 return toolErrorBody('client_cancelled', '调用方已经断开');
@@ -455,18 +480,19 @@ export async function dispatchToolCall(
         return listTabsMerged(source, signal);
     }
     if (name === 'list_profiles') return listAcrossWindows(name, source, signal);
-    if (name === 'open_tab') {
-        if (typeof args?.profile_id !== 'string' || !args.profile_id.trim()) {
-            return toolErrorBody('invalid_args', '缺少 profile_id');
-        }
+    if (name === 'connect_tab') {
+        if (!validConnectTarget(args))
+            return toolErrorBody('invalid_args', 'profile_id 和 tab_id 必须且只能传一个非空字符串');
+        if (args.tab_id !== undefined) return routeByTab(name, args, source, signal);
         let targetPid: number | undefined;
-        if (listSocketPaths().length > 1) {
-            const listed = await listAcrossWindows('list_profiles', source, signal);
+        // 查找已打开的实例只需要标签列表，连接权限不隐含读取全部配置的权限。
+        if (listSocketPaths().length > 1 && args.reuse_existing !== false) {
+            const listed = await listTabsMerged(source, signal);
             if (listed.isError) return listed;
-            const profile = listed.structuredContent.profiles.find(p => p.id === args.profile_id);
-            if (!profile)
-                return toolErrorBody('unknown_profile', '找不到终端配置，请重新调用 list_profiles');
-            targetPid = profile.window;
+            const matches = listed.structuredContent.tabs.filter(
+                t => t.profile_id === args.profile_id,
+            );
+            targetPid = (matches.find(t => t.connected) ?? matches[0])?.window;
         }
         return routeSharedTool(name, args, source, signal, targetPid);
     }

@@ -1,10 +1,11 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.7.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.8.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
+[![在 Glama 查看 Tabby MCP](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
 
 [English](README.md) · **简体中文** · [快速上手](#安装与接入) · [使用示例](#使用示例) · [权限](#终端与文件权限) · [MCP 工具](#mcp-工具) · [开发](#开发)
 
@@ -53,7 +54,7 @@ MCP 服务在 Tabby 内运行。点击工具栏按钮可打开设置。使用默
 | Claude 桌面客户端 | Claude 通过 stdio 启动随插件提供的 Rust 程序。它从本机读取端口和 Token，连接 Tabby 的 HTTP 入口。无需另装 Node.js 或 Rust。 |
 | Codex | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 Codex 的 TOML 配置。 |
 | Grok Build（原 Cursor） | 使用 Streamable HTTP。「接入」会把地址和 Bearer 请求头写入 `~/.cursor/mcp.json`，[官方 MCP 文档](https://docs.grok.com/build/agents-window/mcp)仍沿用这个全局配置路径。 |
-| 其他客户端 | 在 **客户端 → 其他** 选择本机、局域网或已有的 HTTPS 隧道地址，再点 **复制接入信息（含 Token）**。复制的内容包含 Token，只发给需要接入的客户端。 |
+| 其他客户端 | 在 **客户端 → 其他** 顶部检查监听范围，再选择客户端可访问的接入地址。预览不含真实令牌。点击 **复制接入信息（含 Token）**，只粘贴给目标客户端中的可信 AI 助手，让它合并配置、重连并调用 `list_tabs` 验证。 |
 
 实心圆表示本机客户端已配置，空心圆表示尚未接入。「其他」旁的菱形表示 HTTP 入口的可用状态。上方计数显示三个本机客户端中已有几个完成配置。
 
@@ -68,7 +69,13 @@ MCP 服务在 Tabby 内运行。点击工具栏按钮可打开设置。使用默
 <details>
 <summary>监听地址、访问凭证与 HTTP 会话</summary>
 
-HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。端口被占用时，请使用状态面板显示的实际地址。同一配置的多个窗口共用监听。在 **客户端 → 网络与访问凭证** 中可以切换「仅本机」和「局域网」，也可以查看、复制或重置共用的 Bearer Token。切换监听范围会重启 HTTP 入口，本机客户端仍使用 `127.0.0.1`。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
+HTTP 服务在 Tabby 进程内运行，默认监听 `127.0.0.1`，通常使用 `http://127.0.0.1:18765/mcp`。启动时默认端口被占用会自动尝试相邻端口，请以状态面板显示的实际地址为准。同一配置的多个窗口共用监听。
+
+点击顶部 HTTP 端口旁的铅笔，或进入 **客户端 → 其他 → 网络与访问凭证**。输入 1 到 65535 之间的整数，点击「应用」。恢复默认按钮会填入 18765，点击「应用」后生效。新端口不可用时保留原入口。有效的环境变量 `TABBY_MCP_HTTP_PORT` 优先于此设置。
+
+端口切换后，可确认备份并同步地址和凭证匹配的 Codex、Grok Build 配置。其他 HTTP 客户端请手动更新地址并重新连接。Bearer Token 保持不变。
+
+网络与访问凭证中也可以切换「仅本机」和「局域网」，或查看、复制、重置共用的 Bearer Token。切换监听范围会重启 HTTP 入口，本机客户端仍使用 `127.0.0.1`。**重启 MCP** 会重启当前窗口的管道并刷新 HTTP 服务。升级插件后需重启 Tabby 才能加载新版。
 
 HTTP 请求需要通过 Bearer 和 Origin 校验。重置 Token 后旧凭证立即失效，插件会更新匹配的 Codex 和 Grok Build 配置。请重启 Claude 桌面客户端，并更新远程客户端的凭证。
 
@@ -79,7 +86,22 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 
 ### 终端与文件权限
 
-在 **配置 → 模型权限** 中，读取终端、等待回车、自动回车、上传和下载默认都关闭。每个开关都对 **所有标签页** 生效。默认每次最多读取 200 行。Tabby 将这些设置保存在 `config.yaml` 的 `tabbyMcp` 节点下。
+在 **配置 → 模型权限** 中按需授权。下表八项权限默认关闭。升级保留原有的读取终端、自动回车、上传和下载设置。每个开关都对 **所有标签页** 生效。默认每次最多读取 200 行。Tabby 将这些设置保存在 `config.yaml` 的 `tabbyMcp` 节点下。
+
+| 新增权限 | 工具 | `list_tabs.permissions` 字段 | 关闭时返回 |
+| --- | --- | --- | --- |
+| 写入终端 | `write_terminal` | `allow_write_terminal` | `write_disabled` |
+| 发送特殊按键 | `send_keys` | `allow_send_keys` | `send_keys_disabled` |
+| 查看连接配置 | `list_profiles` | `allow_list_profiles` | `profiles_disabled` |
+| 打开或重连终端 | `connect_tab` | `allow_connect_tab` | `connect_disabled` |
+| 关闭临时终端 | `close_tab` | `allow_close_tab` | `close_disabled` |
+| 浏览远端目录 | `list_files` | `allow_list_files` | `list_files_disabled` |
+| 读取共享技能 | `list_skills`, `read_skill` | `allow_read_skills` | `skill_read_disabled` |
+| 保存共享技能 | `save_skill` | `allow_save_skill` | `skill_save_disabled` |
+
+关闭写入后，即使已启用自动回车或命令命中白名单，也无法写入终端。已知目标 ID 时，连接无需查看全部配置。关闭共享技能读取后，`read_skill` 请求 `SKILL.md` 只返回插件自带指南（`builtin: true`），不返回用户修改内容或版本。`list_tabs` 仍可查看已打开的标签和权限快照。
+
+**接口迁移**  原 `open_tab` 和 `reconnect_tab` 已合并为 `connect_tab`。原 `read_selection` 改用 `read_terminal` 的 `source: "selection"`。请刷新客户端工具列表，并更新引用旧工具名的脚本。
 
 <details>
 <summary>填入命令、等待回车与自动回车</summary>
@@ -87,9 +109,9 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 ![已开启读取终端输出，自动回车保持关闭](docs/screenshots/v0.7.2/zh/permissions.png)
 
 `write_terminal` 省略 `submit` 或传 `false` 时只填入命令。启用等待回车后，智能体可以用 `await_enter` 等待你核对并按回车。打开
-**允许模型自动按回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。实际写入时权限关闭的话，工具只填入命令，由你按回车。
+**自动回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。仅关闭自动回车时，工具只填入命令，由你按回车。
 每次写入成功都会返回 `auto_enter_allowed`（写入时的权限状态）和 `submitted`（本次是否已发送回车）。
-关闭自动回车时，下方会显示 **等待用户按回车** 开关。
+开启 **读取终端输出** 后，可在同一行设置读取行数。开启 **写入终端** 后，在同一行选择 **等待回车** 或 **自动回车**。旧配置已授权自动回车时保留该模式，其余情况默认等待回车。只有等待回车模式允许调用 `await_enter` 等待。关闭写入会隐藏并停用这两项，保留所选模式。
 
 智能体指引要求优先写一条短命令，每次最多三条。管道的每一段、内联脚本里的每一条命令都单独计数。
 
@@ -101,6 +123,8 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 <summary>SFTP 传输、覆盖与断点续传</summary>
 
 请选择支持 SFTP 的已连接 SSH 标签页。上传和下载可以分别授权。
+
+浏览目录时，向 `list_files` 传入 `tab_id` 和目录 `remote_path`。返回的 `path` 和 `entries` 仅涵盖这一层。每项包含名称 `name`、类型 `type`（file、directory 或 symlink）、字节数 `size` 和修改时间 `modified_at`（UTC）。浏览目录和下载文件分别授权。
 
 文件传输使用 `tab_id`、`local_path` 和 `remote_path`，两端路径均需包含文件名，父目录须已存在。成功后替换目标文件，下载失败或取消时保留原有本地文件。Tabby 原生传输列表可查看速度、进度和取消传输。续传时用相同路径再次调用 `upload_file` 并设置 `resume: true`。插件先核对远端已写入的内容，再追加剩余部分。`bytes_transferred` 只统计本次上传的字节。
 
@@ -137,6 +161,12 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 
 Windows 上的技能目录为 `%APPDATA%\tabby\tabby-mcp-jc\skills`，所有已接入的智能体共用。**MCP使用指南** 固定在文件树顶部，受删除保护。智能体通过 `SKILL.md` 读取这份指南。打开指南可编辑正文。在树上右键指南并选择 **恢复默认**，即可还原插件自带的内容。
 
+**按需查阅**。查看终端时直接调用 `list_tabs({})`，无需先读指南或列出技能。需要核对执行流程时，只读 `read_skill({"path":"SKILL.md","section":"execution"})`。指南可用的章节简称有 `overview`、`sessions`、`execution`、`output`、`examples`、`sftp`、`skills` 和 `editor`。
+
+- **查找经验**。允许读取共享技能后，用 `list_skills({"query":"Docker 镜像"})` 搜索路径、名称、标题、用途和关键词，优先返回命中更多词的文件。已知路径可直接读取。编辑普通技能时，可展开 **技能信息** 填写名称、用途和关键词。它们保存在 Markdown 开头的 YAML 中，分别为 `name`、`description` 和 `keywords`。旧文件无需转换。索引只解析每个文件开头的 8 KiB，复用未变更的摘要。
+- **浏览目录**。`list_skills({})` 默认只列根目录一页，用 `path` 指定子目录。带关键词时默认递归搜索，可以用 `recursive` 调整。返回扁平的 `entries`、`total`、`offset` 和 `has_more`，每页 `limit` 默认 20，最多 100。
+- **读取章节**。例如 `read_skill({"path":"运维/Docker.md","section":"镜像源","limit":30})` 会从该标题开始，包含子章节。按行翻页时，`offset` 从章节或全文的第 0 行起算，`limit` 最多 500，单传偏移时默认取 100 行。返回的 `total_lines` 和 `has_more` 以所选范围为准。更新前仅传 `path` 读取全文，用全文的 `revision` 保存。标有 `partial: true` 的片段版本不能用于覆盖原文。
+
 拖动其他节点的手柄可以调整同级顺序，顺序自动保存，新节点排在已保存顺序之后。通过 **编辑** 可以修改名称和上级文件夹，节点类型和
 Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板的分隔线可以调整树的宽度。
 
@@ -162,29 +192,30 @@ Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板�
 
 ## MCP 工具
 
-先用 `list_tabs` 找到目标标签页，将其 ID 作为 `tab_id` 传给后续工具。要打开保存的连接配置，使用 `list_profiles` 和 `open_tab`。
+先用 `list_tabs` 找到目标标签页，将其 ID 作为 `tab_id` 传给后续工具。要打开保存的连接配置，使用 `list_profiles` 和 `connect_tab`。
 
 | 工具 | 用途 |
 | --- | --- |
-| `list_tabs` | 列出本地与 SSH 终端标签页及其 ID。 |
+| `list_tabs` | 列出本地与 SSH 终端、标签来源及全局权限快照。 |
 | `list_profiles` | 列出本地和 SSH 连接配置的 ID、名称、分组、类型及打开状态。 |
-| `open_tab` | 按配置 ID 打开标签，默认复用已有标签。 |
-| `reconnect_tab` | 通过 Tabby 原生重连功能恢复断开的标签页，保留原 ID。 |
+| `connect_tab` | 传 `profile_id` 打开或复用，或传 `tab_id` 重连原标签。 |
+| `close_tab` | 经用户确认，关闭 MCP 新建的临时终端。分屏中只关闭指定终端。 |
 | `read_terminal` | 读取纯文本输出。传入上一次的 `cursor` 可增量读取，写入命令后从写入行开始读取。 |
-| `read_selection` | 读取指定标签的选区，保留缩进，不访问剪贴板。 |
 | `search_terminal` | 按关键词或正则表达式搜索终端，返回匹配上下文或命中行数。 |
 | `await_output` | 等待指定输出、新内容、静默、断线、退出全屏或命令结束，可附带终端快照。 |
 | `write_terminal` | 默认将命令填入终端供你核对。开启自动回车权限后，可传 `submit: true` 请求立即提交。行上已有的待提交输入会受到保护。 |
+| `send_keys` | 经用户确认发送一个按键，支持 `Ctrl+C`、`Ctrl+D`、`Ctrl+U`、`Esc` 和 `q`。 |
 | `await_enter` | 单次等待回车约 30 秒，返回 `submitted` 或 `timed_out`，可同时返回终端输出。 |
+| `list_files` | 复用 SSH 标签的 SFTP 浏览远端目录，需要单独开启目录浏览权限。 |
 | `upload_file` | 通过所选 SSH 标签的 SFTP 连接上传单个文件，支持校验后续传。 |
 | `download_file` | 将远端文件下载到运行 Tabby 的电脑。 |
-| `list_skills` | 列出共享 Markdown 文件和目录。 |
-| `read_skill` | 读取技能正文及当前修订标识。 |
+| `list_skills` | 按关键词或目录分页查找共享技能摘要。 |
+| `read_skill` | 读取技能全文、指定章节或一段行。 |
 | `save_skill` | 提交完整 Markdown 正文和修改说明，由你在 Tabby 中确认保存。 |
 
 ### 打开终端与查看 AI 操作
 
-在 `list_profiles` 中按分组和名称核对配置，将其 `id` 作为 `profile_id` 传给 `open_tab`。默认跨窗口复用已有标签，传 `reuse_existing: false` 可新开一个。客户端只收到配置摘要，认证由 Tabby 原生界面处理。返回的 `tab_id` 可以直接用于后续操作。`ready` 表示前端就绪，`connected` 表示会话已打开。新标签可能仍在连接，已断开的旧标签可调用 `reconnect_tab`。
+在 `list_profiles` 中按分组和名称核对配置，将其 `id` 作为 `profile_id` 传给 `connect_tab`。默认跨窗口复用已有标签，传 `reuse_existing: false` 可新开一个。客户端只收到配置摘要，认证由 Tabby 原生界面处理。返回的 `tab_id` 可以直接用于后续操作。`ready` 表示前端就绪，`connected` 表示会话已打开。新标签可能仍在连接，要恢复原连接，向 `connect_tab` 传 `tab_id`。两种 ID 必须且只能传一个。
 
 AI 操作期间，标签标题右侧的青绿色「星光终端」图标会缓慢明暗交替。即使多个客户端同时读写，也只显示一个图标。悬停可查看客户端名称和操作类型。最后一次调用结束后，图标在 3 秒内淡出。启用系统的减少动态效果选项后，图标保持静态。图标表示 MCP 调用状态，命令可能仍在终端运行。
 
@@ -195,7 +226,7 @@ AI 操作期间，标签标题右侧的青绿色「星光终端」图标会缓�
 <details>
 <summary>选区限制、搜索选项与等待构建示例</summary>
 
-- `read_selection` 只返回选中的文本。没有选区时 `has_selection` 为 `false`，超出行数时从开头保留并标记 `truncated`。
+- `read_terminal` (`source: "selection"`) 只返回选中的文本。没有选区时 `has_selection` 为 `false`，超出行数时从开头保留并标记 `truncated`。
 - `search_terminal` 按大小写敏感的字面文本查找 `keyword`，默认从后向前返回最多 5 条命中。用 `direction: "forward"` 从头查，`limit` 调整条数，`before` 和 `after` 指定上下文行数。所有命中和上下文共享行数上限。全屏程序只查当前画面。
 - `await_output` 可以同时等待多种结果。例如等待构建成功或失败时可传下面的参数，将 `tab_id` 换成实际值。
 
@@ -217,8 +248,11 @@ AI 操作期间，标签标题右侧的青绿色「星光终端」图标会缓�
 <details>
 <summary>标签页状态、重连选项与读取范围</summary>
 
+- `list_tabs` 在顶层 `permissions` 返回上表八个开关以及 `allow_read_terminal`、`allow_auto_enter`、`allow_wait_enter`、`allow_upload_file`、`allow_download_file` 和 `max_read_lines`。实际操作时重新检查权限。
+- `send_keys` 需要 `tab_id`、`key` 和 `explanation`。例如前台正在跟踪日志时，发送 `Ctrl+C` 可以请求中断。返回 `sent: true` 后用 `await_output` 或 `read_terminal` 核对结果。提交命令仍用 `write_terminal`。
+- `close_tab` 需要 `tab_id` 和 `explanation`。只清理本任务新建（`connect_tab` 返回 `reused: false`）且已经用完的终端。`created_by_mcp` 只表示来源。工具会保留用户原有终端、固定标签、待提交输入和已检测到的运行中任务。部分 Shell 缺少命令标记，请在确认前核对前台任务。Tabby 仍可按自身设置要求确认断开连接。
 - `list_tabs` 返回配置 ID、分组、`connected` 和 `pending_input`。`ai_activity` 给出客户端、读写方向和持续时间，其他并发调用列在 `concurrent`，空闲时为 `null`。
-- `open_tab` 优先复用在线标签。可传 `reconnect_if_disconnected: true` 重连已断线的旧标签，或传 `wait_until_connected: true` 等待连接。两项默认都关闭。等待连接或重连时 `timeout` 默认 30 秒，超时保留标签。检测到交互认证时返回 `auth_required`，请在 Tabby 中处理。
+- `connect_tab` 优先复用在线标签。可传 `reconnect_if_disconnected: true` 重连已断线的旧标签，或传 `wait_until_connected: true` 等待连接。两项默认都关闭。等待连接或重连时 `timeout` 默认 30 秒，超时保留标签。检测到交互认证时返回 `auth_required`，请在 Tabby 中处理。
 - `read_terminal.source` 默认 `auto` 保持原有行为。可选 `screen` 读可见区、`scrollback` 读历史尾部、`selection` 读选区、`incremental` 配合 `cursor` 增量读取、`last_command` 读取最近命令的输出。最后一种优先使用 Shell 标记，缺少标记时从最近一次写入行及其折行之后读取，可能包含后续提示符。位置失效时返回 `command_unavailable`。
 - `search_terminal` 使用 `keyword` 或 `patterns` 数组，支持 `regex`、`ignore_case` 和排除数组 `exclude`。`scope` 可取 `scrollback`（默认）、`screen` 或 `last_command`。重叠上下文会去重。`count_only: true` 仅返回命中逻辑行总数，不返回正文。
 

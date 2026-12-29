@@ -7,7 +7,10 @@ import { ConfigService, HostWindowService, PlatformService } from 'tabby-core';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { BaseTerminalTabComponent, type ConnectableTerminalTabComponent } from 'tabby-terminal';
 
-import { BASE_SKILL_PATH } from '../core/base-skill';
+import { TERMINAL_KEYS, validConnectTarget } from '../core/tool-definitions';
+import { permissionSnapshot, requirePermission } from '../core/model-permissions';
+import { BASE_SKILL_CONTENT, BASE_SKILL_PATH, GUIDE_SECTIONS } from '../core/base-skill';
+import { readSkillSlice, type SkillSliceOptions } from '../core/skill-markdown';
 
 import { AuditEntry, AuditService } from './audit.service';
 import { TabbyMcpConfig, isConfirmNonWhitelisted } from './config';
@@ -39,11 +42,17 @@ const IDLE_MS = 250;
 const MAX_EXPLANATION_CHARS = 300;
 
 const WAIT_DISABLED_REASON =
-    '用户在 Tabby 的 MCP Server 设置里关闭了"允许等待响应",这次没有等待。' +
-    '需要等回车的话,请用户打开该开关后再调用 await_enter;或请用户按回车后调用 read_terminal。';
+    '仅在「写入终端」开启且选择「等待回车」时可等待，本次未等待。请用户告知执行进度。';
 
 const CONFIRM_TIMEOUT_SEC = 30;
 const AWAIT_ENTER_TIMEOUT_SEC = 30;
+
+/** 特殊按键和关闭标签使用专用确认文案，不能显示为普通命令粘贴。 */
+interface ApprovalDetails {
+    reason?: string;
+    detail?: string;
+    action?: 'send_keys' | 'close_tab';
+}
 
 interface ConfirmOutcome {
     confirmed: boolean;
@@ -57,7 +66,7 @@ const toolCallCtx = new AsyncLocalStorage<{
     caller?: string;
     signal?: AbortSignal;
     /** 打开标签后或写入转入等待时切换图标，调用结束时统一释放。 */
-    observing?: (id: string, kind: 'open_tab' | 'await_output') => void;
+    observing?: (id: string, kind: 'connect_tab' | 'await_output') => void;
 }>();
 
 @Injectable({ providedIn: 'root' })
@@ -83,19 +92,21 @@ export class ToolsService {
     ) {}
 
     private get settings(): TabbyMcpConfig {
-        return this.config.store.tabbyMcp;
+        return this.config.store?.tabbyMcp;
     }
 
     get readTerminalEnabled(): boolean {
         return this.settings?.allowReadTerminal === true;
     }
 
+    /** 写入开启时二选一。旧配置的两个布尔值可能同时为真或同时为假，只以明确的自动授权为准。 */
     get waitForEnterEnabled(): boolean {
-        return this.settings?.waitForEnter === true;
+        return this.settings?.allowWriteTerminal === true && this.settings.allowAutoEnter !== true;
     }
 
+    /** 工具快照和提交前复查都只报告实际生效的自动回车权限。 */
     private get autoEnterAllowed(): boolean {
-        return this.settings?.allowAutoEnter === true;
+        return this.settings?.allowWriteTerminal === true && this.settings.allowAutoEnter === true;
     }
 
     async call(
@@ -118,10 +129,11 @@ export class ToolsService {
         const kind =
             name === 'list_tabs' ||
             name === 'list_profiles' ||
-            name === 'open_tab' ||
-            name === 'reconnect_tab' ||
+            name === 'connect_tab' ||
+            name === 'send_keys' ||
+            name === 'close_tab' ||
+            name === 'list_files' ||
             name === 'read_terminal' ||
-            name === 'read_selection' ||
             name === 'search_terminal' ||
             name === 'await_output' ||
             name === 'write_terminal' ||
@@ -131,12 +143,12 @@ export class ToolsService {
                 ? name
                 : 'other';
         const caller = toolCallCtx.getStore()?.caller;
-        // 列表与共享技能不占用终端。open_tab 的目标 ID 只有宿主返回后才可用。
+        // 列表与共享技能不占用终端。connect_tab 的目标 ID 只有宿主返回后才可用。
         const tabId =
             kind !== 'other' &&
             kind !== 'list_tabs' &&
             kind !== 'list_profiles' &&
-            kind !== 'open_tab'
+            kind !== 'connect_tab'
                 ? args?.tab_id
                 : undefined;
         let finish = tabId ? this.tabActivity?.begin(tabId, kind, caller) : undefined;
@@ -166,12 +178,12 @@ export class ToolsService {
             case 'list_tabs':
                 return this.listTabs();
             case 'list_profiles':
-            case 'open_tab':
+            case 'connect_tab':
                 return this.profileTool(name, args ?? {});
-            case 'reconnect_tab':
-                return this.reconnectTab(args?.tab_id);
+            case 'close_tab':
+            case 'send_keys':
+                return this.terminalAction(name, args ?? {});
             case 'read_terminal':
-            case 'read_selection':
             case 'search_terminal':
             case 'await_output':
                 return this.observeTerminal(name, args ?? {});
@@ -179,9 +191,10 @@ export class ToolsService {
                 return this.writeTerminal(args ?? {});
             case 'await_enter':
                 return this.awaitEnter(args ?? {});
+            case 'list_files':
             case 'upload_file':
             case 'download_file':
-                return this.transferFile(name, args ?? {});
+                return this.sftpTool(name, args ?? {});
             case 'list_skills':
             case 'read_skill':
             case 'save_skill':
@@ -192,11 +205,15 @@ export class ToolsService {
     }
 
     /** 配置的读取和打开均保留调用来源。宿主异常可能带有连接参数，不能原样转发。 */
-    private async profileTool(name: 'list_profiles' | 'open_tab', args: any) {
+    private async profileTool(name: 'list_profiles' | 'connect_tab', args: any) {
         const signal = toolCallCtx.getStore()?.signal;
         const check = () => {
             if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
             if (this.control.paused) throw new ToolError('paused', '服务已暂停');
+            requirePermission(
+                this.settings,
+                name === 'list_profiles' ? 'allowListProfiles' : 'allowConnectTab',
+            );
         };
         try {
             check();
@@ -206,6 +223,11 @@ export class ToolsService {
                 this.writeAudit({ tool: name, result: 'ok' });
                 return result;
             }
+            if (!validConnectTarget(args))
+                throw new ToolError(
+                    'invalid_args',
+                    'profile_id 和 tab_id 必须且只能传一个非空字符串',
+                );
             const { reconnect_if_disconnected = false, wait_until_connected = false } = args;
             if (
                 typeof reconnect_if_disconnected !== 'boolean' ||
@@ -216,15 +238,19 @@ export class ToolsService {
                     'reconnect_if_disconnected 与 wait_until_connected 必须为布尔值',
                 );
             const timeout = timeoutMs(args.timeout);
-            const result = await this.registry.openTab(args, check);
-            const tab = this.registry.get(result.tab_id);
-            toolCallCtx.getStore()?.observing?.(result.tab_id, 'open_tab');
+            const direct = args.tab_id !== undefined;
+            const result = direct
+                ? { tab_id: args.tab_id, reused: true }
+                : await this.registry.openTab(args, check);
+            const tab = this.requireTab(result.tab_id);
+            check();
+            toolCallCtx.getStore()?.observing?.(result.tab_id, 'connect_tab');
             const state =
-                reconnect_if_disconnected || wait_until_connected
+                direct || reconnect_if_disconnected || wait_until_connected
                     ? await this.connectOpenedTab(
                           tab,
                           result.tab_id,
-                          result.reused && reconnect_if_disconnected,
+                          direct ? 'direct' : result.reused && reconnect_if_disconnected,
                           wait_until_connected,
                           timeout,
                           signal,
@@ -246,7 +272,12 @@ export class ToolsService {
                           'profile_error',
                           'Tabby 处理终端配置失败，请在 Tabby 中查看提示',
                       );
-            this.writeAudit({ tool: name, result: 'error', error: safe.code });
+            this.writeAudit({
+                tool: name,
+                tabId: args.tab_id,
+                result: safe.code.endsWith('_disabled') ? 'denied' : 'error',
+                error: safe.code,
+            });
             throw safe;
         }
     }
@@ -255,7 +286,7 @@ export class ToolsService {
     private async connectOpenedTab(
         tab: BaseTerminalTabComponent<any>,
         tabId: string,
-        reconnect: boolean,
+        reconnect: boolean | 'direct',
         wait: boolean,
         timeout: number,
         signal?: AbortSignal,
@@ -266,6 +297,7 @@ export class ToolsService {
             isDisconnectedByHand?: boolean;
         };
         const state = () => {
+            requirePermission(this.settings, 'allowConnectTab');
             if (this.registry.get(tabId) !== tab)
                 throw new ToolError('tab_closed', '连接期间标签已关闭');
             if (host.activeKIPrompt) return 'auth_required';
@@ -283,11 +315,21 @@ export class ToolsService {
         };
         let status = state();
         let attempt: Promise<{ status: string }> | undefined;
-        if (reconnect && status === 'disconnected') {
+        const direct = reconnect === 'direct';
+        if (direct && typeof (host as any).reconnect !== 'function') {
+            throw new ToolError('reconnect_unsupported', '该标签页不支持 Tabby 原生重连');
+        }
+        // 指定标签时保留原生重连。宿主正握手或等待认证时不得重复启动连接。
+        const explicitRetry =
+            direct &&
+            status === 'connecting' &&
+            host.reconnectOffered === undefined &&
+            !tab.session?.open;
+        if ((reconnect && status === 'disconnected') || explicitRetry) {
             attempt = this.reconnectTab(tabId).then(
                 () => ({ status: state() }),
                 error => {
-                    if (error instanceof ToolError && error.code === 'reconnect_failed')
+                    if (!direct && error instanceof ToolError && error.code === 'reconnect_failed')
                         return { status: 'reconnect_failed' };
                     throw error;
                 },
@@ -307,10 +349,42 @@ export class ToolsService {
             status = result.status;
         }
         return {
-            status,
+            status:
+                direct && status === 'connected'
+                    ? attempt
+                        ? 'reconnected'
+                        : 'already_connected'
+                    : status,
             timed_out: status === 'timed_out',
             connected: tab.session?.open === true,
             ready: tab.frontendIsReady === true,
+        };
+    }
+
+    /** 全文沿用旧响应。片段的版本带独立前缀，误传给保存工具时无法通过整篇版本检查。 */
+    private skillResponse(
+        args: SkillSliceOptions & { path: string },
+        content: string,
+        revision?: string,
+    ) {
+        if (Object.keys(args).some(key => !['path', 'section', 'offset', 'limit'].includes(key))) {
+            throw new ToolError('invalid_args', 'read_skill 仅支持 path、section、offset 和 limit');
+        }
+        const { path, section, offset, limit } = args;
+        const slice =
+            section === undefined && offset === undefined && limit === undefined
+                ? undefined
+                : readSkillSlice(
+                      content,
+                      { section, offset, limit },
+                      path === BASE_SKILL_PATH ? GUIDE_SECTIONS : undefined,
+                  );
+        return {
+            path,
+            ...(slice ?? { content }),
+            ...(revision === undefined
+                ? { builtin: true }
+                : { revision: slice?.partial ? 'partial:' + revision : revision }),
         };
     }
 
@@ -320,37 +394,62 @@ export class ToolsService {
             throw new ToolError('invalid_args', 'path 必须是技能目录下的相对文件路径');
         }
         try {
+            // 读取关闭时仅公开插件随包指南，不访问技能目录或用户编辑版本。
+            if (
+                name === 'read_skill' &&
+                args.path === BASE_SKILL_PATH &&
+                this.settings?.allowReadSkills !== true
+            ) {
+                return this.skillResponse(args, BASE_SKILL_CONTENT);
+            }
+            const check = () =>
+                requirePermission(
+                    this.settings,
+                    name === 'save_skill' ? 'allowSaveSkill' : 'allowReadSkills',
+                );
+            check();
             if (name === 'list_skills') {
+                const page = await this.skills.discover(args);
+                check();
                 return {
                     root: this.skills.rootDir,
                     entrypoint: BASE_SKILL_PATH,
-                    entries: await this.skills.list(),
+                    ...page,
+                    entries: page.entries.map(({ type, ...entry }) => ({ ...entry, kind: type })),
                 };
             }
             if (name === 'read_skill') {
                 const file = await this.skills.read(args.path);
-                return { path: args.path, content: file.content, revision: file.revision };
+                check();
+                return this.skillResponse(args, file.content, file.revision);
             }
             const context = toolCallCtx.getStore();
             return await this.skills.saveFromModel(args, context?.caller, context?.signal);
         } catch (error: any) {
+            if (error?.code?.endsWith?.('_disabled'))
+                this.writeAudit({ tool: name, result: 'denied', error: error.code });
             throw error instanceof ToolError
                 ? error
                 : new ToolError(error?.code || 'skill_io_error', error?.message || String(error));
         }
     }
 
-    /** 通过目标标签的已认证 SSH 会话传输文件，上传和下载分别按模型权限放行。 */
-    private async transferFile(name: 'upload_file' | 'download_file', args: any): Promise<any> {
+    /** 共用 SSH 连接与暂停、取消检查。目录、上传和下载分别授权。 */
+    private async sftpTool(
+        name: 'list_files' | 'upload_file' | 'download_file',
+        args: any,
+    ): Promise<any> {
+        const listing = name === 'list_files';
         const uploading = name === 'upload_file';
         const permission = () => {
+            if (listing) return requirePermission(this.settings, 'allowListFiles');
             const enabled = uploading
                 ? this.settings?.allowUploadFile
                 : this.settings?.allowDownloadFile;
             if (enabled !== true) {
                 throw new ToolError(
                     uploading ? 'upload_disabled' : 'download_disabled',
-                    `用户在 Tabby 的模型权限中关闭了“${uploading ? '上传文件' : '下载文件'}”，本次不执行传输。请等待用户开启后再调用，不要重试。`,
+                    `用户在 Tabby 的模型权限中关闭了“${uploading ? '上传文件' : '下载文件'}”，本次不执行 SFTP 操作。请等待用户开启后再调用，不要重试。`,
                 );
             }
         };
@@ -360,7 +459,11 @@ export class ToolsService {
         const subscriptions: Array<{ unsubscribe(): void }> = [];
         try {
             permission();
-            localPath = this.resolveTransferPath(args, uploading);
+            if (listing) {
+                this.validateFilePath(args.remote_path, 'remote_path');
+            } else {
+                localPath = this.resolveTransferPath(args, uploading);
+            }
             tab = this.requireTab(args.tab_id);
             const ssh = this.requireSshSession(tab);
             const signal = toolCallCtx.getStore()?.signal;
@@ -374,6 +477,7 @@ export class ToolsService {
                 if (
                     cancelled === 'tab_closed' ||
                     this.registry.get(args.tab_id) !== tab ||
+                    (tab as any).sshSession !== ssh ||
                     !ssh.open
                 ) {
                     throw new ToolError('session_closed', '目标 SSH 会话已关闭，文件传输无法继续');
@@ -392,6 +496,27 @@ export class ToolsService {
             check();
             const sftp: SftpSession = await ssh.openSFTP();
             check();
+            if (listing) {
+                const files = await sftp.readdir(args.remote_path);
+                check();
+                const entries = files
+                    .filter(file => file.name !== '.' && file.name !== '..')
+                    .map(file => ({
+                        name: file.name,
+                        type: file.isSymlink ? 'symlink' : file.isDirectory ? 'directory' : 'file',
+                        size: file.size,
+                        modified_at: file.modified?.toJSON() ?? null,
+                    }));
+                this.writeAudit({
+                    tool: name,
+                    tabId: args.tab_id,
+                    tabTitle: tab.customTitle || tab.title,
+                    remotePath: args.remote_path,
+                    text: args.remote_path,
+                    result: 'ok',
+                });
+                return { path: args.remote_path, entries };
+            }
             const register = (transfer: NativeTransfer) => this.registerFileTransfer(transfer);
             const bytes = uploading
                 ? await this.withUploadLock(ssh, args.remote_path, () =>
@@ -420,9 +545,11 @@ export class ToolsService {
                 e instanceof ToolError
                     ? e
                     : new ToolError(
-                          e?.code === 'transfer_cancelled'
-                              ? 'transfer_cancelled'
-                              : 'transfer_failed',
+                          listing
+                              ? 'list_failed'
+                              : e?.code === 'transfer_cancelled'
+                                ? 'transfer_cancelled'
+                                : 'transfer_failed',
                           e?.message || String(e),
                       );
             this.writeAudit({
@@ -431,7 +558,7 @@ export class ToolsService {
                 tabTitle: tab?.customTitle || tab?.title,
                 localPath,
                 remotePath: args.remote_path,
-                result: 'error',
+                result: error.code.endsWith('_disabled') ? 'denied' : 'error',
                 error: error.code,
             });
             throw error;
@@ -446,15 +573,16 @@ export class ToolsService {
             throw new ToolError('invalid_args', 'resume 必须是布尔值');
         }
         for (const field of ['local_path', 'remote_path']) {
-            if (
-                typeof args[field] !== 'string' ||
-                !args[field].trim() ||
-                args[field].includes('\0')
-            ) {
-                throw new ToolError('invalid_args', `${field} 必须是非空文件路径`);
-            }
+            this.validateFilePath(args[field], field);
         }
         return path.resolve(args.local_path);
+    }
+
+    /** 路径原样交给宿主，保留文件名中的空格。 */
+    private validateFilePath(value: unknown, field: string): void {
+        if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
+            throw new ToolError('invalid_args', field + ' 必须是非空路径');
+        }
     }
 
     /** 文件传输只借用宿主已连接的 SSH 会话。 */
@@ -464,7 +592,7 @@ export class ToolsService {
     } {
         const ssh = (tab as any).sshSession;
         if (tab.profile?.type !== 'ssh' || !ssh || typeof ssh.openSFTP !== 'function') {
-            throw new ToolError('not_ssh', '文件传输需要一个已连接的 Tabby SSH 标签页');
+            throw new ToolError('not_ssh', 'SFTP 需要一个已连接的 Tabby SSH 标签页');
         }
         return ssh;
     }
@@ -511,6 +639,7 @@ export class ToolsService {
         }
     }
 
+    /** 只返回权限快照，具体操作仍按执行时的设置鉴权。 */
     private listTabs(): any {
         const tabs = this.registry.list().map(({ id, tab, active }) => {
             const xterm = this.xtermOf(tab);
@@ -522,6 +651,7 @@ export class ToolsService {
                 profile_id: tab.profile?.id ?? null,
                 group: this.registry.groupName(tab.profile?.group),
                 connected: tab.session?.open === true,
+                created_by_mcp: this.registry.createdByMcp(tab),
                 pending_input: this.registry.judgeLine(tab) !== null,
                 ai_activity: this.tabActivity?.current?.(id) ?? null,
                 active,
@@ -532,13 +662,190 @@ export class ToolsService {
             };
         });
         this.writeAudit({ tool: 'list_tabs', result: 'ok' });
-        return { tabs };
+        return {
+            tabs,
+            permissions: {
+                ...permissionSnapshot(this.settings),
+                allow_read_terminal: this.readTerminalEnabled,
+                allow_auto_enter: this.autoEnterAllowed,
+                allow_wait_enter: this.waitForEnterEnabled,
+                allow_upload_file: this.settings?.allowUploadFile === true,
+                allow_download_file: this.settings?.allowDownloadFile === true,
+                max_read_lines: this.readLimit(undefined),
+            },
+        };
+    }
+
+    /** 弹窗和审计使用同一份单行操作说明。 */
+    private actionExplanation(value: unknown): string {
+        if (typeof value !== 'string' || !value.trim()) {
+            throw new ToolError('invalid_args', '请用 explanation 说明本次操作的原因');
+        }
+        return value.replace(/\s+/g, ' ').trim().slice(0, MAX_EXPLANATION_CHARS);
+    }
+
+    /** 单次按键和关闭操作会立即影响终端，每次向用户展示目标和真实动作。 */
+    private async terminalAction(name: 'send_keys' | 'close_tab', args: any) {
+        const { tab_id: id, key } = args;
+        const closing = name === 'close_tab';
+        try {
+            requirePermission(this.settings, closing ? 'allowCloseTab' : 'allowSendKeys');
+        } catch (error) {
+            this.writeAudit({ tool: name, tabId: id, result: 'denied', error: error.code });
+            throw error;
+        }
+        if (
+            !closing &&
+            (typeof key !== 'string' || !Object.prototype.hasOwnProperty.call(TERMINAL_KEYS, key))
+        ) {
+            throw new ToolError('invalid_args', 'key 必须是允许的单个按键');
+        }
+        const explanation = this.actionExplanation(args.explanation);
+        const tab = this.requireTab(id);
+        const title = tab.customTitle || tab.title || '(untitled)';
+        const text = closing ? 'close_tab' : key;
+        const audit: AuditEntry = {
+            tool: name,
+            tabId: id,
+            tabTitle: title,
+            text,
+            explanation,
+            result: 'denied',
+        };
+        const check = this.actionGuard(tab, id, closing, key);
+        const signal = toolCallCtx.getStore()?.signal;
+        try {
+            check();
+            const outcome = await this.confirm(
+                [this.registry.groupName(tab.profile?.group), title, id]
+                    .filter(Boolean)
+                    .join(' / '),
+                tab.profile?.type ?? '',
+                text,
+                explanation,
+                { action: name },
+                false,
+                signal,
+            );
+            audit.confirmed = outcome.confirmed;
+            if (!outcome.confirmed) {
+                audit.feedback = outcome.feedback;
+                if (outcome.clientGone) throw new ToolError('client_cancelled', '调用方已断开');
+                if (outcome.paused) throw new ToolError('paused', '服务已暂停');
+                if (outcome.timedOut)
+                    throw new ToolError('confirm_timeout', '确认超时，重新发起前请询问用户');
+                throw new ToolError(
+                    'user_declined',
+                    outcome.feedback || '用户拒绝了操作，请勿重试',
+                );
+            }
+            check();
+            if (closing) {
+                await this.registry.closeTerminal(tab, check);
+                audit.result = 'ok';
+                return { ok: true, closed: true };
+            }
+
+            // 不创建新命令或发出回车事件，保留被中断命令的退出码和等待者。
+            const alternate = this.xtermOf(tab)?.buffer?.active?.type === 'alternate';
+            const data = TERMINAL_KEYS[key];
+            this.registry.runAiWrite(tab, () => this.zone.run(() => tab.sendInput(data)));
+            if (!alternate && (key === 'q' || key === 'Ctrl+C' || this.registry.judgeLine(tab))) {
+                this.registry.recordInput(tab, Buffer.from(data), 'ai');
+            }
+            audit.result = 'ok';
+            return { ok: true, sent: true, key };
+        } catch (error) {
+            const failure =
+                error instanceof ToolError
+                    ? error
+                    : new ToolError(
+                          closing ? 'close_failed' : 'send_failed',
+                          'Tabby 操作失败，请核对终端状态',
+                      );
+            audit.error = failure.code;
+            if (!(error instanceof ToolError)) audit.result = 'error';
+            throw failure;
+        } finally {
+            this.writeAudit(audit);
+        }
+    }
+
+    /** 确认前记录目标状态。弹窗返回和实际关闭前必须仍是同一会话、同一命令。 */
+    private actionGuard(
+        tab: BaseTerminalTabComponent<any>,
+        id: string,
+        closing: boolean,
+        key?: string,
+    ): () => void {
+        const session = tab.session;
+        const connected = session?.open;
+        const parent = tab.parent;
+        const signal = toolCallCtx.getStore()?.signal;
+        const command = this.registry.command(tab);
+        const running = command.running;
+        const version = this.registry.inputVersion(tab);
+        const screen = () => this.xtermOf(tab)?.buffer?.active?.type === 'alternate';
+        const alternate = screen();
+        // 用户确认和宿主 canClose 均可能跨越一次会话切换或命令提交。
+        return () => {
+            if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
+            if (this.control.paused) throw new ToolError('paused', '服务已暂停');
+            requirePermission(this.settings, closing ? 'allowCloseTab' : 'allowSendKeys');
+            if (this.registry.get(id) !== tab) throw new ToolError('tab_closed', '目标已关闭');
+            if (tab.session !== session || session?.open !== connected || tab.parent !== parent)
+                throw new ToolError('session_changed', '目标会话已切换');
+            const pending = this.registry.judgeLine(tab);
+            if (
+                pending &&
+                (closing || pending === 'ime_composing' || !['Ctrl+C', 'Ctrl+U'].includes(key))
+            ) {
+                throw new ToolError('pending_input', '终端有未提交输入，请先核对并处理');
+            }
+            if (closing) {
+                this.checkCloseTarget(tab, id);
+            } else if (!session?.open) {
+                throw new ToolError('session_closed', '目标会话未连接');
+            } else if (!tab.frontendIsReady) {
+                throw new ToolError('tab_not_ready', '终端尚未就绪');
+            }
+            if (
+                this.registry.inputVersion(tab) !== version ||
+                this.registry.command(tab) !== command ||
+                command.running !== running ||
+                screen() !== alternate
+            ) {
+                throw new ToolError(
+                    'target_changed',
+                    '确认期间终端输入或前台任务已变化，请重新核对',
+                );
+            }
+        };
+    }
+
+    /** 仅清理 MCP 新建的终端，尊重固定标签、分屏父级和已知前台任务。 */
+    private checkCloseTarget(tab: BaseTerminalTabComponent<any>, id: string): void {
+        if (!this.registry.createdByMcp(tab)) {
+            throw new ToolError('not_mcp_tab', '不能关闭用户原有的终端');
+        }
+        for (let node: any = tab; node; node = node.parent) {
+            if (node.pinned || node.effectivelyPinned)
+                throw new ToolError('tab_pinned', '请保留固定标签');
+        }
+        if (this.tabActivity?.current(id)?.concurrent?.length) {
+            throw new ToolError('tab_busy', '该终端仍有其他 MCP 操作');
+        }
+        if (
+            tab.session?.open &&
+            (this.registry.command(tab).running ||
+                this.xtermOf(tab)?.buffer?.active?.type === 'alternate')
+        ) {
+            throw new ToolError('tab_busy', '终端仍有运行中的命令或全屏程序');
+        }
     }
 
     /** 复用 Tabby 原生重连流程，等待新会话打开后再报告成功。 */
-    private async reconnectTab(
-        tabId: string,
-    ): Promise<{ ok: true; status: 'reconnected' | 'already_connected' }> {
+    private async reconnectTab(tabId: string): Promise<void> {
         if (typeof tabId !== 'string' || !tabId.trim()) {
             throw new ToolError('invalid_args', 'tab_id 必须是非空字符串');
         }
@@ -552,7 +859,7 @@ export class ToolsService {
             throw new ToolError('reconnect_in_progress', '该标签页已有 MCP 重连请求正在进行');
         }
         if (tab.session?.open) {
-            return { ok: true, status: 'already_connected' };
+            return;
         }
         if (!tab.frontendIsReady || !tab.frontend) {
             throw new ToolError('tab_not_ready', '请先在 Tabby 中打开该标签页，等待终端就绪');
@@ -561,7 +868,6 @@ export class ToolsService {
             throw new ToolError('client_cancelled', '调用方已断开，未发起重连');
         }
 
-        const audit = { tool: 'reconnect_tab', tabId, tabTitle: tab.customTitle || tab.title };
         this.reconnectingTabs.add(tab);
         try {
             await this.zone.run(() => reconnect.call(tab));
@@ -577,13 +883,10 @@ export class ToolsService {
                 e instanceof ToolError
                     ? e
                     : new ToolError('reconnect_failed', '未能恢复连接，请查看 Tabby 中的连接提示');
-            this.writeAudit({ ...audit, result: 'error', error: error.code });
             throw error;
         } finally {
             this.reconnectingTabs.delete(tab);
         }
-        this.writeAudit({ ...audit, result: 'ok' });
-        return { ok: true, status: 'reconnected' };
     }
 
     /** 单独读取和写入后等待均在返回数据之前重新检查权限。 */
@@ -596,7 +899,7 @@ export class ToolsService {
         if (signal?.aborted) throw new ToolError('client_cancelled', '调用方已断开');
     }
 
-    /** 四种只读操作共用权限和审计。审计只记录目标与状态，不保存选区、搜索词或输出。 */
+    /** 终端读取、搜索和等待共用权限和审计。审计只记录目标与状态，不保存选区、搜索词或输出。 */
     private async observeTerminal(name: string, args: any): Promise<any> {
         const signal = toolCallCtx.getStore()?.signal;
         const check = () => this.checkRead(signal);
@@ -611,7 +914,7 @@ export class ToolsService {
             const frontend = tab.frontend;
             const xterm = this.xtermOf(tab);
             let result: any;
-            const source = name === 'read_selection' ? 'selection' : (args.source ?? 'auto');
+            const source = args.source ?? 'auto';
             if (name === 'read_terminal') {
                 if (
                     ![
@@ -629,7 +932,7 @@ export class ToolsService {
                 if (source === 'incremental' && (typeof args.cursor !== 'string' || !args.cursor))
                     throw new ToolError('invalid_args', 'incremental 需要上次读取的 cursor');
             }
-            if (name === 'read_selection' || (name === 'read_terminal' && source === 'selection')) {
+            if (name === 'read_terminal' && source === 'selection') {
                 if (!tab.frontendIsReady || !frontend?.getSelection) {
                     throw new ToolError('tab_not_ready', '终端前端无法读取选区');
                 }
@@ -893,6 +1196,7 @@ export class ToolsService {
                 ),
             ),
         );
+        check();
         if (this.control.paused) throw new ToolError('paused', '等待回车时服务已暂停');
         if (tab.session !== session) throw new ToolError('session_changed', '等待回车时会话已切换');
         return { enterDetected, timedOut: outcome.status === 'timed_out' };
@@ -900,6 +1204,21 @@ export class ToolsService {
 
     /** 提交前校验等待参数；只有实际发送了回车才开始观察结果。 */
     private async writeTerminal(args: any): Promise<any> {
+        // 白名单和自动回车只在写入权限开启后生效，等待用户确认期间可以撤销授权。
+        const checkWrite = () => {
+            try {
+                requirePermission(this.settings, 'allowWriteTerminal');
+            } catch (error) {
+                this.writeAudit({
+                    tool: 'write_terminal',
+                    tabId: args.tab_id,
+                    result: 'denied',
+                    error: error.code,
+                });
+                throw error;
+            }
+        };
+        checkWrite();
         const tab = this.requireTab(args.tab_id);
         const session = tab.session;
         const tabTitle = tab.customTitle || tab.title || '(untitled)';
@@ -914,17 +1233,7 @@ export class ToolsService {
             throw new ToolError('invalid_args', 'text 必须是字符串');
         }
 
-        if (typeof args.explanation !== 'string' || !args.explanation.trim()) {
-            throw new ToolError(
-                'invalid_args',
-                '缺少 explanation:请用一句话说明为什么要输入这条命令,再重新调用',
-            );
-        }
-        const explanation = args.explanation
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, MAX_EXPLANATION_CHARS);
-
+        const explanation = this.actionExplanation(args.explanation);
         const clean = sanitizeCommandText(args.text);
         if (!clean.text.trim()) {
             throw new ToolError('empty_command', '清洗之后没有可写入的内容');
@@ -992,6 +1301,7 @@ export class ToolsService {
             }
         }
 
+        checkWrite();
         assertNoSubmit(clean.text);
 
         if (this.control.paused) {
@@ -1295,7 +1605,7 @@ export class ToolsService {
         tabType: string,
         command: string,
         explanation: string,
-        check: { reason?: string; detail?: string },
+        check: ApprovalDetails,
         submit: boolean,
         signal?: AbortSignal,
     ): Promise<ConfirmOutcome> {
@@ -1336,7 +1646,7 @@ export class ToolsService {
         tabType: string,
         command: string,
         explanation: string,
-        check: { reason?: string; detail?: string },
+        check: ApprovalDetails,
         submit: boolean,
         signal?: AbortSignal,
     ): Promise<ConfirmOutcome> {
@@ -1347,6 +1657,7 @@ export class ToolsService {
         );
         const inst = modal.componentInstance as ConfirmModalComponent;
         const clock = new FocusCountdown(CONFIRM_TIMEOUT_SEC * 1000);
+        inst.action = check.action;
         inst.command = command;
         inst.submit = submit;
         inst.explanation = explanation;

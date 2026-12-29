@@ -22,6 +22,16 @@ export type NativeTransfer = FileUpload | FileDownload;
 
 /** 只复用已认证会话的 SFTP API，不建立连接，也不持有 SSH 凭据。 */
 export interface SftpSession {
+    /** Tabby 原生 readdir 将 SFTP 的修改时间转换为 Date。 */
+    readdir(remotePath: string): Promise<
+        Array<{
+            name: string;
+            isDirectory: boolean;
+            isSymlink: boolean;
+            size: number;
+            modified: Date;
+        }>
+    >;
     open?(remotePath: string, mode: number): Promise<SftpHandle>;
     stat(remotePath: string): Promise<{ isDirectory: boolean; size: number; mode: number }>;
     upload(remotePath: string, transfer: FileUpload): Promise<void>;

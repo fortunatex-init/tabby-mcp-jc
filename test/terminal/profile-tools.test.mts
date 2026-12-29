@@ -52,17 +52,18 @@ function fixture() {
     };
     const registry = new TabRegistryService(app, host, { run: (f: () => void) => f() });
     const control = { paused: false, record() {} };
+    const settings = { allowListProfiles: true, allowConnectTab: true, allowCloseTab: true };
     const tools = new ToolsService(
         registry,
-        {},
+        { store: { tabbyMcp: settings } },
         { write: (e: any) => audits.push(e) },
         { run: (work: () => void) => work() },
         {},
         control,
     );
     const open = (args: object = {}, signal?: AbortSignal) =>
-        tools.call('open_tab', { profile_id: ssh.id, ...args }, { caller: 'Claude', signal });
-    return { open, tools, registry, app, host, calls, audits, control, ssh };
+        tools.call('connect_tab', { profile_id: ssh.id, ...args }, { caller: 'Claude', signal });
+    return { open, tools, settings, registry, app, host, calls, audits, control, ssh };
 }
 
 test('标签摘要包含分组、连接和输入状态，不暴露连接选项或输入文本', async () => {
@@ -201,4 +202,172 @@ test('原生异常不泄露宿主参数，失败后可继续打开，并发请�
     );
     assert.equal(results[0].tab_id, results[1].tab_id);
     assert.equal(f.calls.length, 1);
+});
+
+test('复用已有用户标签不改变来源，关闭新建分屏只销毁指定终端', async () => {
+    const f = fixture();
+    const existing = await f.open({ profile_id: 'b' });
+    const opened = await f.open();
+    const reused = await f.open();
+    assert.equal(existing.reused, true);
+    assert.equal(reused.reused, true);
+    assert.equal(opened.tab_id, reused.tab_id);
+    const list = await f.tools.call('list_tabs', {});
+    assert.deepEqual(
+        list.tabs.map(t => t.created_by_mcp),
+        [false, true],
+    );
+    const close = (tab_id: string) =>
+        f.tools.call('close_tab', { tab_id, explanation: '清理临时连接' });
+    await assert.rejects(close(existing.tab_id), { code: 'not_mcp_tab' });
+    const target = f.app.tabs[1];
+    const events: string[] = [];
+    Object.assign(target, {
+        parent: { destroy: () => events.push('parent') },
+        canClose: async () => {
+            events.push('host');
+            return true;
+        },
+        destroy: () => {
+            events.push('child');
+            f.registry.unregister(target);
+        },
+    });
+    f.tools.confirm = async (_title, _type, _text, _reason, details) => {
+        events.push(details.action);
+        return { confirmed: true };
+    };
+    assert.deepEqual(await close(opened.tab_id), { ok: true, closed: true });
+    assert.deepEqual(events, ['close_tab', 'host', 'child']);
+    assert.equal(f.registry.get(existing.tab_id), f.app.tabs[0]);
+    assert.equal(f.audits.at(-1).tool, 'close_tab');
+    await assert.rejects(close(opened.tab_id), { code: 'unknown_tab' });
+});
+
+test('关闭时保护固定、忙碌、输入中的终端，原生确认返回后再次检查', async () => {
+    const f = fixture();
+    const { tab_id } = await f.open();
+    const tab = f.app.tabs[1];
+    const close = () => f.tools.call('close_tab', { tab_id, explanation: '临时会话结束' });
+    let destroyed = false;
+    Object.assign(tab, {
+        frontendIsReady: true,
+        session: { open: true },
+        pinned: true,
+        destroy: () => {
+            destroyed = true;
+        },
+    });
+    await assert.rejects(close(), { code: 'tab_pinned' });
+    Object.assign(tab, { pinned: false });
+    f.registry.recordShellMarker(tab, 133, 'C');
+    await assert.rejects(close(), { code: 'tab_busy' });
+    f.registry.recordShellMarker(tab, 133, 'D;0');
+    f.tools.confirm = async () => ({ confirmed: false });
+    await assert.rejects(close(), { code: 'user_declined' });
+    f.tools.confirm = async () => ({ confirmed: true });
+    Object.assign(tab, { canClose: async () => false });
+    await assert.rejects(close(), { code: 'user_declined' });
+    Object.assign(tab, {
+        canClose: async () => {
+            f.registry.recordInput(tab, Buffer.from('abc'), 'user');
+            return true;
+        },
+    });
+    await assert.rejects(close(), { code: 'pending_input' });
+    await assert.rejects(close(), { code: 'pending_input' });
+    assert.equal(destroyed, false);
+});
+
+test('全屏程序和并发传输期间保留临时终端，确认期间切换分屏则中止关闭', async () => {
+    const f = fixture();
+    const { tab_id } = await f.open();
+    const tab = f.app.tabs[1];
+    const active = { type: 'alternate', getLine: () => undefined };
+    Object.assign(tab, {
+        frontendIsReady: true,
+        session: { open: true },
+        frontend: { xterm: { buffer: { active } } },
+    });
+    const close = () => f.tools.call('close_tab', { tab_id, explanation: '清理临时终端' });
+    await assert.rejects(close(), { code: 'tab_busy' });
+    active.type = 'normal';
+    f.tools.tabActivity = {
+        begin: () => () => {},
+        current: () => ({ concurrent: [{ operation: 'write' }] }),
+    };
+    await assert.rejects(close(), { code: 'tab_busy' });
+    f.tools.tabActivity = undefined;
+    f.tools.confirm = async () => {
+        Object.assign(tab, { parent: {} });
+        return { confirmed: true };
+    };
+    await assert.rejects(close(), { code: 'session_changed' });
+    assert.equal(f.registry.get(tab_id), tab);
+});
+
+test('配置查看与连接独立授权，目标二选一，审批期间撤销关闭会保留终端', async () => {
+    const f = fixture();
+    f.settings.allowListProfiles = false;
+    await assert.rejects(f.tools.call('list_profiles', {}), { code: 'profiles_disabled' });
+    for (const args of [
+        {},
+        { tab_id: 'tab-1', profile_id: 'a' },
+        { tab_id: '' },
+        { tab_id: null, profile_id: 'a' },
+    ]) {
+        await assert.rejects(f.tools.call('connect_tab', args), { code: 'invalid_args' });
+    }
+    assert.equal(f.calls.length, 0);
+    const { tab_id } = await f.open();
+    f.settings.allowConnectTab = false;
+    await assert.rejects(f.tools.call('connect_tab', { tab_id }), { code: 'connect_disabled' });
+    await assert.rejects(f.open(), { code: 'connect_disabled' });
+    f.tools.confirm = async () => {
+        f.settings.allowCloseTab = false;
+        return { confirmed: true };
+    };
+    await assert.rejects(f.tools.call('close_tab', { tab_id, explanation: '清理' }), {
+        code: 'close_disabled',
+    });
+    assert.equal(f.registry.get(tab_id), f.app.tabs[1]);
+});
+
+test('连接前撤权不建立新会话，按标签重连超时和认证都保留原 ID', async () => {
+    const f = fixture();
+    const first = f.open();
+    f.settings.allowConnectTab = false;
+    await assert.rejects(first, { code: 'connect_disabled' });
+    assert.equal(f.calls.length, 0);
+    f.settings.allowConnectTab = true;
+    const { tab_id } = await f.open();
+    const tab = f.registry.get(tab_id);
+    const gate = Promise.withResolvers<void>();
+    let starts = 0;
+    Object.assign(tab, {
+        frontendIsReady: true,
+        frontend: {},
+        reconnectOffered: true,
+        activeKIPrompt: 'private',
+        reconnect: async () => {
+            starts++;
+            await gate.promise;
+            tab.session.open = true;
+        },
+    });
+    const connect = () =>
+        f.tools.call('connect_tab', { tab_id, wait_until_connected: true, timeout: 0.01 });
+    const auth = await connect();
+    assert.equal(auth.status, 'auth_required');
+    assert.equal(auth.tab_id, tab_id);
+    assert.equal(starts, 0);
+    tab.activeKIPrompt = null;
+    const timeout = await connect();
+    assert.equal(timeout.status, 'timed_out');
+    assert.equal(timeout.tab_id, tab_id);
+    assert.equal(starts, 1);
+    gate.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((await connect()).status, 'already_connected');
+    assert.equal(starts, 1);
 });

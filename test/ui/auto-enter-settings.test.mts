@@ -19,12 +19,14 @@ const { TabbyMcpConfigTabComponent } = loadService(
 /** 记录每次保存时的实际权限，用可控的决策模拟取消、关闭或确认弹窗。 */
 function settings(initial?: boolean, save: () => Promise<void> = async () => {}) {
     const cfg: {
+        allowWriteTerminal?: boolean;
         allowAutoEnter?: boolean;
         confirmNonWhitelisted?: boolean;
         waitForEnter?: boolean;
-    } = initial === undefined ? {} : { allowAutoEnter: initial };
+    } = { allowWriteTerminal: true, ...(initial === undefined ? {} : { allowAutoEnter: initial }) };
     const saves: boolean[] = [];
     const errors: string[] = [];
+    const messages: string[] = [];
     const prompts: unknown[][] = [];
     const decision = Promise.withResolvers<boolean>();
     const page = new TabbyMcpConfigTabComponent(
@@ -35,20 +37,20 @@ function settings(initial?: boolean, save: () => Promise<void> = async () => {})
                 return save();
             },
         },
-        { error: (message: string) => errors.push(message) },
+        {
+            error: (message: string) => errors.push(message),
+            success: (message: string) => messages.push(message),
+        },
         {
             ask(...args: unknown[]) {
                 prompts.push(args);
                 return decision.promise;
             },
         },
+        { detectChanges() {} },
     );
-    const input = { checked: initial === true };
-    function change(enabled: boolean): Promise<void> {
-        input.checked = enabled;
-        return page.onAutoEnterChange({ target: input });
-    }
-    return { page, input, cfg, saves, errors, prompts, decision, change };
+    const change = (enabled: boolean) => page.selectEnterMode(enabled);
+    return { page, cfg, saves, errors, prompts, decision, change, messages };
 }
 
 test('自动回车默认关闭；旧配置及开关都不会在确认前授予权限', async () => {
@@ -57,24 +59,46 @@ test('自动回车默认关闭；旧配置及开关都不会在确认前授予�
     assert.equal(defaults.allowAutoEnter, false);
     assert.equal(defaults.confirmNonWhitelisted, true);
 
-    const input = template.match(/<input\b[^>]*\bid="cmcp-auto-enter"[^>]*>/)?.[0];
-    assert.match(input ?? '', /\[checked\]="allowAutoEnter"/);
-    assert.match(input ?? '', /\(change\)="onAutoEnterChange\(\$event\)"/);
+    assert.match(
+        template,
+        /id="cmcp-auto-enter"[^>]*\[attr.aria-pressed\]="allowAutoEnter"[^>]*\(click\)="selectEnterMode\(true\)"/,
+    );
     const s = settings();
     const opening = s.change(true);
     await s.change(true);
     assert.equal(s.prompts.length, 1);
-    assert.equal(s.prompts[0][3], true);
+    assert.equal(s.prompts[0][3], 'warning');
     assert.equal(s.page.autoEnterPending, true);
-    assert.equal(s.input.checked, false);
+    assert.equal(s.page.writeHelp, 'config.waitModeHelp');
     assert.equal(s.page.allowAutoEnter, false);
-    assert.deepEqual(s.cfg, {});
+    assert.deepEqual(s.cfg, { allowWriteTerminal: true });
     assert.deepEqual(s.saves, []);
     s.decision.resolve(false);
     await opening;
     assert.equal(s.page.autoEnterPending, false);
-    assert.deepEqual(s.cfg, {});
+    assert.deepEqual(s.cfg, { allowWriteTerminal: true });
     assert.deepEqual(s.saves, []);
+});
+
+test('共用确认弹窗将警告、危险与普通级别分别传给窗口和按钮', async () => {
+    const { ConfirmService } = loadService('src/services/confirm.service.ts', {
+        '../components/modal-style': loadService('src/components/modal-style.ts'),
+    });
+    for (const accent of ['warning', 'danger', 'primary']) {
+        const instance = { accent: '' };
+        const confirm = new ConfirmService(
+            {
+                open(_component: unknown, options: { windowClass: string; centered: boolean }) {
+                    assert.equal(options.windowClass, 'mcp-modal mcp-modal-' + accent);
+                    assert.equal(options.centered, true);
+                    return { componentInstance: instance, result: Promise.resolve(true) };
+                },
+            },
+            { run: (open: () => unknown) => open() },
+        );
+        assert.equal(await confirm.ask('title', 'body', 'ok', accent), true);
+        assert.equal(instance.accent, accent);
+    }
 });
 
 test('同意后仅保存一次，关闭立即收回权限，原有白名单设置保持原值', async () => {
@@ -83,7 +107,11 @@ test('同意后仅保存一次，关闭立即收回权限，原有白名单设�
     const opening = s.change(true);
     s.decision.resolve(true);
     await opening;
-    assert.deepEqual(s.cfg, { allowAutoEnter: true, confirmNonWhitelisted: false });
+    assert.deepEqual(s.cfg, {
+        allowWriteTerminal: true,
+        allowAutoEnter: true,
+        confirmNonWhitelisted: false,
+    });
     assert.deepEqual(s.saves, [true]);
     const closing = s.change(false);
     assert.equal(s.page.allowAutoEnter, false);
@@ -93,26 +121,58 @@ test('同意后仅保存一次，关闭立即收回权限，原有白名单设�
     assert.equal(s.prompts.length, 1);
 });
 
-test('等待回车开关位于自动回车下方，显示条件只取决于自动回车', async () => {
-    const autoEnterLabel = template.indexOf('for="cmcp-auto-enter"');
-    const waitLabel = template.indexOf('for="cmcp-wait"');
-    assert.ok(autoEnterLabel >= 0 && waitLabel > autoEnterLabel);
+test('写入开启后显示两个互斥按钮，当前模式不可取消，重复点击不保存', async () => {
+    assert.match(template, /\*ngIf="cfg.allowReadTerminal === true"[^]*?id="cmcp-max-lines"/);
+    const group = template.split('*ngIf="writeEnabled"')[1].split('</div>')[0];
+    assert.equal(group.match(/<button/g)?.length, 2);
     assert.match(
-        template,
-        /<div class="mcp-cfg-row" \*ngIf="!allowAutoEnter">\s*<div>\s*<label[^>]*for="cmcp-wait"/,
+        group,
+        /id="cmcp-wait"[^>]*\[attr.aria-pressed\]="!allowAutoEnter"[^>]*\(click\)="selectEnterMode\(false\)"/,
     );
-    assert.doesNotMatch(template, /config\.waitNeedsRead/);
+    assert.match(group, /id="cmcp-auto-enter"/);
+    assert.doesNotMatch(group, /checkbox|waitForEnter/);
+    const s = settings(false);
+    await s.change(false);
+    assert.equal(s.page.writeHelp, 'config.waitModeHelp');
+    s.decision.resolve(true);
+    await s.change(true);
+    await s.change(true);
+    assert.equal(s.page.writeHelp, 'config.allowAutoEnterHelp');
+    await s.change(false);
+    assert.equal(s.page.writeHelp, 'config.waitModeHelp');
+    assert.deepEqual(s.saves, [true, false]);
+    assert.deepEqual(s.messages, ['config.autoModeSaved', 'config.waitModeSaved']);
+});
 
+test('关闭并重新开启写入后，不能使用旧弹窗授权', async () => {
+    const s = settings(false);
+    const opening = s.change(true);
+    await s.page.changePermission('allowWriteTerminal', { target: { checked: false } });
+    await s.page.changePermission('allowWriteTerminal', { target: { checked: true } });
+    s.decision.resolve(true);
+    await opening;
+    assert.equal(s.cfg.allowAutoEnter, false);
+    assert.deepEqual(s.messages, []);
+});
+
+test('关闭写入后拒绝旧确认和隐藏控件事件，再次开启保留原偏好', async () => {
     const s = settings(false);
     s.cfg.waitForEnter = true;
     const opening = s.change(true);
+    await s.page.changePermission('allowWriteTerminal', { target: { checked: false } });
     s.decision.resolve(true);
     await opening;
-    assert.equal(s.page.allowAutoEnter, true);
+    assert.equal(s.page.writeEnabled, false);
+    assert.equal(s.cfg.allowAutoEnter, false);
+    await s.change(true);
+    assert.equal(s.prompts.length, 1);
     assert.equal(s.cfg.waitForEnter, true);
-    await s.change(false);
-    assert.equal(s.page.allowAutoEnter, false);
-    assert.equal(s.cfg.waitForEnter, true);
+    const saved = settings(true);
+    await saved.page.changePermission('allowWriteTerminal', { target: { checked: false } });
+    assert.equal(saved.page.allowAutoEnter, false);
+    assert.equal(saved.cfg.allowAutoEnter, true);
+    await saved.page.changePermission('allowWriteTerminal', { target: { checked: true } });
+    assert.equal(saved.page.allowAutoEnter, true);
 });
 
 test('模型权限页保留终端与文件传输分组，不重复展示客户端监听范围', () => {
@@ -167,5 +227,31 @@ test('中英文提示均区分同意填入与同意立即按回车', () => {
         assert.match(MESSAGES['confirm.submitPromise'][lang], /立即|immediately/);
         assert.match(MESSAGES['confirm.submitWrite'][lang], enter);
         assert.doesNotMatch(MESSAGES['confirm.write'][lang], enter);
+    }
+});
+
+test('新增权限逐项默认关闭，全部绑定开关且提供中英文说明，保存失败撤销开启', async () => {
+    const { TabbyMcpConfigProvider } = loadService('src/services/config.ts');
+    const { MODEL_PERMISSIONS } = loadService('src/core/model-permissions.ts');
+    const defaults = new TabbyMcpConfigProvider().defaults.tabbyMcp;
+    assert.equal(Object.keys(MODEL_PERMISSIONS).length, 8);
+    for (const key of Object.keys(MODEL_PERMISSIONS)) {
+        assert.equal(defaults[key], false, key);
+        assert.ok(template.includes("'" + key + "'"), key);
+        for (const lang of ['zh', 'en']) {
+            assert.ok(MESSAGES['config.' + key][lang]);
+            assert.ok(MESSAGES['config.' + key + 'Help'][lang]);
+        }
+        const s = settings(true);
+        await s.page.changePermission(key, { target: { checked: true } });
+        assert.equal(s.cfg[key], true);
+        assert.equal(s.cfg.allowAutoEnter, true);
+        s.page.config.save = async () => {
+            throw new Error('test failure');
+        };
+        const input = { checked: true };
+        await s.page.changePermission(key, { target: input });
+        assert.equal(s.cfg[key], false);
+        assert.equal(input.checked, false);
     }
 });

@@ -576,7 +576,7 @@ export class TabbyMcpAuditTabComponent implements OnDestroy {
                 t('audit.clearTitle'),
                 t('audit.clearBody', { n: this.totalUnfiltered }),
                 t('audit.clear'),
-                true,
+                'danger',
             );
             if (!ok || this.destroyed) return;
             this.audit.clear();

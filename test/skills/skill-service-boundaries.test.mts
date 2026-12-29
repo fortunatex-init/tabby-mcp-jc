@@ -31,6 +31,7 @@ function fixture() {
         },
         cancelWaits$: new Subject<void>(),
     };
+    const settings = { allowSaveSkill: true };
     const service = new SkillService(
         { run: fn => fn() },
         {
@@ -52,8 +53,10 @@ function fixture() {
         },
         { error: message => assert.fail(`Unexpected toast: ${message}`) },
         control,
+        { store: { tabbyMcp: settings } },
     );
     return {
+        settings,
         stateDir,
         pauseFlag,
         refs,
@@ -169,6 +172,23 @@ test('保存响应保留本次提交的revision，即使随后被其它窗口更
         assert.equal(latest.content, '# Other window');
         assert.equal(response.revision, committedHash);
         assert.notEqual(response.revision, latest.hash);
+    } finally {
+        await f.close();
+    }
+});
+
+test('批准前关闭保存权限，拒绝落盘且不影响手动编辑入口', async () => {
+    const f = fixture();
+    try {
+        const request = f.request('private.md');
+        await until(() => f.refs.length === 1);
+        f.settings.allowSaveSkill = false;
+        f.refs[0].close(true);
+        await assert.rejects(request, { code: 'skill_save_disabled' });
+        assert.equal(await f.service.store.stat('private.md'), null);
+        await assert.rejects(f.request('next.md'), { code: 'skill_save_disabled' });
+        assert.equal(f.refs.length, 1);
+        assert.equal((await f.service.read('SKILL.md')).content, '# Base');
     } finally {
         await f.close();
     }

@@ -61,93 +61,64 @@ export const MCP_UI_STYLES = `
         color: var(--bs-danger);
     }
 
+    /* 宿主挂载在 body 下。提示透传鼠标事件，避免挡住标签和弹窗操作。 */
     .mcp-toast-stack {
         position: fixed;
-        right: 24px;
-        bottom: 24px;
-        left: auto;
-        top: auto;
-        transform: none;
+        top: clamp(72px, 12vh, 120px);
+        left: 50%;
+        transform: translateX(-50%);
         z-index: 1090;
-        width: min(400px, calc(100vw - 40px));
+        width: min(520px, calc(100vw - 32px));
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        align-items: center;
+        gap: 8px;
         pointer-events: none;
     }
-    .mcp-toast-stack .toast {
-        pointer-events: auto;
-        width: 100%;
-        max-width: none;
-        margin: 0;
-        background: var(--bs-body-bg);
-        color: var(--bs-body-color);
-        border: 1px solid rgba(127, 127, 127, 0.35);
-        border-left: 3px solid var(--mcp-toast-accent);
-        border-radius: 10px;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
-        overflow: hidden;
-    }
-    .mcp-toast-stack .toast.mcp-toast-info {
-        --mcp-toast-accent: var(--bs-info);
-    }
-    .mcp-toast-stack .toast.mcp-toast-success {
-        --mcp-toast-accent: var(--bs-success);
-    }
-    .mcp-toast-stack .toast.mcp-toast-error,
-    .mcp-toast-stack .toast.mcp-toast-danger {
-        --mcp-toast-accent: var(--bs-danger);
-    }
-    .mcp-toast-stack .toast.mcp-toast-warning {
-        --mcp-toast-accent: var(--bs-warning);
-    }
-    .mcp-toast-stack .toast-header {
-        background: transparent;
-        color: var(--mcp-toast-accent);
-        border-bottom: 0;
-        padding: 10px 14px 0;
-        font-weight: 600;
-    }
-    .mcp-toast-stack .toast-header .btn-close {
-        display: inline-block;
-        margin-left: auto;
-        box-sizing: content-box;
-        width: 0.6em;
-        height: 0.6em;
-        padding: 0.25em;
-        color: var(--bs-body-color);
-        background: transparent
-            url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23ccc'%3e%3cpath d='M.293.293a1 1 0 011.414 0L8 6.586 14.293.293a1 1 0 111.414 1.414L9.414 8l6.293 6.293a1 1 0 01-1.414 1.414L8 9.414l-6.293 6.293a1 1 0 01-1.414-1.414L6.586 8 .293 1.707a1 1 0 010-1.414z'/%3e%3c/svg%3e")
-            center/0.6em auto no-repeat;
-        border: 0;
-        border-radius: 0.25rem;
-        opacity: 0.75;
-        cursor: pointer;
-    }
-    .mcp-toast-stack .toast-header .btn-close:hover {
-        opacity: 1;
-    }
-    .mcp-toast-stack .toast-body {
+    .mcp-toast-stack .mcp-message {
         display: flex;
         align-items: flex-start;
-        gap: 10px;
-        padding: 10px 14px;
+        gap: 9px;
+        max-width: 100%;
+        box-sizing: border-box;
+        padding: 8px 16px;
         line-height: 1.5;
-        cursor: pointer;
+        font-size: 13px;
+        background: var(--bs-body-bg);
+        background: color-mix(in srgb, var(--mcp-toast-accent) 10%, var(--bs-body-bg));
+        color: color-mix(in srgb, var(--mcp-toast-accent) 44%, var(--bs-body-color));
+        border: 1px solid color-mix(in srgb, var(--mcp-toast-accent) 35%, var(--bs-body-bg));
+        border-radius: 9px;
+        box-shadow: 0 5px 16px rgba(0, 0, 0, .2);
     }
-    .mcp-toast-stack .toast-body > i {
-        margin-top: 2px;
+    .mcp-toast-stack .mcp-toast-info { --mcp-toast-accent: var(--bs-info); }
+    .mcp-toast-stack .mcp-toast-success { --mcp-toast-accent: var(--bs-success); }
+    .mcp-toast-stack .mcp-toast-error,
+    .mcp-toast-stack .mcp-toast-danger { --mcp-toast-accent: var(--bs-danger); }
+    .mcp-toast-stack .mcp-toast-warning { --mcp-toast-accent: var(--bs-warning); }
+    .mcp-toast-stack .mcp-message svg {
         color: var(--mcp-toast-accent);
-        font-size: 1.1rem;
-        flex: 0 0 auto;
+        flex: none;
+        width: 17px;
+        height: 17px;
+        margin-top: 1px;
     }
-    .mcp-toast-stack .toast-header .mcp-toast-tone-icon {
-        color: var(--mcp-toast-accent);
-        margin-right: 8px;
-    }
-    .mcp-toast-stack .toast-body > span {
+    .mcp-toast-stack .mcp-message span {
         min-width: 0;
         overflow-wrap: anywhere;
+        white-space: pre-line;
+    }
+    .mcp-toast-stack .mcp-message strong {
+        margin-inline-end: 8px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        .mcp-toast-stack .mcp-message {
+            animation: mcp-message-in 150ms ease-out;
+        }
+    }
+    @keyframes mcp-message-in {
+        from { transform: translateY(-6px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
     }
 
     .btn-ghost {
@@ -167,18 +138,26 @@ export const MCP_UI_STYLES = `
         box-shadow: 0 0 0 0.2rem rgba(13, 110, 253, 0.35);
     }
 
-    /* 状态面板固定使用蓝靛配色，亮色和暗色宿主主题中保持相同的状态对比度。 */
+    /* 极光仅在状态面板内绘制，CSS 动画不触发 Angular 逐帧变更检测。 */
     .mcp-hero {
         container: mcp-status-panel / inline-size;
-        display: grid;
-        gap: 10px;
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
         min-width: 0;
-        padding: 11px;
-        margin-bottom: 12px;
-        border: 1px solid #496699;
-        border-radius: var(--mcp-panel-radius, 10px);
-        background: linear-gradient(115deg, #141b30, #11182a 65%);
-        color: #f2f5fc;
+        margin-bottom: 0;
+        border-radius: 17px;
+        background:
+            radial-gradient(ellipse at 9% -14%, #064c52, transparent 45%),
+            radial-gradient(ellipse at 90% 30%, #272453, transparent 50%), #060f20;
+        box-shadow: inset 0 0 0 1px #80ffe735, inset 0 1px 0 #c4fff249, 0 9px 23px -7px #0005;
+        color: #f3f5f7;
+        --mcp-wave-period: 6s;
+        --mcp-spark-period: 3.5s;
+    }
+    .mcp-hero[data-motion='starting'] {
+        --mcp-wave-period: 1.6s;
+        --mcp-spark-period: 1s;
     }
     .mcp-hero-header,
     .mcp-hero-title,
@@ -188,79 +167,162 @@ export const MCP_UI_STYLES = `
         flex-wrap: wrap;
     }
     .mcp-hero-header {
+        position: relative;
         justify-content: space-between;
-        gap: 8px 12px;
-        padding: 0 2px 0 5px;
+        gap: 10px 12px;
+        padding: 16px 19px 15px;
+    }
+    .mcp-aurora {
+        position: absolute;
+        z-index: -1;
+        pointer-events: none;
+        inset: 0 0 0 18%;
+        width: 82%;
+        height: 100%;
+        background:
+            radial-gradient(ellipse at 30% 45%, #00bfdb58, transparent 46%),
+            radial-gradient(ellipse at 70% 55%, #444afb66, transparent 52%),
+            radial-gradient(circle, #bffeff50 .7px, transparent 1px) 0 0 / 43px 31px,
+            radial-gradient(circle, #e1fbff77 .8px, transparent 1px) 0 0 / 67px 23px;
+        mask-image: linear-gradient(90deg, transparent max(0px, 220px - 18cqw), black 34%, black 65%, transparent);
+        transition: opacity .35s;
+    }
+    .mcp-wave {
+        transform-origin: center;
+        animation: mcp-drift var(--mcp-wave-period) ease-in-out infinite alternate;
+    }
+    .mcp-echo {
+        opacity: .76;
+        animation-direction: alternate-reverse;
+    }
+    .mcp-sparks {
+        stroke: #e1ffff;
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-dasharray: .7 99.3;
+        filter: drop-shadow(0 0 3px #68ffff) drop-shadow(0 0 5px #45cfff);
+        animation: mcp-stream var(--mcp-spark-period) linear infinite;
+    }
+    .mcp-echo .mcp-sparks {
+        animation-delay: -1.45s;
+    }
+    @keyframes mcp-drift {
+        from { transform: translate(-5%, -4%) scale(1.13, .78); }
+        to { transform: translate(6%, 6%) scale(1.13, 1.12); }
+    }
+    @keyframes mcp-stream {
+        to { stroke-dashoffset: -100; }
+    }
+    .mcp-stack {
+        width: 39px;
+        height: 39px;
+        filter: drop-shadow(0 3px 9px #22ffcc63);
+    }
+    .mcp-hero[data-motion='idle'] .mcp-aurora {
+        opacity: .28;
+    }
+    .mcp-hero[data-motion='idle'] .mcp-stack {
+        filter: grayscale(.85);
+    }
+    .mcp-hero[data-motion='idle'] :is(.mcp-wave, .mcp-sparks) {
+        animation-play-state: paused;
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .mcp-hero :is(.mcp-wave, .mcp-sparks, .fa-spin) {
+            animation: none;
+        }
     }
     .mcp-hero-title {
-        gap: 8px 11px;
+        gap: 10px;
         min-width: 0;
     }
     .mcp-hero-title h2 {
         margin: 0;
         color: inherit;
-        font-size: 18px;
-        font-weight: 700;
-        line-height: 1.25;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 1.3;
     }
     .mcp-ver {
-        padding: 2px 9px;
-        border: 1px solid #465671;
-        border-radius: 999px;
-        color: #c6cee1;
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 17px;
+        padding: 1px 7px;
+        border-radius: 6px;
+        color: #99faec;
+        background: #0e363fef;
+        box-shadow: inset 0 0 0 1px #76ffee40;
+        font: 12px/18px 'Cascadia Mono', Consolas, monospace;
     }
     .mcp-hero-actions {
-        gap: 6px;
+        gap: 8px;
         margin-inline-start: auto;
     }
     .mcp-panel-btn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        min-height: 32px;
-        padding: 4px 10px;
-        border: 1px solid #779fe7;
-        border-radius: 6px;
-        background: #253a5b;
-        color: #bfd7ff;
+        gap: 7px;
+        min-height: 33px;
+        padding: 4px 12px;
+        border: none;
+        border-radius: 8px;
+        background: #091930ee;
+        box-shadow: inset 0 0 0 1px #c5f6ff45;
+        color: #f1f3ff;
         cursor: pointer;
         font: inherit;
-        font-size: 14px;
-        font-weight: 650;
+        font-size: 13px;
+        font-weight: 500;
         line-height: 18px;
+        transition: filter .2s, transform .2s;
     }
-    .mcp-panel-btn:hover:not(:disabled) {
-        background: #304a70;
+    .mcp-panel-btn svg {
+        width: 16px;
+        height: 16px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
     }
     .mcp-panel-btn.secondary {
-        background: #202c41;
-        color: #d4e5ff;
-        border-color: #526683;
+        background: linear-gradient(112deg, #bbffef, #60ffdc 45%, #65dbff);
+        box-shadow: inset 0 1px 1px #ffffffac, 0 3px 19px #34ffdf32;
+        color: #052039;
+        font-weight: 600;
     }
-    .mcp-panel-btn.secondary:hover:not(:disabled) {
-        background: #2c3950;
+    .mcp-panel-btn:hover:not(:disabled) {
+        filter: brightness(1.2);
+        transform: translateY(-1px);
     }
     .mcp-panel-btn:disabled {
-        opacity: 0.6;
+        opacity: .7;
         cursor: default;
+    }
+    .mcp-hero button:focus-visible {
+        outline: 2px solid #aed2ff;
+        outline-offset: 2px;
     }
     .mcp-lanes {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.96fr);
+        grid-template-columns: 35% minmax(0, 1fr);
         gap: 10px;
+        padding: 0 14px 14px;
     }
     .mcp-lane {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 8px;
         min-width: 0;
-        padding: 9px 10px 10px 14px;
-        border: 1px solid #4a5b7a;
-        border-radius: 9px;
-        background: linear-gradient(115deg, #1e2738, #1c2536);
+        padding: 14px 16px;
+        border: 1px solid #6affdb38;
+        border-radius: 11px;
+        background: linear-gradient(120deg, #0e343df2, #071a29dc);
+        box-shadow: inset 0 1px #ffffff0f;
+        --mcp-lane-icon: #60ffdc;
+    }
+    .mcp-lane + .mcp-lane {
+        border-color: #82c3ff40;
+        background: linear-gradient(120deg, #122945e8, #131c38ed);
+        --mcp-lane-icon: #77cbff;
     }
     .mcp-lane-head {
         display: flex;
@@ -272,111 +334,104 @@ export const MCP_UI_STYLES = `
     .mcp-lane-h {
         display: flex;
         align-items: center;
-        gap: 10px;
+        gap: 9px;
         margin: 0;
-        color: #f0f3fb;
+        color: inherit;
         font-size: 14px;
-        font-weight: 650;
-        line-height: 18px;
+        font-weight: 600;
+        line-height: 20px;
     }
-    .mcp-lane-h i {
-        width: 19px;
-        color: #c6cede;
-        font-size: 16px;
-        text-align: center;
+    .mcp-lane-h svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: var(--mcp-lane-icon);
+        stroke-width: 1.75;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        filter: drop-shadow(0 0 6px color-mix(in srgb, var(--mcp-lane-icon) 40%, transparent));
     }
     .mcp-lane-body {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        gap: 5px 6px;
+        gap: 4px 12px;
         min-width: 0;
+        padding-inline-start: 31px;
     }
     .mcp-lane-status {
         display: inline-flex;
         align-items: center;
-        gap: 6px;
-        padding: 2px 7px;
-        background: #ffffff0d;
-        border-radius: 5px;
+        gap: 7px;
         color: #aab6cb;
         font-size: 12px;
-        font-weight: 650;
-        line-height: 18px;
+        font-weight: 500;
+        line-height: 20px;
         white-space: nowrap;
     }
     .mcp-lane-status::before {
         content: '';
-        width: 7px;
-        height: 7px;
+        width: 6px;
+        height: 6px;
         border-radius: 50%;
         background: currentColor;
+        box-shadow: 0 0 8px currentColor, 0 0 0 3px color-mix(in srgb, currentColor 11%, transparent);
     }
-    .mcp-lane-status[data-state='running'] {
-        background: #193b35;
-        color: #83e8b6;
-    }
-    .mcp-lane-status[data-state='starting'],
-    .mcp-lane-status[data-state='paused'] {
-        background: #3b3023;
-        color: #f5ca76;
-    }
-    .mcp-lane-status[data-state='error'] {
-        color: #ff959d;
-    }
+    .mcp-lane-status[data-state='running'] { color: #54f4b4; }
+    .mcp-lane-status[data-state='starting'] { color: #8edfff; }
+    .mcp-lane-status[data-state='paused'] { color: #f5ca76; }
+    .mcp-lane-status[data-state='error'] { color: #ff959d; }
     .mcp-chip {
         display: inline-flex;
-        align-items: center;
+        align-items: baseline;
         gap: 7px;
         min-width: 0;
         max-width: 100%;
-        padding: 3px 9px;
-        border: 1px solid #536079;
-        border-radius: 999px;
-        background: rgba(255, 255, 255, 0.035);
-        color: #bdc5d6;
-        font-size: 12px;
-        line-height: 18px;
-    }
-    /* 文字标签和数值共用中西文字体与基线，避免代码字体的字面高度使数字显得下沉。 */
-    .mcp-chip:not(.lan) {
-        align-items: baseline;
-        font-family: 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
-        font-size: 13px;
+        color: #a5bdd1;
+        font: 13px/20px 'Microsoft YaHei UI', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
     }
     .mcp-chip b {
         color: #eef2fb;
-        font: inherit;
         font-weight: 600;
         font-variant-numeric: tabular-nums;
     }
-    .mcp-chip.idle {
-        opacity: 0.78;
+    .mcp-chip.idle { opacity: .78; }
+    .mcp-chip.mcp-port-edit {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
     }
+    .mcp-port-edit svg {
+        width: 14px;
+        height: 14px;
+        align-self: center;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linejoin: round;
+    }
+    .mcp-port-edit:is(:hover, :focus-visible) { color: #83e3ff; }
     .mcp-address code {
         min-width: 0;
-        color: #77b6ff;
-        font: inherit;
+        color: #8edfff;
+        font: 13px/20px 'Cascadia Mono', Consolas, monospace;
         overflow-wrap: anywhere;
+        white-space: normal;
         user-select: text;
     }
     .mcp-chip.lan,
     .mcp-pause-bar {
         border: 1px solid #82704c;
+        border-radius: 6px;
         background: #352f26;
         color: #f4cf82;
+        padding: 1px 7px;
     }
     .mcp-pause-bar {
-        display: flex;
-        align-items: baseline;
-        flex-wrap: wrap;
-        gap: 3px 10px;
+        margin: 0 14px 10px;
         padding: 6px 10px;
-        border-radius: 6px;
         font-size: 13px;
-    }
-    .mcp-hero.paused {
-        border-color: #a58b56;
     }
     .mcp-lane .lane-msg {
         color: #c5cfe1;
@@ -384,13 +439,25 @@ export const MCP_UI_STYLES = `
         line-height: 1.4;
         overflow-wrap: anywhere;
     }
-    .mcp-hero button:focus-visible {
-        outline: 2px solid #aed2ff;
-        outline-offset: 2px;
+    @container mcp-status-panel (min-width: 700px) {
+        .mcp-address {
+            border-inline-start: 1px solid #95c7ff47;
+            padding-inline-start: 12px;
+        }
+    }
+    @container mcp-status-panel (max-width: 699px) {
+        .mcp-lane-body { padding-inline-start: 0; }
     }
     @container mcp-status-panel (max-width: 620px) {
-        .mcp-lanes {
-            grid-template-columns: minmax(0, 1fr);
+        .mcp-lanes { grid-template-columns: minmax(0, 1fr); }
+        .mcp-hero-actions { flex: 1 1 100%; }
+        .mcp-panel-btn { flex: 1; padding-inline: 5px; }
+        .mcp-aurora {
+            left: 40%;
+            width: 60%;
+            mask-image: linear-gradient(90deg, transparent, black 65%, transparent),
+                linear-gradient(transparent 25%, black 52%, transparent);
+            mask-composite: intersect;
         }
     }
 
@@ -561,21 +628,23 @@ export const MCP_UI_STYLES = `
         opacity: 0.78;
         margin-top: 4px;
     }
-    .mcp-cfg-read-row {
+    .mcp-cfg-inline-row {
         display: flex;
         flex-wrap: wrap;
         justify-content: space-between;
     }
-    .mcp-cfg-read-description {
+    .mcp-cfg-description {
         flex: 1 1 14rem;
         min-width: 0;
     }
-    .mcp-cfg-read-controls {
+    .mcp-cfg-controls {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
-        column-gap: 6px;
-        row-gap: 4px;
+        margin-inline-start: auto;
+        justify-content: flex-end;
+        gap: 8px 18px;
+        font-size: 13px;
     }
     .mcp-cfg-read-limit {
         width: 5rem;
@@ -677,10 +746,69 @@ export const MCP_UI_STYLES = `
     .mcp-client-card {
         margin-bottom: var(--mcp-space-16, 16px);
     }
-    .mcp-settings .mcp-settings-nav {
+    .mcp-settings .mcp-nav-row {
+        container: mcp-navigation / inline-size;
+        display: flex;
+        align-items: stretch;
+        min-height: 48px;
+        gap: 12px;
         margin-bottom: var(--mcp-space-16, 16px);
         border-bottom: 1px solid color-mix(in srgb, var(--bs-body-color) 18%, transparent);
+    }
+    .mcp-settings .mcp-settings-nav {
+        flex: 1;
+        min-width: 0;
+        margin-bottom: 0;
+        border-bottom: 0;
         row-gap: 2px;
+    }
+    .mcp-settings-nav .nav-link {
+        height: 100%;
+        padding-block: 6px;
+    }
+    .mcp-settings .mcp-github-star {
+        align-self: center;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        gap: 6px;
+        min-height: 29px;
+        padding: 3px 10px;
+        margin-block: 3px;
+        color: var(--bs-body-color);
+        font-size: 0.8125rem;
+        font-weight: 500;
+        white-space: nowrap;
+        border-radius: 7px;
+        border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+        background: color-mix(in srgb, currentColor 5%, transparent);
+    }
+    .mcp-github-star svg {
+        width: 16px;
+        height: 16px;
+        color: color-mix(in srgb, #ffce63 85%, var(--bs-body-color));
+        stroke: currentColor;
+        stroke-width: 1.75;
+        stroke-linejoin: round;
+        fill: transparent;
+        transition: fill 150ms ease, filter 150ms ease;
+    }
+    .mcp-github-star:is(:hover, :focus-visible) {
+        border-color: #e4ad43a6;
+        background: #e4ad4317;
+    }
+    .mcp-github-star:is(:hover, :focus-visible) svg {
+        fill: currentColor;
+        filter: drop-shadow(0 0 4px #ffcd6059);
+    }
+    @container mcp-navigation (max-width: 510px) {
+        .mcp-settings .mcp-github-star {
+            padding-inline: 7px;
+        }
+        .mcp-github-star span {
+            display: none;
+        }
     }
     .mcp-settings-nav .nav-link.active {
         border-bottom-color: var(--bs-primary);
@@ -739,7 +867,6 @@ export const MCP_UI_STYLES = `
     }
 
     .mcp-settings :focus-visible,
-    .mcp-toast-stack :focus-visible,
     .mcp-modal :focus-visible {
         outline: 2px solid var(--bs-primary);
         outline-offset: 2px;
@@ -751,7 +878,6 @@ export const MCP_UI_STYLES = `
     .mcp-settings .form-select,
     .mcp-settings .mcp-client-card,
     .mcp-settings .mcp-cfg-row,
-    .mcp-toast-stack .toast,
     .mcp-modal .btn {
         transition:
             background-color 150ms ease,
@@ -794,59 +920,7 @@ export const MCP_UI_STYLES = `
         opacity: 0.78;
     }
 
-    .mcp-kv {
-        display: grid;
-        grid-template-columns: 48px 1fr auto;
-        gap: 8px;
-        align-items: center;
-        padding: 8px 10px;
-        border: 1px solid rgba(127, 127, 127, 0.22);
-        border-radius: 8px;
-        background: rgba(127, 127, 127, 0.06);
-        margin-bottom: 8px;
-    }
-    .mcp-kv.mcp-kv-tail {
-        margin-bottom: 12px;
-    }
-    .mcp-kv .k {
-        font-size: 12px;
-        opacity: 0.72;
-    }
-    .mcp-kv .v,
-    .mcp-kv .v.mono {
-        font-size: 12.5px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        min-width: 0;
-        font-family: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    }
-    .mcp-kv .ico {
-        width: 28px;
-        height: 28px;
-        border-radius: 6px;
-        border: 1px solid rgba(127, 127, 127, 0.3);
-        background: transparent;
-        color: var(--bs-body-color);
-        opacity: 0.75;
-        display: grid;
-        place-items: center;
-        cursor: pointer;
-        padding: 0;
-    }
-    .mcp-kv .ico:hover:not(:disabled) {
-        background: rgba(127, 127, 127, 0.12);
-        color: var(--bs-body-color);
-        opacity: 1;
-    }
-    .mcp-kv .ico:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-    }
-    .mcp-prompt-preview {
-        max-height: 280px;
-        overflow: auto;
-    }
+
     .mcp-reset-details {
         margin-top: 6px;
     }

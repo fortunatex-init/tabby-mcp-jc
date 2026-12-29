@@ -1,10 +1,11 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.7.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.8.0-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
+[![View Tabby MCP on Glama](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
 
 **English** · [简体中文](README.zh-CN.md) · [Quick start](#install-and-connect) · [Examples](#example-prompts) · [Permissions](#terminal-and-file-permissions) · [MCP tools](#mcp-tools) · [Development](#development)
 
@@ -55,7 +56,7 @@ The same control is available in the service panel and the toolbar submenu.
 | Claude Desktop | Claude launches the bundled Rust bridge over stdio. It reads the local port and token and connects to Tabby's HTTP listener. No separate Node.js or Rust installation is needed. |
 | Codex | Streamable HTTP. **Connect** writes the URL and Bearer header to the Codex TOML configuration. |
 | Grok Build (formerly Cursor) | Streamable HTTP. **Connect** writes the URL and Bearer header to `~/.cursor/mcp.json`, the global path retained in the [official MCP documentation](https://docs.grok.com/build/agents-window/mcp). |
-| Other clients | Open **Clients → Other**, select a local, LAN or existing HTTPS tunnel address, and use **Copy setup instructions with Token**. The copied instructions include the token. Share them only with the intended client. |
+| Other clients | In **Clients → Other**, check the listener scope at the top and choose a URL the client can reach. The preview omits the token. Use **Copy setup instructions with Token** and paste only into a trusted assistant in the target client to merge settings, reconnect and verify with `list_tabs`. |
 
 A filled circle means the local client is configured. An empty circle means it can be connected. **Other** uses a
 diamond to show whether the HTTP endpoint is available. The count above the clients shows how many of the three local
@@ -75,8 +76,13 @@ restart or to refresh the tool list.
 <summary>Network, Bearer tokens and HTTP sessions</summary>
 
 The HTTP listener runs inside Tabby and binds to `127.0.0.1` by default. The usual URL is `http://127.0.0.1:18765/mcp`.
-Use the address shown in settings if the port is occupied. Windows using the same configuration share one listener.
-In **Clients → Network and credentials**, choose **Local only** or **LAN** and view, copy, or reset the shared Bearer token.
+At startup, Tabby tries nearby ports if the default port is busy. Windows using the same configuration share one listener.
+
+Click the pencil beside the HTTP port or go to **Clients → Other → Network and credentials**. Enter a port from 1 to 65535 and click **Apply**. The reset button fills in 18765. If the new port is unavailable, the current listener stays active. A valid `TABBY_MCP_HTTP_PORT` environment variable takes precedence over this setting.
+
+After a switch, you can back up and update matching Codex and Grok Build entries. Update other HTTP clients manually and reconnect. The Bearer token stays the same.
+
+In **Clients → Other → Network and credentials**, choose **Local only** or **LAN** and view, copy, or reset the shared Bearer token.
 Changing the scope restarts the HTTP listener. Local clients still use `127.0.0.1`. **Restart MCP** restarts the current window’s MCP pipe and
 refreshes its HTTP service. Loading an upgraded plugin requires restarting Tabby itself.
 
@@ -90,7 +96,22 @@ HTTP 404 and requires a new handshake. The audit log shows the client name decla
 
 ### Terminal and file permissions
 
-In **Settings → Model permissions**, terminal reading, waiting for Enter, automatic Enter, uploads and downloads are all off by default. Each setting applies to **all tabs**. The default read limit is 200 lines per call. Tabby stores these settings under `tabbyMcp` in `config.yaml`.
+In **Settings → Model permissions**, the eight permissions below default to off. Upgrades keep existing settings for reading terminals, automatic Enter, uploads and downloads. Each setting applies to **all tabs**. The default read limit is 200 lines per call. Tabby stores these settings under `tabbyMcp` in `config.yaml`.
+
+| New permission | Tool | Field in `list_tabs.permissions` | Denial code |
+| --- | --- | --- | --- |
+| Write to terminals | `write_terminal` | `allow_write_terminal` | `write_disabled` |
+| Send terminal keys | `send_keys` | `allow_send_keys` | `send_keys_disabled` |
+| List saved profiles | `list_profiles` | `allow_list_profiles` | `profiles_disabled` |
+| Open or reconnect terminals | `connect_tab` | `allow_connect_tab` | `connect_disabled` |
+| Close temporary terminals | `close_tab` | `allow_close_tab` | `close_disabled` |
+| Browse remote directories | `list_files` | `allow_list_files` | `list_files_disabled` |
+| Read shared skills | `list_skills`, `read_skill` | `allow_read_skills` | `skill_read_disabled` |
+| Save shared skills | `save_skill` | `allow_save_skill` | `skill_save_disabled` |
+
+Turning off terminal writing blocks all command input, including whitelisted commands and automatic Enter. A known ID can be used to connect without listing profiles. When shared reading is off, `read_skill` for `SKILL.md` returns the bundled guide (`builtin: true`) without user edits or a revision. `list_tabs` remains available for open tabs and permissions.
+
+**Migration**  Use `connect_tab` in place of `open_tab` and `reconnect_tab`. For `read_selection`, call `read_terminal` with `source: "selection"`. Refresh the client tool list and update scripts using the old names.
 
 <details>
 <summary>How typing, waiting and automatic Enter work</summary>
@@ -98,11 +119,11 @@ In **Settings → Model permissions**, terminal reading, waiting for Enter, auto
 ![Read terminal output enabled with automatic Enter off](docs/screenshots/v0.7.2/en/permissions.png)
 
 When `submit` is omitted or `false`, `write_terminal` types the command for review. If waiting for Enter is enabled, the
-agent can call `await_enter` until you press Enter. Turn on **Allow the model to press Enter** (`allowAutoEnter`) and
+agent can call `await_enter` until you press Enter. Turn on **Auto Enter** (`allowAutoEnter`) and
 confirm in the dialog to let the agent request `submit: true` in the same write. If the permission is off when the
 command is written, `write_terminal` types it for you to submit manually. Every successful write returns
 `auto_enter_allowed` with the permission at write time and `submitted` to indicate whether Enter was sent.
-The **Wait for you to press Enter** switch appears when automatic Enter is off.
+Enable **Read terminal output** to set the line limit in the same row. Enable **Write to terminals** to choose **Wait for Enter** or **Auto Enter** in that row. Upgrades keep Auto Enter if previously authorized and otherwise select Wait for Enter. Only Wait for Enter allows the agent to wait with `await_enter`. Turning writing off hides and disables both options while preserving your choice.
 
 Agent instructions ask for one short command when possible and at most three per write. Each pipeline stage and each
 command inside an inline shell script counts separately.
@@ -164,6 +185,23 @@ On Windows, all connected agents share `%APPDATA%\tabby\tabby-mcp-jc\skills`. Th
 pinned to the top of the tree and protected from deletion. Agents read it at `SKILL.md`. Open the guide to edit its
 content. Right-click its tree entry and choose **Restore default** to restore the bundled text.
 
+**Read skills on demand.** Call `list_tabs({})` directly to inspect terminals. To check how command execution works, read
+just that section with `read_skill({"path":"SKILL.md","section":"execution"})`. The guide supports `overview`, `sessions`,
+`execution`, `output`, `examples`, `sftp`, `skills` and `editor`.
+
+- **Find a skill.** With shared reading enabled, use `list_skills({"query":"Docker mirror"})` to search paths, names,
+  titles, descriptions and keywords. Files matching more terms rank higher. If you know the path, read it directly.
+  Expand **Skill details** when editing a skill to set optional YAML front matter fields `name`, `description` and
+  `keywords`. Existing files work as they are. The index reads the first 8 KiB of a file and reuses unchanged entries.
+- **Browse a folder.** `list_skills({})` returns one page at the root. Set `path` to choose a folder. Searches with a
+  query include subfolders by default. Override this with `recursive`. Results contain a flat array of `entries`,
+  `total`, `offset` and `has_more`. The default `limit` is 20 and the maximum is 100.
+- **Read a section.** `read_skill({"path":"ops/Docker.md","section":"Mirrors","limit":30})` starts at the heading
+  and includes its subsections. For paging, `offset` counts lines from zero within the section or file. The maximum
+  `limit` is 500 lines. An offset alone selects up to 100 lines. Both `total_lines` and `has_more` refer to that range.
+  Before updating a file, pass just `path` to read the full text and use its `revision` when saving. Revisions marked
+  `partial: true` cannot be used to replace a file.
+
 Drag another node's handle to reorder it among its siblings. The order is saved automatically, and new nodes follow the
 saved order. Use **Edit** to change its name or parent folder. The node type and Markdown file extension are fixed. You
 can also delete these nodes and drag the divider to adjust the tree's width.
@@ -190,33 +228,34 @@ In **Logs → Log settings**, toggle logging, view the file path or set how many
 
 ## MCP tools
 
-Start with `list_tabs` and pass the chosen tab’s ID as `tab_id`. To open a saved profile, use `list_profiles` and `open_tab`.
+Start with `list_tabs` and pass the chosen tab’s ID as `tab_id`. To open a saved profile, use `list_profiles` and `connect_tab`.
 
 | Tool | What it does |
 | --- | --- |
-| `list_tabs` | Lists local and SSH terminal tabs and their IDs. |
+| `list_tabs` | Lists local and SSH terminals, their origin and the current global permissions. |
 | `list_profiles` | Lists local and SSH profile IDs, names, groups, types and open status. |
-| `open_tab` | Opens a saved profile by ID, reusing an existing tab by default. |
-| `reconnect_tab` | Reconnects a disconnected tab using Tabby’s built-in reconnect feature and keeps the same tab ID. |
+| `connect_tab` | Opens or reuses a saved profile by `profile_id`, or reconnects a specific `tab_id`. |
+| `close_tab` | Closes an MCP-created terminal after approval. In a split, only the selected pane is closed. |
 | `read_terminal` | Reads plain text. Pass the previous `cursor` to read new output. After a write, reading starts at the written line. |
-| `read_selection` | Reads the tab’s selected text with indentation preserved, without accessing the clipboard. |
 | `search_terminal` | Searches by keyword or pattern and returns matching lines with context or a count. |
 | `await_output` | Waits for a match, new output, inactivity, disconnection, an alternate screen exit or command completion. |
 | `write_terminal` | Types a command for review by default. With permission, the agent can send `submit: true` to submit it immediately. Existing unsubmitted input is protected. |
+| `send_keys` | Sends one key after approval. Supports `Ctrl+C`, `Ctrl+D`, `Ctrl+U`, `Esc` and `q`. |
 | `await_enter` | Waits up to about 30 seconds for your Enter key. Returns `submitted` or `timed_out`, with optional terminal output. |
+| `list_files` | Lists a remote directory over SFTP with its own permission. |
 | `upload_file` | Uploads one local file through the selected SSH tab’s SFTP connection. Supports verified resume. |
 | `download_file` | Downloads a remote file to the computer running Tabby. |
-| `list_skills` | Lists shared Markdown files and folders. |
-| `read_skill` | Reads a Markdown file and its revision. |
+| `list_skills` | Searches or browses summaries of shared skills by page. |
+| `read_skill` | Reads a Markdown file, one section or a range of lines. |
 | `save_skill` | Proposes complete Markdown content and a change description for approval in Tabby. |
 
 ### Opening terminals and identifying the active client
 
-Check the group and name in `list_profiles`, then pass the profile’s `id` to `open_tab` as `profile_id`.
+Check the group and name in `list_profiles`, then pass the profile’s `id` to `connect_tab` as `profile_id`.
 Tabby reuses a matching tab across windows by default. Set `reuse_existing: false` to open a new one.
 Clients receive profile summaries only. Tabby handles authentication. Use the returned `tab_id` for subsequent calls.
 `ready` reports frontend readiness and `connected` reports whether the session is open. New tabs may still be connecting.
-Use `reconnect_tab` for an existing disconnected tab.
+To reconnect an existing tab, pass its `tab_id` to `connect_tab`. Supply exactly one of the two IDs.
 
 A single teal terminal icon with a sparkle gently pulses after the tab title during MCP activity, even when multiple clients
 read and write at the same time. Hover to see the clients and their operations. The icon fades out over three seconds after
@@ -229,7 +268,7 @@ All three tools require **Read terminal output** and respect the configured line
 <details>
 <summary>Selection limits, search options and a build example</summary>
 
-- `read_selection` returns `has_selection: false` for an empty selection. Long selections keep the first lines and set `truncated`.
+- `read_terminal` (`source: "selection"`) returns `has_selection: false` for an empty selection. Long selections keep the first lines and set `truncated`.
 - `search_terminal` looks for a case-sensitive literal `keyword`. It returns up to five hits, newest first. Use `direction: "forward"` for oldest first, `limit` for the hit count and `before` and `after` for context. Hits and context share one line limit. Alternate-screen searches cover only the current screen.
 - `await_output` can wait for several outcomes. Replace `tab_id` in this build example with the target tab’s ID.
 
@@ -255,8 +294,12 @@ Omit `patterns` to wait for new output or set `condition` to `idle` (default `id
 <details>
 <summary>Tab status, reconnect options and output sources</summary>
 
+- The top-level `permissions` snapshot from `list_tabs` includes the eight fields above plus `allow_read_terminal`, `allow_auto_enter`, `allow_wait_enter`, `allow_upload_file`, `allow_download_file` and `max_read_lines`. Each operation checks current permissions again.
+- Pass `tab_id`, `key` and `explanation` to `send_keys`. For example, send `Ctrl+C` to interrupt a running log stream. After `sent: true`, check the outcome with `await_output` or `read_terminal`. Use `write_terminal` to submit commands.
+- Pass `tab_id` and `explanation` to `close_tab`. Clean up only terminals opened for this task with `reused: false`. The `created_by_mcp` flag only indicates origin. The tool preserves user-created and pinned tabs, pending input and detected foreground tasks. Check before approving because some shells lack command markers. Tabby may also ask for disconnect confirmation.
+- Pass `tab_id` and a directory `remote_path` to `list_files`. The response contains `path` and single-level `entries` with `name`, `type` (file, directory or symlink), `size` in bytes and `modified_at` in UTC. Directory browsing and downloads have independent permissions.
 - `list_tabs` includes the profile ID, group, `connected` and `pending_input`. The `ai_activity` field reports the active client, direction and elapsed milliseconds, with additional calls under `concurrent`. It is null when idle.
-- `open_tab` prefers connected tabs across windows. Enable `reconnect_if_disconnected` to reconnect a reused tab or `wait_until_connected` to wait for the session. Both default to false. The default 30-second connection timeout leaves the tab open. Complete interactive authentication in Tabby when the status is `auth_required`.
+- `connect_tab` prefers connected tabs across windows. Enable `reconnect_if_disconnected` to reconnect a reused tab or `wait_until_connected` to wait for the session. Both default to false. The default 30-second connection timeout leaves the tab open. Complete interactive authentication in Tabby when the status is `auth_required`.
 - `read_terminal.source` defaults to `auto`. Choose `screen`, `scrollback`, `selection`, `incremental` (requires a `cursor`) or `last_command`. The last option uses shell boundaries when present. Its fallback starts after the last write and its wrapped rows, so later prompts may be included. Missing positions return `command_unavailable`.
 - `search_terminal` accepts either `keyword` or a `patterns` array. Use `regex`, `ignore_case` and an `exclude` array to adjust matching. Set `scope` to `scrollback` (default), `screen` or `last_command`. Overlapping context is deduplicated. Set `count_only: true` for the total number of matching logical lines without their text.
 

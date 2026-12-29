@@ -6,6 +6,8 @@ import { ToastService } from './toast.service';
 
 import { getStateDir } from '../core/paths';
 import {
+    DEFAULT_HTTP_PORT,
+    environmentHttpPort,
     getHttpPidPath,
     getLocalMcpUrl,
     preferredHttpPort,
@@ -80,6 +82,10 @@ export class HttpProcessService {
     private closed = false;
     /** 连续重启或关闭窗口时，只有最新的一次重启可以重新开放监听。 */
     private lifecycle = 0;
+    /** 本窗口保存配置期间，不提前根据尚未落盘的值切换监听。 */
+    private savingPort = false;
+    /** 记录上次失败的目标，避免定时器反复重试占用中的端口。 */
+    private failedPort: number | null = null;
 
     constructor(
         private config: ConfigService,
@@ -94,6 +100,15 @@ export class HttpProcessService {
 
     get livePort(): number | null {
         return this.boundPort;
+    }
+
+    /** 区分实际端口与默认端口被占用时的首选值。 */
+    get configuredPort(): number {
+        return preferredHttpPort(this.config.store?.tabbyMcp?.httpPort);
+    }
+
+    get portOverridden(): boolean {
+        return environmentHttpPort() !== null;
     }
 
     get liveBindHost(): string | null {
@@ -171,8 +186,9 @@ export class HttpProcessService {
     private probeSharedPort(port: number): Promise<boolean> {
         return probeMcpHttpPort(port, host => {
             if (this.closed || this.owning) return;
-            this.confirmedPort = { port, preferred: preferredHttpPort() };
-            if (this.boundHost !== host) {
+            const changed = this.confirmedPort?.port !== port;
+            this.confirmedPort = { port, preferred: this.configuredPort };
+            if (this.boundHost !== host || changed) {
                 this.boundHost = host;
                 this.notify();
             }
@@ -190,6 +206,81 @@ export class HttpProcessService {
         throw new Error(t('config.bindNotApplied', { host: this.configuredBindHost }));
     }
 
+    /** 只在确实监听新端口后返回。共享窗口通过同一配置的签名探测确认切换。 */
+    async changePort(port: number): Promise<void> {
+        if (!Number.isInteger(port) || port < 1 || port > 65535)
+            throw new Error(t('clients.portInvalid'));
+        if (this.portOverridden) throw new Error(t('clients.portOverride'));
+        if (this.savingPort || this.closed) throw new Error(t('clients.portBusy'));
+        const settings = this.config.store.tabbyMcp;
+        const previous = settings.httpPort;
+        const next = port === DEFAULT_HTTP_PORT ? 0 : port;
+        this.savingPort = true;
+        this.failedPort = null;
+        let saved = false;
+        try {
+            settings.httpPort = next;
+            await this.config.save();
+            saved = true;
+            const deadline = Date.now() + 6000;
+            while (!this.closed && this.configuredPort === port && Date.now() < deadline) {
+                if (this.owning && !this.starting && this.boundPort !== port) {
+                    await this.beginPortSwitch(port);
+                }
+                if (this.failedPort === port) break;
+                if (readHttpPort() === port && (await this.isServing()) && readHttpPort() === port)
+                    return;
+                if (!this.owning && !this.starting && this.status !== 'running')
+                    await this.ensureRunning();
+                await new Promise(resolve => setTimeout(resolve, 120));
+            }
+            throw new Error(t('clients.portUnavailable', { port }));
+        } catch (error) {
+            // 只回滚本次修改，不覆盖其他窗口随后保存的端口。
+            if (this.config.store.tabbyMcp.httpPort === next) {
+                this.config.store.tabbyMcp.httpPort = previous;
+                if (saved) await this.config.save();
+            }
+            throw error;
+        } finally {
+            this.savingPort = false;
+            this.refreshOwnedBinding();
+            this.notify();
+        }
+    }
+
+    /** 与启动和停止共用在途任务，避免关窗后留下新监听。 */
+    private beginPortSwitch(port: number): Promise<void> {
+        this.starting = this.switchOwnedPort(port).finally(() => {
+            this.starting = null;
+        });
+        return this.starting;
+    }
+
+    /** 先绑定、验证并公布新入口，再回收旧入口。失败时旧服务及其会话保持可用。 */
+    private async switchOwnedPort(port: number): Promise<void> {
+        const previous = this.server;
+        const host = this.boundHost;
+        if (!previous || !host) return;
+        const candidate = createStreamableHttpServer(logHttp);
+        try {
+            await tryListen(candidate, port, host, 1, logHttp);
+            if (!(await probeMcpHttpPort(port))) throw new Error('HTTP probe failed');
+            if (this.closed || this.server !== previous || this.configuredPort !== port) return;
+            writeHttpPort(port);
+            this.trackListener(candidate, port, port, host);
+            this.failedPort = null;
+            this.notify();
+            await this.retireListener(previous);
+        } catch (error) {
+            this.failedPort = port;
+            logHttp(`端口 ${port} 切换失败: ${error}`);
+        } finally {
+            if (candidate.listening && candidate !== this.server)
+                await this.retireListener(candidate);
+        }
+    }
+
     private async startOwner(): Promise<void> {
         try {
             const serving = await this.isServing();
@@ -202,7 +293,7 @@ export class HttpProcessService {
             this.setStatus('starting', '');
             this.reapStalePid();
             const bindHost = this.configuredBindHost;
-            const preferred = preferredHttpPort();
+            const preferred = this.configuredPort;
             const previous =
                 this.confirmedPort?.preferred === preferred &&
                 this.confirmedPort.port === readHttpPort()
@@ -213,7 +304,9 @@ export class HttpProcessService {
                 server,
                 preferred,
                 bindHost,
-                20,
+                !this.portOverridden && this.config.store?.tabbyMcp?.httpPort === preferred
+                    ? 1
+                    : 20,
                 logHttp,
                 candidate => this.probeSharedPort(candidate),
                 previous,
@@ -230,20 +323,7 @@ export class HttpProcessService {
                 return;
             }
 
-            this.server = server;
-            this.boundPort = port;
-            this.confirmedPort = { port, preferred };
-            this.boundHost = bindHost;
-            this.owning = true;
-            server.once('close', () => {
-                if (this.server === server) {
-                    this.server = null;
-                    this.owning = false;
-                    this.boundPort = null;
-                    this.boundHost = null;
-                    this.notify();
-                }
-            });
+            this.trackListener(server, port, preferred, bindHost);
 
             await this.recordOwnership(port);
             logHttp(`listening in-process on ${bindHost}:${port} (pid ${process.pid})`);
@@ -256,6 +336,28 @@ export class HttpProcessService {
             this.setStatus('error', e?.message ?? String(e));
             logHttp(`启动失败: ${this.statusMessage}`);
         }
+    }
+
+    /** 只允许当前入口的关闭事件清空状态，旧端口退出不能覆盖新绑定。 */
+    private trackListener(
+        server: ReturnType<typeof createStreamableHttpServer>,
+        port: number,
+        preferred: number,
+        host: string,
+    ): void {
+        this.server = server;
+        this.boundPort = port;
+        this.confirmedPort = { port, preferred };
+        this.boundHost = host;
+        this.owning = true;
+        server.once('close', () => {
+            if (this.server !== server) return;
+            this.server = null;
+            this.owning = false;
+            this.boundPort = null;
+            this.boundHost = null;
+            this.notify();
+        });
     }
 
     /** 地址或进程记录写入失败时，释放刚启动的监听器。 */
@@ -272,7 +374,6 @@ export class HttpProcessService {
     private async closeOwnedServer(): Promise<void> {
         const server = this.server;
         if (!server) return;
-        server.clearSessions();
         this.server = null;
         this.owning = false;
         this.boundPort = null;
@@ -282,6 +383,14 @@ export class HttpProcessService {
         if (pid === process.pid) {
             clearPidFile();
         }
+        await this.retireListener(server);
+    }
+
+    /** 释放指定的 HTTP 监听及会话，不删除已由新端口沿用的进程记录。 */
+    private async retireListener(
+        server: ReturnType<typeof createStreamableHttpServer>,
+    ): Promise<void> {
+        server.clearSessions();
         await new Promise<void>(resolve => {
             let done = false;
             const finish = () => {
@@ -323,8 +432,14 @@ export class HttpProcessService {
 
     /** 比对真实监听地址，普通配置修改不会打断正在使用的 HTTP 服务。 */
     private refreshOwnedBinding(): void {
-        if (this.owning && this.boundHost !== this.configuredBindHost) {
+        if (this.closed || this.savingPort || this.starting || !this.owning) return;
+        const port = this.configuredPort;
+        if (this.failedPort !== port) this.failedPort = null;
+        if (this.boundHost !== this.configuredBindHost) {
             void this.restartServing();
+        } else if (this.confirmedPort?.preferred !== port && this.failedPort !== port) {
+            if (this.boundPort === port) this.confirmedPort = { preferred: port, port };
+            else void this.beginPortSwitch(port);
         }
     }
 

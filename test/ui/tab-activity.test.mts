@@ -153,18 +153,22 @@ test('分屏和并发读写共用一个星光终端，悬停区分操作，长�
     t.mock.timers.tick(400);
     assert.equal(headers[1].badge, fading);
     for (const kind of [
-        'read_selection',
         'await_output',
         'await_enter',
+        'list_files',
         'download_file',
-        'reconnect_tab',
-        'open_tab',
+        'connect_tab',
     ]) {
         const finishRead = service.begin('a', kind, 'Other AI');
         assert.equal(service.current('a').operation, 'read', kind);
         finishRead();
         paint();
         assert.match(headers[1].badge.title, /刚刚操作/, kind);
+    }
+    for (const kind of ['send_keys', 'close_tab']) {
+        const finish = service.begin('a', kind, 'Codex');
+        assert.equal(service.current('a').operation, 'write', kind);
+        finish();
     }
     const complete = service.begin('b', 'read_terminal', 'Codex');
     const completeOther = service.begin('b', 'search_terminal', 'Claude');
@@ -217,7 +221,7 @@ test('标签标记覆盖等待中的调用，并在取消后立即结束活跃�
     };
     const tools = new ToolsService(
         { get: () => tab, takePendingEnter: () => false, enter$: new Subject() },
-        { store: { tabbyMcp: { waitForEnter: true } } },
+        { store: { tabbyMcp: { allowWriteTerminal: true, waitForEnter: true } } },
         { write() {} },
         {},
         {},

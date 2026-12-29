@@ -11,6 +11,7 @@ import {
     renderCodexUninstall,
 } from '../core/codex-config';
 import { getLocalMcpUrl, readBearerToken, readHttpPort } from '../core/http-endpoint';
+import { moveCodexEndpoint } from '../core/codex-bearer';
 import { t } from '../i18n/t';
 
 export { CODEX_SERVER_KEY };
@@ -37,6 +38,19 @@ export class CodexService {
 
     get bearerToken(): string {
         return readBearerToken();
+    }
+
+    /** 用户同意同步后重新读取配置，避免覆盖确认期间发生的地址或凭证变更。 */
+    syncPort(previousPort: number, port: number): boolean {
+        if (readHttpPort() !== port) return false;
+        const path = this.configPath;
+        const text = moveCodexEndpoint(
+            fs.readFileSync(path, 'utf8'),
+            getLocalMcpUrl(previousPort),
+            getLocalMcpUrl(port),
+            this.bearerToken,
+        );
+        return text !== null && writeConfigFile(path, text).ok;
     }
 
     status(): CodexStatus {

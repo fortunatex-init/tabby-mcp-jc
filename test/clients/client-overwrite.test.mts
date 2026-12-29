@@ -141,6 +141,62 @@ for (const [name, source, exportName] of [
     });
 }
 
+for (const [name, source, exportName] of [
+    ['Codex', 'src/clients/codex.service.ts', 'CodexService'],
+    ['Grok Build', 'src/clients/cursor.service.ts', 'CursorService'],
+]) {
+    test(`${name} 同步端口只修改匹配的 URL，保留扩展字段、凭证和备份`, context => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-port-sync-'));
+        context.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+        const file = path.join(dir, 'client');
+        const backup = file + '.bak-tabby-mcp-jc';
+        const data =
+            name === 'Codex'
+                ? `[mcp_servers."${KEY}"]\r\nurl = "${URL}" # keep\r\nenabled = false\r\n[mcp_servers."${KEY}".http_headers]\r\nAuthorization = "Bearer ${TOKEN}"\r\n[mcp_servers.other]\r\nurl = "${URL}"\r\n`
+                : JSON.stringify(
+                      {
+                          mcpServers: {
+                              [KEY]: {
+                                  url: URL,
+                                  enabled: false,
+                                  headers: { Authorization: 'Bearer ' + TOKEN },
+                              },
+                              other: { url: URL },
+                          },
+                      },
+                      null,
+                      2,
+                  ) + '\n';
+        const Service = loadService(source, {
+            '../core/http-endpoint': {
+                readHttpPort: () => 19000,
+                readBearerToken: () => TOKEN,
+                getLocalMcpUrl: port => URL.replace('18765', String(port)),
+            },
+        })[exportName];
+        const client = new Service();
+        Object.defineProperty(client, 'configPath', { value: file });
+        for (const raw of [
+            data.replace(TOKEN, 'DIFFERENT'),
+            data.replace(URL, 'https://example.test/mcp'),
+        ]) {
+            fs.writeFileSync(file, raw);
+            assert.equal(client.syncPort(18765, 19000), false);
+            assert.equal(fs.readFileSync(file, 'utf8'), raw);
+            assert.equal(fs.existsSync(backup), false);
+        }
+        fs.writeFileSync(file, data);
+        assert.equal(client.syncPort(18765, 19001), false);
+        assert.equal(client.syncPort(18765, 19000), true);
+        assert.equal(fs.readFileSync(backup, 'utf8'), data);
+        const next = fs.readFileSync(file, 'utf8');
+        const expected = data.replace('18765', '19000');
+        if (name === 'Codex') assert.equal(next, expected);
+        else assert.deepEqual(JSON.parse(next), JSON.parse(expected));
+        assert.equal(client.syncPort(18765, 19000), false);
+    });
+}
+
 test('三个客户端均在覆盖前显示确认，取消不写入，同意后传递覆盖许可', async () => {
     const { TabbyMcpClientsTabComponent: Component } = loadService(
         'src/components/settings/clientsTab.component.ts',
@@ -178,12 +234,12 @@ test('三个客户端均在覆盖前显示确认，取消不写入，同意后�
             Object.defineProperty(ui, 'httpMcpUrl', { value: URL });
             Object.defineProperty(ui, 'shimPath', { value: 'test-shim' });
             ui.confirm = {
-                ask: async (_title: string, message: string, button: string, danger: boolean) => {
+                ask: async (_title: string, message: string, button: string, accent: string) => {
                     confirmations++;
                     assert.ok(message.includes(KEY));
                     assert.ok(message.includes('继续将覆盖'));
                     assert.equal(button, '覆盖');
-                    assert.equal(danger, true);
+                    assert.equal(accent, 'danger');
                     assert.equal(writes, 0);
                     return approved;
                 },

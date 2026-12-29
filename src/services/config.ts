@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 
 import { ConfigProvider } from 'tabby-core';
 
+import type { ModelPermissionSettings } from '../core/model-permissions';
 import { DEFAULT_WHITELIST } from '../core/whitelist';
 import { DEFAULT_CONFIRM_NON_WHITELISTED } from '../core/confirm-non-whitelisted';
 import { DEFAULT_AUDIT_RETENTION_DAYS } from '../core/audit-retention';
@@ -11,7 +12,7 @@ export {
     DEFAULT_CONFIRM_NON_WHITELISTED,
 } from '../core/confirm-non-whitelisted';
 
-export interface TabbyMcpConfig {
+export interface TabbyMcpConfig extends ModelPermissionSettings {
     whitelist: string[];
 
     confirmNonWhitelisted: boolean;
@@ -23,20 +24,21 @@ export interface TabbyMcpConfig {
 
     allowReadTerminal: boolean;
 
-    /** 允许 write_terminal 在模型显式请求时提交一次回车，缺省只填入文本。 */
+    /** 开启写入后，true 允许显式提交，false 由用户回车。旧版 waitForEnter 不再单独授权。 */
     allowAutoEnter: boolean;
 
     /** 允许模型通过已连接 SSH 会话上传本机文件，缺省关闭。 */
     allowUploadFile: boolean;
 
-    /** 允许模型通过已连接 SSH 会话下载文件到本机，缺省关闭。 */
+    /** 允许模型通过已连接 SSH 会话下载文件，缺省关闭。 */
     allowDownloadFile: boolean;
 
     maxReadLines: number;
 
-    waitForEnter: boolean;
-
     httpBindHost: '127.0.0.1' | '0.0.0.0';
+
+    /** 指定的 HTTP 端口。零表示沿用默认端口及启动时的自动避让。 */
+    httpPort: number;
 
     publicMcpUrl: string;
 }
@@ -56,6 +58,14 @@ export class TabbyMcpConfigProvider extends ConfigProvider {
             auditLog: true,
             auditRetentionDays: DEFAULT_AUDIT_RETENTION_DAYS,
 
+            allowWriteTerminal: false,
+            allowSendKeys: false,
+            allowListProfiles: false,
+            allowConnectTab: false,
+            allowCloseTab: false,
+            allowListFiles: false,
+            allowReadSkills: false,
+            allowSaveSkill: false,
             allowReadTerminal: false,
             allowAutoEnter: false,
 
@@ -64,9 +74,8 @@ export class TabbyMcpConfigProvider extends ConfigProvider {
 
             maxReadLines: 200,
 
-            waitForEnter: false,
-
             httpBindHost: '127.0.0.1',
+            httpPort: 0,
             publicMcpUrl: '',
         } as TabbyMcpConfig,
     };

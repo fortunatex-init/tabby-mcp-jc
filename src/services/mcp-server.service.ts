@@ -19,7 +19,7 @@ const CLOSE_TIMEOUT_MS = 2000;
 /** 连接独占握手与请求编号，取消不会影响其他调用方。 */
 type PipeCalls = Map<string | number, AbortController>;
 
-export type ServerStatus = 'stopped' | 'running' | 'error';
+export type ServerStatus = 'stopped' | 'starting' | 'running' | 'error';
 
 function writeJson(sock: net.Socket, obj: any): void {
     try {
@@ -110,7 +110,14 @@ export class McpServerService {
                 resolve();
             });
             srv.once('error', () => resolve());
-            srv.listen(this.socketPath);
+            // 从请求绑定到 listening 回调之间，面板也应呈现启动动效。
+            this.setStatus('starting', '');
+            try {
+                srv.listen(this.socketPath);
+            } catch (error) {
+                this.setStatus('error', error instanceof Error ? error.message : String(error));
+                throw error;
+            }
         });
     }
 

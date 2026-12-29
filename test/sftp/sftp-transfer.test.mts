@@ -275,3 +275,70 @@ test('同一 SSH 目标路径的并发上传按顺序执行，不共享 Tabby �
     assert.equal(maxActive, 1);
     assert.deepEqual(order, [1, 2]);
 });
+
+test('目录浏览与下载单独授权并复用 SSH 会话，只返回本层目录元数据', async () => {
+    const f = fixture({ allowUploadFile: true, allowDownloadFile: true });
+    const list = (remote_path: string) =>
+        f.tools.call('list_files', { tab_id: 'ssh', remote_path });
+    await assert.rejects(list('/'), { code: 'list_files_disabled' });
+    f.cfg.store.tabbyMcp.allowDownloadFile = false;
+    f.cfg.store.tabbyMcp.allowListFiles = true;
+    for (const p of ['', ' ', 'a\0b']) await assert.rejects(list(p), { code: 'invalid_args' });
+    assert.deepEqual(f.operations, []);
+    const sftp = await f.ssh.openSFTP();
+    Object.assign(sftp, {
+        readdir: async (dir: string) => {
+            assert.equal(dir, '/tmp/a b');
+            return ['.', '..', 'a b.log', '子目录', 'link'].map((name, i) => ({
+                name,
+                size: i,
+                modified: new Date(0),
+                isDirectory: i === 3,
+                isSymlink: i === 4,
+                fullPath: 'private',
+            }));
+        },
+    });
+    const result = await list('/tmp/a b');
+    assert.deepEqual(result, {
+        path: '/tmp/a b',
+        entries: [
+            { name: 'a b.log', size: 2, type: 'file', modified_at: '1970-01-01T00:00:00.000Z' },
+            { name: '子目录', size: 3, type: 'directory', modified_at: '1970-01-01T00:00:00.000Z' },
+            { name: 'link', size: 4, type: 'symlink', modified_at: '1970-01-01T00:00:00.000Z' },
+        ],
+    });
+    assert.equal(f.audit.at(-1).remotePath, '/tmp/a b');
+    assert.doesNotMatch(JSON.stringify(f.audit), /a b.log/);
+});
+
+test('目录返回前撤销权限、断线、暂停或取消时丢弃结果', async () => {
+    for (const code of [
+        'list_files_disabled',
+        'session_closed',
+        'paused',
+        'client_cancelled',
+        'list_failed',
+    ]) {
+        const f = fixture({ allowListFiles: true });
+        const ac = new AbortController();
+        const sftp = await f.ssh.openSFTP();
+        Object.assign(sftp, {
+            readdir: async () => {
+                if (code === 'list_files_disabled') f.cfg.store.tabbyMcp.allowListFiles = false;
+                if (code === 'session_closed') f.ssh.open = false;
+                if (code === 'paused') f.control.cancelWaits$.next();
+                if (code === 'client_cancelled') ac.abort();
+                if (code === 'list_failed') throw new Error('missing');
+                return [];
+            },
+        });
+        await assert.rejects(
+            f.tools.call('list_files', { tab_id: 'ssh', remote_path: '/' }, { signal: ac.signal }),
+            { code },
+        );
+        assert.equal(f.audit.at(-1).error, code);
+        assert.equal(f.control.cancelWaits$.observed, false);
+        assert.equal(f.tab.destroyed$.observed, false);
+    }
+});

@@ -290,7 +290,7 @@ test('三个工具均受读取权限控制，未授权时不会接触终端或�
     const f = fixture();
     f.settings.allowReadTerminal = false;
     f.tab.frontend.getSelection = () => assert.fail('不得读取选区');
-    for (const tool of ['read_selection', 'search_terminal', 'await_output']) {
+    for (const tool of ['read_terminal', 'search_terminal', 'await_output']) {
         await assert.rejects(f.call(tool, { keyword: 'private' }), { code: 'read_disabled' });
         assert.equal(f.audits.at(-1).result, 'denied');
     }
@@ -300,14 +300,14 @@ test('三个工具均受读取权限控制，未授权时不会接触终端或�
 
 test('空选区、缩进和跨平台换行保持明确，超长选区只返回前 N 行', async () => {
     const f = fixture(['unrelated'], 2);
-    assert.deepEqual(await f.call('read_selection'), {
+    assert.deepEqual(await f.call('read_terminal', { source: 'selection' }), {
         text: '',
         has_selection: false,
         lines_returned: 0,
         truncated: false,
     });
     f.tab.frontend.getSelection = () => '  选中  \r\n保留\r\n不返回';
-    assert.deepEqual(await f.call('read_selection'), {
+    assert.deepEqual(await f.call('read_terminal', { source: 'selection' }), {
         text: '  选中  \n保留',
         has_selection: true,
         lines_returned: 2,

@@ -35,7 +35,14 @@ import { t } from '../i18n/t';
                     class="fas fa-fw mcp-modal-title-icon fa-exclamation-triangle"
                     aria-hidden="true"
                 ></i>
-                {{ (submit ? 'confirm.submitTitle' : 'confirm.title') | mcpT }}
+                {{
+                    (action
+                        ? 'confirm.' + action + '.title'
+                        : submit
+                          ? 'confirm.submitTitle'
+                          : 'confirm.title'
+                    ) | mcpT
+                }}
             </h5>
         </div>
 
@@ -49,7 +56,7 @@ import { t } from '../i18n/t';
                 {{ reasonText }}
             </div>
 
-            <pre class="mcp-pre mb-0">{{ command }}</pre>
+            <pre *ngIf="action !== 'close_tab'" class="mcp-pre mb-0">{{ command }}</pre>
 
             <div class="small mt-2" *ngIf="explanation">
                 <div class="mb-1 mcp-dim">
@@ -63,15 +70,22 @@ import { t } from '../i18n/t';
 
             <div
                 class="alert d-flex align-items-center mt-3 mb-0 py-2 px-3 small"
-                [class.alert-warning]="submit"
-                [class.alert-success]="!submit"
+                [class.alert-warning]="submit || !!action"
+                [class.alert-success]="!submit && !action"
             >
                 <i
                     class="fas fa-fw me-2"
-                    [class.fa-terminal]="submit"
-                    [class.fa-lock]="!submit"
+                    [class.fa-terminal]="submit || !!action"
+                    [class.fa-lock]="!submit && !action"
                 ></i>
-                <span>{{ (submit ? 'confirm.submitPromise' : 'confirm.promise') | mcpT }}</span>
+                <span>{{
+                    (action
+                        ? 'confirm.' + action + '.warning'
+                        : submit
+                          ? 'confirm.submitPromise'
+                          : 'confirm.promise'
+                    ) | mcpT
+                }}</span>
             </div>
 
             <label class="small mt-3 mb-1 d-block" for="mcp-command-feedback">{{
@@ -83,7 +97,7 @@ import { t } from '../i18n/t';
                 rows="2"
                 maxlength="500"
                 [(ngModel)]="feedback"
-                [placeholder]="'confirm.reasonPlaceholder' | mcpT"
+                [placeholder]="action ? '' : ('confirm.reasonPlaceholder' | mcpT)"
             ></textarea>
         </div>
 
@@ -114,13 +128,27 @@ import { t } from '../i18n/t';
                 {{ 'confirm.refuse' | mcpT }}
             </button>
             <button class="btn btn-primary" (click)="modal.close(true)">
-                <i class="fas fa-fw me-1" [class.fa-terminal]="submit" [class.fa-pen]="!submit"></i
-                >{{ (submit ? 'confirm.submitWrite' : 'confirm.write') | mcpT }}
+                <i
+                    *ngIf="!action"
+                    class="fas fa-fw me-1"
+                    [class.fa-terminal]="submit"
+                    [class.fa-pen]="!submit"
+                ></i
+                >{{
+                    (action
+                        ? 'confirm.' + action + '.approve'
+                        : submit
+                          ? 'confirm.submitWrite'
+                          : 'confirm.write'
+                    ) | mcpT
+                }}
             </button>
         </div>
     `,
 })
 export class ConfirmModalComponent {
+    /** 区分立即生效的按键、关闭操作和普通命令输入。 */
+    @Input() action?: 'send_keys' | 'close_tab';
     @Input() command = '';
     /** 仅在当前请求显式要求提交时提示用户确认发送回车。 */
     @Input() submit = false;

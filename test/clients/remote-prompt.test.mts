@@ -55,8 +55,8 @@ test('prompt / JSON use normalized url', () => {
         token: TOK,
         includeToken: true,
     });
-    assert.ok(withTok.includes(`URL: ${bare}/mcp`));
-    assert.ok(!withTok.includes(`URL: ${bare}\n`));
+    assert.ok(withTok.includes(`"url": "${bare}/mcp"`));
+    assert.equal(withTok.split(bare).length, 2);
     const json = JSON.parse(buildGenericMcpServersJson(bare, TOK));
     assert.equal(json.mcpServers['tabby-mcp-jc'].url, `${bare}/mcp`);
 });
@@ -78,8 +78,12 @@ test('prompt is actionable AI instruction with generic JSON only', () => {
     assert.ok(snippet);
     assert.deepEqual(JSON.parse(snippet[1]), JSON.parse(buildGenericMcpServersJson(URL, TOK)));
     assert.ok(withTok.includes('名称: tabby-mcp-jc'));
-    assert.ok(withTok.includes(`URL: ${URL}`));
-    assert.ok(withTok.includes(`Authorization: Bearer ${TOK}`));
+    assert.equal(withTok.match(/^## /gm)?.length, 4);
+    assert.ok(withTok.includes(`"url": "${URL}"`));
+    assert.equal(withTok.split(TOK).length, 2);
+    assert.match(withTok, /tools\/list.*list_tabs.*\{\}.*tabs.*permissions/);
+    assert.doesNotMatch(withTok, /read_skill|list_skills/);
+    assert.match(withTok, /401.*403.*404.*503.*405/);
     assert.ok(withTok.includes('"mcpServers"'));
     assert.ok(withTok.includes('"type": "http"'));
     assert.ok(withTok.includes('若你无法修改自身配置，请把对应片段和配置文件位置告诉用户'));
@@ -111,6 +115,9 @@ test('english locale translates the prompt prose', () => {
         assert.ok(text.startsWith('Connect the following Tabby MCP server'));
         assert.ok(text.includes('Name: tabby-mcp-jc'));
         assert.ok(text.includes('If you cannot edit your own configuration'));
+        assert.match(text, /tools\/list.*list_tabs.*\{\}.*permissions/);
+        assert.doesNotMatch(text, /read_skill|list_skills/);
+        assert.equal(text.split(TOK).length, 2);
         assert.ok(!text.includes('请把下面这个 MCP 服务器'));
     } finally {
         setUiLocale('zh-CN');

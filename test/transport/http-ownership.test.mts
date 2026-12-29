@@ -21,7 +21,9 @@ function profile(t: TestContext, preferred: number, mocks = {}) {
     const endpoint = loadService('src/core/http-endpoint.ts', { './paths': paths });
     const pause = isolatedPauseState(t, dir);
     endpoint.writeHttpPort(preferred);
-    endpoint.preferredHttpPort = () => preferred;
+    endpoint.DEFAULT_HTTP_PORT = preferred;
+    endpoint.environmentHttpPort = () => null;
+    endpoint.preferredHttpPort = (saved?: number) => saved || preferred;
     const { HttpProcessService } = loadService('src/services/http-process.service.ts', {
         '../core/paths': paths,
         './paths': paths,
@@ -228,6 +230,114 @@ test('共享窗口更改配置后，监听窗口双向重绑并以实际地址�
         assert.equal(follower.liveBindHost, host);
         assert.equal(await ping(p.endpoint.readHttpPort(), p.token), 200);
     }
+});
+
+test('共享窗口切换端口，入口验证后收回旧监听，重启沿用新端口并可恢复默认', async t => {
+    const initial = await freePortPair();
+    const target = initial + 1;
+    const p = profile(t, initial);
+    const ownerConfig = {
+        store: { tabbyMcp: { httpPort: 0, httpBindHost: '127.0.0.1' } },
+        changed$: new Subject<void>(),
+    };
+    const followerConfig = {
+        store: { tabbyMcp: { ...ownerConfig.store.tabbyMcp } },
+        changed$: new Subject<void>(),
+        async save() {
+            this.changed$.next();
+            await delay(20);
+            ownerConfig.store.tabbyMcp.httpPort = this.store.tabbyMcp.httpPort;
+            ownerConfig.changed$.next();
+        },
+    };
+    const owner = p.openWindow(ownerConfig);
+    await owner.ensureRunning();
+    const follower = p.openWindow(followerConfig);
+    await follower.ensureRunning();
+    const updates: string[] = [];
+    follower.changed$.subscribe(() => updates.push(follower.mcpUrl));
+    await follower.changePort(target);
+    assert.ok(updates.includes(getLocalMcpUrl(target)));
+    assert.equal(owner.livePort, target);
+    assert.equal(follower.isOwner, false);
+    assert.equal(p.endpoint.readHttpPort(), target);
+    assert.equal(await ping(target, p.token), 200);
+    const old = http.createServer();
+    await openListener(old, initial);
+    await new Promise<void>(resolve => old.close(() => resolve()));
+    await owner.restartServing();
+    assert.equal(owner.livePort, target);
+    await follower.changePort(initial);
+    assert.equal(owner.livePort, initial);
+    assert.equal(ownerConfig.store.tabbyMcp.httpPort, 0);
+    assert.equal(await ping(initial, p.token), 200);
+});
+
+test('占用、保存异常和无效端口均保留原入口与会话，释放端口后可立即重试', async t => {
+    const initial = await freePortPair();
+    const p = profile(t, initial);
+    const saved: number[] = [];
+    let fail = false;
+    const config = {
+        store: { tabbyMcp: { httpPort: 0, httpBindHost: '127.0.0.1' } },
+        changed$: new Subject<void>(),
+        async save() {
+            this.changed$.next();
+            if (fail) throw new Error('disk full');
+            saved.push(this.store.tabbyMcp.httpPort);
+        },
+    };
+    const owner = p.openWindow(config);
+    await owner.ensureRunning();
+    const rpc = rpcClient(initial, p.token);
+    const sid = await rpc.open('test');
+    const occupied = http.createServer();
+    const target = await openListener(occupied, initial + 1);
+    t.after(() => {
+        if (occupied.listening) occupied.close();
+    });
+    for (const n of [-1, 0, 0.5, 65536, NaN]) await assert.rejects(owner.changePort(n));
+    assert.deepEqual(saved, []);
+    await assert.rejects(owner.changePort(target), new RegExp(String(target)));
+    assert.equal(config.store.tabbyMcp.httpPort, 0);
+    assert.equal(saved.at(-1), 0);
+    await new Promise<void>(resolve => occupied.close(() => resolve()));
+    fail = true;
+    await assert.rejects(owner.changePort(target), /disk full/);
+    assert.equal(owner.livePort, initial);
+    assert.equal(p.endpoint.readHttpPort(), initial);
+    assert.equal(
+        (await rpc.post({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, sid)).status,
+        200,
+    );
+    fail = false;
+    const applying = owner.changePort(target);
+    await assert.rejects(owner.changePort(target));
+    await applying;
+    assert.equal(owner.livePort, target);
+    assert.equal(await ping(target, p.token), 200);
+    assert.equal(p.endpoint.readBearerToken(), p.token);
+});
+
+test('自定义端口启动时被占用不擅自顺延，端口恢复可用后正常接管', async t => {
+    const port = await freePortPair();
+    const foreign = http.createServer((_req, res) => res.writeHead(401).end());
+    await openListener(foreign, port);
+    t.after(() => {
+        if (foreign.listening) foreign.close();
+    });
+    const p = profile(t, port + 1);
+    const config = {
+        store: { tabbyMcp: { httpPort: port, httpBindHost: '127.0.0.1' } },
+        changed$: new Subject<void>(),
+    };
+    const owner = p.openWindow(config);
+    await owner.ensureRunning();
+    assert.equal(owner.status, 'error');
+    assert.equal(owner.livePort, null);
+    await new Promise<void>(resolve => foreign.close(() => resolve()));
+    await owner.ensureRunning();
+    assert.equal(owner.livePort, port);
 });
 
 test('HTTP 只在独立握手后签发会话，有效会话批处理隔离来源；过期会话不分发', async t => {

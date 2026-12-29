@@ -123,7 +123,19 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                         });
                         continue;
                     }
-                    if (message.params.name === 'open_tab') {
+                    if (message.params.name === 'connect_tab') {
+                        if (message.params.arguments.profile_id === 'absent') {
+                            reply(message.id, {
+                                isError: true,
+                                content: [
+                                    {
+                                        type: 'text',
+                                        text: JSON.stringify({ error: 'unknown_profile' }),
+                                    },
+                                ],
+                            });
+                            continue;
+                        }
                         reply(message.id, { structuredContent: { tab_id: 'tab-7', reused: true } });
                         continue;
                     }
@@ -156,7 +168,19 @@ async function fixture(t: any, pids: number[], behavior: Record<number, string> 
                     }
                     const result =
                         message.params.name === 'list_tabs'
-                            ? { tabs: [{ id: 'tab-7', title: 'test', type: 'local' }] }
+                            ? {
+                                  tabs: [
+                                      {
+                                          id: 'tab-7',
+                                          title: 'test',
+                                          type: 'local',
+                                          ...(behavior[entry.pid] === 'opened'
+                                              ? { profile_id: 'ssh:1' }
+                                              : {}),
+                                      },
+                                  ],
+                                  permissions: { allow_auto_enter: true },
+                              }
                             : {
                                   window: entry.pid,
                                   tool: message.params.name,
@@ -555,7 +579,17 @@ test('共享路由认证探测失败后选择其它窗口，原终端标签路�
     assert.deepEqual(listed.structuredContent.tabs, [
         { id: second + ':tab-7', title: 'test', type: 'local', window: second },
     ]);
-    assert.equal('auto_enter_allowed' in listed.structuredContent, false);
+    assert.deepEqual(listed.structuredContent.permissions, { allow_auto_enter: true });
+    for (const name of ['send_keys', 'list_files', 'close_tab']) {
+        const routed = await f.api.dispatchToolCall(
+            name,
+            { tab_id: second + ':tab-7' },
+            'fixture-client',
+        );
+        assert.equal(routed.structuredContent.window, second);
+        assert.equal(routed.structuredContent.tool, name);
+        assert.equal(routed.structuredContent.args.tab_id, 'tab-7');
+    }
     const terminal = await f.api.dispatchToolCall(
         'read_terminal',
         { tab_id: second + ':tab-7', lines: 3 },
@@ -566,16 +600,19 @@ test('共享路由认证探测失败后选择其它窗口，原终端标签路�
     assert.equal(terminal.structuredContent.caller, 'legacy caller');
     assert.equal(errorOf(await f.api.dispatchToolCall('read_terminal', {})), 'invalid_args');
     const reconnect = await f.api.dispatchToolCall(
-        'reconnect_tab',
+        'connect_tab',
         { tab_id: listed.structuredContent.tabs[0].id },
         'fixture-client',
     );
     assert.equal(reconnect.structuredContent.window, second);
-    assert.equal(reconnect.structuredContent.tool, 'reconnect_tab');
-    assert.deepEqual(reconnect.structuredContent.args, { tab_id: 'tab-7' });
+    assert.equal(reconnect.structuredContent.tab_id, second + ':tab-7');
+    assert.deepEqual(
+        f.traffic.filter(r => r.params?.name === 'connect_tab').at(-1)?.params.arguments,
+        { tab_id: 'tab-7' },
+    );
 });
 
-test('跨窗口配置去重并只在已打开的窗口调用 open_tab，返回 ID 可继续路由三个读取工具', async t => {
+test('跨窗口配置去重并只在已打开的窗口调用 connect_tab，返回 ID 可继续路由三个读取工具', async t => {
     const second = process.pid + 10000;
     const f = await fixture(t, [process.pid, second], { [second]: 'opened' });
     const call = (name: string, args: object) => f.api.dispatchToolCall(name, args, 'client');
@@ -583,21 +620,21 @@ test('跨窗口配置去重并只在已打开的窗口调用 open_tab，返回 I
     assert.deepEqual(listed.structuredContent.profiles, [
         { id: 'ssh:1', name: 'test', window: second, opened: true },
     ]);
-    const opened = await call('open_tab', { profile_id: 'ssh:1' });
+    const opened = await call('connect_tab', { profile_id: 'ssh:1' });
     const tab_id = second + ':tab-7';
     assert.equal(opened.structuredContent.tab_id, tab_id);
     assert.deepEqual(JSON.parse(opened.content[0].text), opened.structuredContent);
     assert.deepEqual(
-        f.traffic.filter(r => r.params?.name === 'open_tab').map(r => r.pid),
+        f.traffic.filter(r => r.params?.name === 'connect_tab').map(r => r.pid),
         [second],
     );
-    for (const name of ['search_terminal', 'await_output', 'read_selection']) {
+    for (const name of ['search_terminal', 'await_output', 'read_terminal']) {
         const result = await call(name, { tab_id });
         assert.equal(result.structuredContent.window, second);
         assert.equal(result.structuredContent.args.tab_id, 'tab-7');
     }
-    assert.equal(errorOf(await call('open_tab', {})), 'invalid_args');
-    assert.equal(errorOf(await call('open_tab', { profile_id: 'absent' })), 'unknown_profile');
+    assert.equal(errorOf(await call('connect_tab', {})), 'invalid_args');
+    assert.equal(errorOf(await call('connect_tab', { profile_id: 'absent' })), 'unknown_profile');
 });
 
 test('保存技能一旦发送后断开，不在另一窗口重试或重复确认', async t => {
@@ -863,4 +900,86 @@ testShims('stdio 取消终端确认时转发实际管道请求编号，继续服
     shim.send({ jsonrpc: '2.0', id: 8, method: 'ping' });
     assert.deepEqual((await shim.response(8)).result, {});
     assert.ok(!shim.messages.some(message => message.id === 'request-7'));
+});
+
+test('旧配置只公开内置指南和权限快照，禁用时不访问用户技能存储或宿主终端', async () => {
+    const { ToolsService } = loadService('src/services/tools.service.ts');
+    const config = {
+        allowReadTerminal: true,
+        allowAutoEnter: true,
+        waitForEnter: true,
+        allowDownloadFile: true,
+        allowUploadFile: true,
+    };
+    const registry = { list: () => [] };
+    const tools = new ToolsService(
+        registry,
+        { store: { tabbyMcp: config } },
+        { write() {} },
+        {},
+        {},
+        { record() {} },
+        {},
+        {},
+    );
+    const { permissions } = await tools.call('list_tabs', {});
+    assert.equal(permissions.allow_read_terminal, true);
+    assert.equal(permissions.allow_auto_enter, false);
+    assert.equal(permissions.allow_wait_enter, false);
+    assert.equal(config.allowAutoEnter, true);
+    assert.equal(config.waitForEnter, true);
+    assert.equal(permissions.allow_download_file, true);
+    assert.equal(permissions.allow_upload_file, true);
+    assert.equal(Object.values(permissions).filter(v => v === false).length, 10);
+    const guide = await tools.call('read_skill', { path: 'SKILL.md' });
+    assert.equal(guide.builtin, true);
+    assert.match(guide.content, /connect_tab/);
+    assert.equal(guide.revision, undefined);
+    const execution = await tools.call('read_skill', { path: 'SKILL.md', section: 'execution' });
+    assert.equal(execution.builtin, true);
+    assert.equal(execution.partial, true);
+    assert.equal(execution.revision, undefined);
+    assert.match(execution.content, /等哪一种结果/);
+    assert.doesNotMatch(execution.content, /少读无关内容/);
+    await assert.rejects(tools.call('read_skill', { path: 'SKILL.md', section: 'unknown' }), {
+        code: 'section_not_found',
+    });
+    await assert.rejects(tools.call('read_skill', { path: 'SKILL.md', sections: 'execution' }), {
+        code: 'invalid_args',
+    });
+    for (const [name, code] of Object.entries({
+        list_skills: 'skill_read_disabled',
+        read_skill: 'skill_read_disabled',
+        save_skill: 'skill_save_disabled',
+        list_profiles: 'profiles_disabled',
+        connect_tab: 'connect_disabled',
+        close_tab: 'close_disabled',
+        list_files: 'list_files_disabled',
+        write_terminal: 'write_disabled',
+        send_keys: 'send_keys_disabled',
+    })) {
+        await assert.rejects(
+            tools.call(name, { tab_id: 'tab-3', path: 'user.md', key: 'Ctrl+C' }),
+            { code },
+        );
+    }
+    for (const old of ['open_tab', 'read_selection', 'reconnect_tab']) {
+        await assert.rejects(tools.call(old, {}), { code: 'unknown_tool' });
+    }
+    Object.assign(config, { allowReadSkills: true });
+    tools.skills.read = async () => ({ content: '用户指南', revision: 'v1' });
+    assert.equal((await tools.call('read_skill', { path: 'SKILL.md' })).content, '用户指南');
+    tools.skills.discover = async () => {
+        config.allowReadSkills = false;
+        return ['private'];
+    };
+    await assert.rejects(tools.call('list_skills', {}), { code: 'skill_read_disabled' });
+    config.allowReadSkills = true;
+    tools.skills.read = async () => {
+        config.allowReadSkills = false;
+        return { content: '用户修改', revision: 'v2' };
+    };
+    await assert.rejects(tools.call('read_skill', { path: 'SKILL.md', limit: 1 }), {
+        code: 'skill_read_disabled',
+    });
 });

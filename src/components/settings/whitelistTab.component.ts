@@ -335,10 +335,12 @@ export class TabbyMcpWhitelistTabComponent implements OnDestroy {
         private toast: ToastService,
         private confirm: ConfirmService,
         private modal: NgbModal,
-        zone: NgZone,
+        private zone: NgZone,
     ) {
         this.refresh();
-        this.configChanges = this.config.changed$.subscribe(() => zone.run(() => this.refresh()));
+        this.configChanges = this.config.changed$.subscribe(() =>
+            this.zone.run(() => this.refresh()),
+        );
     }
 
     get confirmNonWhitelisted(): boolean {
@@ -374,7 +376,10 @@ export class TabbyMcpWhitelistTabComponent implements OnDestroy {
                 }),
             );
         } finally {
-            this.confirmationSaving = false;
+            // 配置广播可能先于保存完成，成功和回滚后都要立即解除开关禁用。
+            this.zone.run(() => {
+                this.confirmationSaving = false;
+            });
         }
     }
 
@@ -440,7 +445,7 @@ export class TabbyMcpWhitelistTabComponent implements OnDestroy {
             t('whitelist.restoreTitle'),
             t('whitelist.restoreBody', { before: before.length, after: DEFAULT_WHITELIST.length }),
             t('whitelist.restore'),
-            true,
+            'danger',
         );
         if (!ok) return;
         if (!sameRules(before, configuredWhitelist(this.config))) {

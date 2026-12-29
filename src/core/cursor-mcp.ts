@@ -220,6 +220,30 @@ export interface CursorBearerUpdate {
     message: string;
 }
 
+/** 只替换本机同一凭证的 MCP 地址，保留客户端自定义字段。 */
+export function moveCursorEndpoint(
+    raw: string,
+    from: string,
+    to: string,
+    token: string,
+): string | null {
+    const parsed = parseRoot(raw);
+    if (!parsed.ok || shapeError(parsed.json) || !token) return null;
+    const entry = parsed.json.mcpServers?.[CURSOR_SERVER_KEY];
+    if (
+        typeof entry?.url !== 'string' ||
+        !sameUrl(entry.url, from) ||
+        extractBearer(entry) !== token
+    )
+        return null;
+    if (
+        Object.keys(entry.headers).filter(key => key.toLowerCase() === 'authorization').length !== 1
+    )
+        return null;
+    entry.url = to;
+    return stringifyJson(parsed.json, parsed.eol);
+}
+
 export function updateCursorBearer(
     raw: string,
     opts: { newToken: string; oldToken?: string; expectedUrl: string },

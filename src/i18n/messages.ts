@@ -19,6 +19,14 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Restart MCP',
     },
     'settings.navigation': { zh: 'MCP 设置页面', en: 'MCP settings pages' },
+    'settings.starHint': {
+        zh: '在浏览器中打开 GitHub 仓库，为 Tabby MCP 点 Star',
+        en: 'Open the Tabby MCP repository in your browser to star it on GitHub',
+    },
+    'settings.openRepoFailed': {
+        zh: '无法打开 GitHub 仓库，请检查默认浏览器设置。',
+        en: 'Could not open the GitHub repository. Check your default browser settings.',
+    },
     'settings.config': {
         zh: '配置',
         en: 'Settings',
@@ -96,9 +104,52 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Resume service',
     },
     'settings.pauseService': { zh: '暂停服务', en: 'Pause service' },
-    'settings.portChipTitle': {
-        zh: '当前 HTTP 入口实际端口（占用时会顺延）',
-        en: 'Actual HTTP endpoint port (falls back if the preferred port is busy)',
+    'clients.editPort': { zh: '编辑 HTTP 监听端口', en: 'Edit HTTP listening port' },
+    'clients.portLabel': { zh: 'HTTP 监听端口', en: 'HTTP listening port' },
+    'clients.portApply': { zh: '应用', en: 'Apply' },
+    'clients.portApplying': { zh: '应用中…', en: 'Applying…' },
+    'clients.portReset': {
+        zh: '恢复默认端口，点击应用后生效',
+        en: 'Restore the default port, then click Apply',
+    },
+    'clients.portHelp': {
+        zh: '默认 {port}。更改后需重新连接 HTTP 客户端。',
+        en: 'Default {port}. Reconnect HTTP clients after changing the port.',
+    },
+    'clients.portOverride': {
+        zh: '端口由环境变量 TABBY_MCP_HTTP_PORT 指定。',
+        en: 'TABBY_MCP_HTTP_PORT controls the port.',
+    },
+    'clients.portInvalid': {
+        zh: '请输入 1 到 65535 之间的整数。',
+        en: 'Enter a whole number from 1 to 65535.',
+    },
+    'clients.portBusy': {
+        zh: 'HTTP 入口正在切换，请稍后重试。',
+        en: 'The HTTP listener is changing. Try again shortly.',
+    },
+    'clients.portUnavailable': {
+        zh: '端口 {port} 被占用或无法启用，请检查端口后重试。',
+        en: 'Port {port} is in use or unavailable. Check the port and try again.',
+    },
+    'clients.portSaved': { zh: 'HTTP 端口已设为 {port}', en: 'HTTP port set to {port}' },
+    'clients.portSyncTitle': { zh: '同步客户端端口？', en: 'Update client ports?' },
+    'clients.portSyncBody': {
+        zh: 'HTTP 已切换到端口 {port}。是否备份并更新 {names} 中使用端口 {previous} 的本机地址？仅更新凭证匹配的配置。其他客户端请手动更新。',
+        en: 'HTTP now uses port {port}. Back up and update local URLs using port {previous} in {names}? Only entries with matching tokens will change. Update other clients manually.',
+    },
+    'clients.portSync': { zh: '备份并同步', en: 'Back up and update' },
+    'clients.portManual': {
+        zh: 'HTTP 已切换到 {port}，请更新客户端地址并重新连接。',
+        en: 'HTTP switched to {port}. Update client URLs and reconnect.',
+    },
+    'clients.portSynced': {
+        zh: '已同步端口 {port}，请刷新客户端连接。',
+        en: 'Updated clients to port {port}. Reconnect to apply.',
+    },
+    'clients.portSyncFailed': {
+        zh: 'HTTP 已切换到 {port}，{names} 未同步，请手动检查配置。',
+        en: 'HTTP switched to {port}. Check the configuration for {names} manually.',
     },
     'clients.otherPill': {
         zh: '其他',
@@ -113,8 +164,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Other clients',
     },
     'clients.otherSub': {
-        zh: '通过 Streamable HTTP 接入',
-        en: 'Connect over Streamable HTTP',
+        zh: '选择目标客户端可访问的地址。复制接入信息后，粘贴给该客户端中的 AI 助手配置并验证。',
+        en: 'Choose a URL the target client can reach. Copy the instructions and paste them into that client’s AI assistant for setup and verification.',
     },
     'clients.otherAvailable': {
         zh: 'HTTP 入口运行中',
@@ -133,29 +184,10 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Copy setup instructions with Token',
     },
     'clients.previewPrompt': {
-        zh: '预览',
-        en: 'Preview',
+        zh: '预览接入说明（不含 Token）',
+        en: 'Preview instructions without token',
     },
-    'clients.kvAddress': {
-        zh: '地址',
-        en: 'Address',
-    },
-    'clients.kvAuth': {
-        zh: '鉴权',
-        en: 'Auth',
-    },
-    'clients.copyAddress': {
-        zh: '复制地址',
-        en: 'Copy address',
-    },
-    'clients.copyAuthToken': {
-        zh: '复制 Token',
-        en: 'Copy Token',
-    },
-    'clients.addressCopied': {
-        zh: '地址已复制',
-        en: 'Address copied',
-    },
+
     'clients.promptAddress': {
         zh: '接入地址',
         en: 'Setup address',
@@ -192,6 +224,11 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'config.terminalOperations': { zh: '终端操作', en: 'Terminal operations' },
     'config.fileTransfer': { zh: '文件传输', en: 'File transfers' },
     'config.fileTransferScope': { zh: '仅 SSH 会话', en: 'SSH sessions only' },
+    'config.sftpTransfer': { zh: 'SFTP 文件传输', en: 'SFTP transfers' },
+    'config.sftpTransferHelp': {
+        zh: '分别允许模型上传本机文件、下载远端文件。',
+        en: 'Allow local uploads and remote downloads independently.',
+    },
     'config.allowUpload': { zh: '上传文件', en: 'Upload files' },
     'config.allowUploadHelp': {
         zh: '允许模型使用 Tabby 原生 SFTP 上传本机文件。',
@@ -201,6 +238,64 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'config.allowDownloadHelp': {
         zh: '允许模型使用 Tabby 原生 SFTP 下载远端文件。',
         en: "Allow the model to download remote files using Tabby's native SFTP.",
+    },
+    'config.connections': { zh: '终端连接', en: 'Connections' },
+    'config.sharedSkills': { zh: '共享技能', en: 'Shared skills' },
+    'config.permissionChangeFailed': {
+        zh: '权限保存失败，该权限已关闭。{error}',
+        en: 'Could not save this permission. It has been turned off. {error}',
+    },
+    'config.allowWriteTerminal': { zh: '写入终端', en: 'Write to terminals' },
+    'config.allowWriteTerminalHelp': {
+        zh: '开启后，模型可以填入命令，默认由你按回车执行。',
+        en: 'Allow the model to type commands. By default, you press Enter to run them.',
+    },
+    'config.autoEnterShort': { zh: '自动回车', en: 'Auto Enter' },
+    'config.enterMode': { zh: '回车方式', en: 'Enter mode' },
+    'config.waitModeHelp': {
+        zh: '模型填入命令，等你按回车执行。',
+        en: 'The model types a command and waits for you to press Enter.',
+    },
+    'config.autoModeSaved': { zh: '已开启自动回车', en: 'Auto Enter enabled' },
+    'config.waitModeSaved': { zh: '已切换为等待回车', en: 'Switched to Wait for Enter' },
+    'config.restoreAutoEnter': {
+        zh: '重新开启写入时，将恢复之前启用的自动回车。白名单规则仍然适用。',
+        en: 'Turning writing back on will restore automatic Enter. Whitelist rules still apply.',
+    },
+    'config.allowSendKeys': { zh: '发送特殊按键', en: 'Send terminal keys' },
+    'config.allowSendKeysHelp': {
+        zh: '每次确认后发送一个按键，可能中断任务、清空输入或退出会话。',
+        en: 'Approve each key separately. A key can interrupt a task, clear input or end a session.',
+    },
+    'config.allowListProfiles': { zh: '查看连接配置', en: 'List saved profiles' },
+    'config.allowListProfilesHelp': {
+        zh: '列出保存的本地和 SSH 配置摘要，不含凭据。',
+        en: 'List saved local and SSH profile summaries without credentials.',
+    },
+    'config.allowConnectTab': { zh: '打开或重连终端', en: 'Open or reconnect terminals' },
+    'config.allowConnectTabHelp': {
+        zh: '使用已有配置 ID 或标签 ID 建立连接，认证由 Tabby 处理。',
+        en: 'Connect using a known profile or tab ID. Tabby handles authentication.',
+    },
+    'config.allowCloseTab': { zh: '关闭临时终端', en: 'Close temporary terminals' },
+    'config.allowCloseTabHelp': {
+        zh: '仅允许申请关闭 MCP 新建的终端，每次需要确认。',
+        en: 'Request closure of MCP-created terminals only. Each closure needs approval.',
+    },
+    'config.allowListFiles': { zh: '浏览远端目录', en: 'Browse remote directories' },
+    'config.allowListFilesHelp': {
+        zh: '列出 SFTP 目录中的名称、类型、大小和修改时间。上传和下载单独授权。',
+        en: 'List SFTP names, types, sizes and modification times. Upload and download permissions are separate.',
+    },
+    'config.allowReadSkills': { zh: '读取共享技能', en: 'Read shared skills' },
+    'config.allowReadSkillsHelp': {
+        zh: '允许列出和读取共享技能。关闭后仍可读取插件自带的使用指南。',
+        en: 'List and read shared skills. The bundled guide remains accessible when this is off.',
+    },
+    'config.allowSaveSkill': { zh: '保存共享技能', en: 'Save shared skills' },
+    'config.allowSaveSkillHelp': {
+        zh: '允许提出新建或更新请求，每次查看差异并确认后才保存。',
+        en: 'Allow proposals to create or update skills. Review and approve each change before saving.',
     },
     'config.bindNotApplied': {
         zh: '未能确认 HTTP 入口已监听 {host}，请检查持有监听的 Tabby 窗口。',
@@ -227,16 +322,16 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Set between 1 and 5,000 lines.',
     },
     'config.allowWait': {
-        zh: '等待用户按回车',
-        en: 'Wait for you to press Enter',
+        zh: '等待回车',
+        en: 'Wait for Enter',
     },
     'config.allowAutoEnter': {
         zh: '允许模型自动按回车',
         en: 'Allow the model to press Enter',
     },
     'config.allowAutoEnterHelp': {
-        zh: '默认由你按回车。开启后，模型可在写入命令时请求立即提交。白名单规则仍然适用。',
-        en: 'By default, you press Enter. Turn this on to let the model request immediate submission when it types a command. Whitelist rules still apply.',
+        zh: '模型可直接执行命令，白名单规则仍然适用。',
+        en: 'The model can run commands immediately. Whitelist rules still apply.',
     },
     'config.confirmAutoEnterTitle': {
         zh: '允许模型自动按回车？',
@@ -518,6 +613,21 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '日志已清空',
         en: 'Logs cleared',
     },
+    'confirm.send_keys.title': { zh: '发送终端按键？', en: 'Send a terminal key?' },
+    'confirm.send_keys.warning': {
+        zh: '按键会立即生效，可能中断任务、清除输入或退出当前会话。',
+        en: 'This key takes effect immediately and may interrupt a task, clear input or end the session.',
+    },
+    'confirm.send_keys.approve': { zh: '发送按键', en: 'Send key' },
+    'confirm.close_tab.title': {
+        zh: '关闭 MCP 创建的终端？',
+        en: 'Close this MCP-created terminal?',
+    },
+    'confirm.close_tab.warning': {
+        zh: '关闭可能中断未检测到的任务并丢失未保存的内容。请确认目标终端已用完。',
+        en: 'Closing may interrupt undetected tasks and discard unsaved work. Check that you are done with this terminal.',
+    },
+    'confirm.close_tab.approve': { zh: '关闭终端', en: 'Close terminal' },
     'confirm.title': {
         zh: '写入终端？',
         en: 'Write to the terminal?',
@@ -1036,10 +1146,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: 'HTTP 未运行。确认插件已加载后再试。',
         en: 'HTTP is not running. Confirm the plugin is loaded, then try again.',
     },
-    'clients.noAddress': {
-        zh: '(未选择地址)',
-        en: '(no address selected)',
-    },
+
     'clients.rebindHttp': {
         zh: '正在应用 HTTP 监听设置…',
         en: 'Applying HTTP listener settings…',
@@ -1057,7 +1164,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'There is no token yet',
     },
     'clients.tokenCopied': {
-        zh: '已复制 token',
+        zh: '已复制 Token',
         en: 'Token copied',
     },
     'common.copyFailed': {
@@ -1364,37 +1471,59 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '写入 Grok Build 配置失败: {err}',
         en: 'Could not write the Grok Build config: {err}',
     },
+    'clients.remotePrompt.endpoint': { zh: '连接方式', en: 'Connection' },
+    'clients.remotePrompt.steps': { zh: '配置与验证', en: 'Setup and verification' },
+    'clients.remotePrompt.troubleshooting': {
+        zh: '排查与反馈',
+        en: 'Troubleshooting and reporting',
+    },
     'clients.remotePrompt.intro': {
-        zh: '请将以下 Tabby MCP 服务器接入你当前使用的客户端，并验证连接是否成功。它用于访问 Tabby 终端、SFTP 文件传输和共享技能。',
-        en: 'Connect the following Tabby MCP server to your current client and verify the connection. It provides access to Tabby terminals, SFTP file transfers, and shared skills.',
+        zh: '请将以下 Tabby MCP 服务器接入你当前使用的客户端，并实际验证连接。Tabby 已提供终端、SFTP 和共享技能服务，无需安装或启动新的服务端。',
+        en: 'Connect the following Tabby MCP server to your current client and verify it. Tabby already hosts the terminal, SFTP and shared skill tools. No server installation is needed.',
     },
     'clients.remotePrompt.transport': {
-        zh: '传输方式: Streamable HTTP',
-        en: 'Transport: Streamable HTTP',
+        zh: '传输方式: Streamable HTTP（使用下方完整 URL，无需启动本地命令）',
+        en: 'Transport: Streamable HTTP (use the full URL below without a launch command)',
     },
-    'clients.remotePrompt.configure': {
-        zh: '1. 找到当前客户端的 MCP 配置位置，按其支持的结构添加 tabby-mcp-jc，保留其他服务器和已有设置。已有相同配置时直接复用；同名配置不同时，先说明差异并确认覆盖。',
-        en: '1. Locate the current client’s MCP configuration and add tabby-mcp-jc using its supported schema, preserving other servers and settings. Reuse an identical entry; if an entry with the same name differs, explain the differences and confirm before replacing it.',
+    'clients.remotePrompt.loopback': {
+        zh: '本机接入。127.0.0.1 指向运行 MCP 客户端的环境。若客户端在云端、容器或另一台机器且无法访问该地址，请向我索取可达地址，不要自行开放端口。',
+        en: 'Local connection. Loopback refers to the MCP client’s environment. If the client runs in the cloud, a container or another machine and cannot reach this endpoint, ask me for a reachable URL. Do not expose a port.',
     },
-    'clients.remotePrompt.verify': {
-        zh: '2. 写入后刷新或重连 MCP；若需要用户重启客户端，请说明。连接后获取工具列表，再调用 list_tabs 验证。返回空标签列表也表示调用成功；若失败，请报告实际错误和下一步排查方式。',
-        en: '2. Refresh or reconnect MCP after saving. If the user needs to restart the client, explain that step. Once connected, list the available tools and call list_tabs to verify. An empty tab list still counts as a successful call; on failure, report the actual error and the next diagnostic step.',
+    'clients.remotePrompt.lan': {
+        zh: '局域网接入。请确认客户端能访问所选内网 IP 和端口，Tabby 的 HTTP 监听范围为“局域网”。',
+        en: 'LAN connection. Check that the client can reach the selected private IP and port and that Tabby is listening on the LAN.',
     },
-    'clients.remotePrompt.credentials': {
-        zh: '请将下方 Token 用于 Authorization 请求头，不要在回复中回显完整 Token。',
-        en: 'Use the Token below in the Authorization header, and do not repeat the full Token in your response.',
+    'clients.remotePrompt.public': {
+        zh: '公网接入。使用下方完整地址，保留隧道或反向代理路径。连接失败时检查代理是否转发 Authorization 和 Mcp-Session-Id。',
+        en: 'Public endpoint. Preserve the full tunnel or reverse proxy path. If connecting fails, check whether the proxy forwards Authorization and Mcp-Session-Id.',
     },
     'clients.remotePrompt.name': {
         zh: '名称: {name}',
         en: 'Name: {name}',
     },
     'clients.remotePrompt.jsonHeading': {
-        zh: '通用 JSON 配置参考（请按当前客户端支持的格式转换）：',
-        en: 'Generic JSON configuration reference (adapt it to the format supported by your current client):',
+        zh: '连接参数（通用 JSON，请按客户端实际格式转换）',
+        en: 'Connection settings (generic JSON, adapt to your client’s schema)',
+    },
+    'clients.remotePrompt.configure': {
+        zh: '1. **合并配置**　 确认当前客户端支持 Streamable HTTP 和 Bearer 鉴权。将上面的条目合并到它实际使用的 MCP 配置，保留其他服务器和已有设置。相同条目直接复用，同名但不同则先说明差异并确认覆盖。',
+        en: '1. **Merge settings.** Check that the client supports Streamable HTTP with Bearer authentication. Merge the entry above into its active MCP configuration, preserving other servers and settings. Reuse an identical entry. If the same name has different settings, explain the differences and confirm before replacing it.',
+    },
+    'clients.remotePrompt.credentials': {
+        zh: '2. **设置鉴权**　 自定义请求头使用 JSON 中的完整 `Authorization` 值。若客户端有独立的 Bearer Token 输入框，只填 Bearer 后面的令牌，两种方式选一种。不要在回复中回显完整 Token，也不要写入日志或提交到版本库。',
+        en: '2. **Set authentication.** For a custom `Authorization` header, use the full value in the JSON. For a dedicated Bearer token field, use only the token after the space. Choose one method. Keep the token out of replies, logs and version control.',
+    },
+    'clients.remotePrompt.verify': {
+        zh: '3. **重连并验证**　 保存后刷新或重连 MCP。通过当前客户端获取工具列表（`tools/list`），在 tabby-mcp-jc 下直接调用 `list_tabs({})`。返回 `tabs` 数组和 `permissions` 即验证通过，返回空标签列表也表示调用成功。仅做只读验证，不执行终端命令，不修改权限。',
+        en: '3. **Reconnect and verify.** Reload or reconnect MCP. In this client, list the tools (`tools/list`) on tabby-mcp-jc, then call `list_tabs({})`. A `tabs` array and `permissions` confirm success, even if tabs is empty. Use read-only checks. Do not run terminal commands or change permissions.',
+    },
+    'clients.remotePrompt.diagnose': {
+        zh: '若连接失败，401 检查令牌和 Bearer 前缀，403 检查 Origin，404 检查 /mcp 路径或重新建立失效会话，503 检查服务是否暂停。浏览器 GET 返回 405 时，请改用 MCP 客户端握手。',
+        en: 'If setup fails, check the token and Bearer prefix for 401, Origin for 403, the /mcp path or an expired session for 404, and whether Tabby MCP is paused for 503. A browser GET may return 405. Use an MCP client handshake.',
     },
     'clients.remotePrompt.footer': {
-        zh: '若你无法修改自身配置，请把对应片段和配置文件位置告诉用户；无法确定位置时请明确说明。请报告实际完成的配置、重连和验证结果，不要将写入配置视为连接成功。',
-        en: 'If you cannot edit your own configuration, give the user the appropriate snippet and config file location; say when the location is unknown. Report the actual configuration, reconnection, and verification results. Saving a configuration alone does not prove the connection works.',
+        zh: '请分别报告配置、重连、list_tabs 验证结果。未验证时说明阻塞点和下一步。若你无法修改自身配置，请把对应片段和配置文件位置告诉用户，用 `<YOUR_TOKEN>` 代替令牌。位置不确定时先询问客户端名称和运行环境。',
+        en: 'Report configuration, reconnection and list_tabs verification separately. If unverified, explain the blocker and next step. If you cannot edit your own configuration, give the user a client-specific snippet with `<YOUR_TOKEN>` and the settings location. Ask which client and environment they use if needed.',
     },
     'toast.info': {
         zh: '提示',
@@ -1436,30 +1565,12 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: 'Streamable HTTP',
         en: 'Streamable HTTP',
     },
-    'clients.bindReadonly': {
-        zh: '实际监听范围',
-        en: 'Active listener scope',
-    },
-    'clients.viewBindScope': {
-        zh: '查看监听范围',
-        en: 'View listener settings',
-    },
+
     'clients.lanLoopbackOnly': {
-        zh: 'HTTP 入口当前仅监听本机。请查看监听范围后再使用局域网地址。',
+        zh: 'HTTP 入口当前仅监听本机。使用局域网地址前，请在上方切换监听范围。',
         en: 'The HTTP listener is limited to this machine. Check its settings before using a LAN address.',
     },
-    'clients.bindUnknown': {
-        zh: '待确认',
-        en: 'Awaiting confirmation',
-    },
-    'clients.bindSummaryLoopback': {
-        zh: '仅本机 · 端口 {port}',
-        en: 'This computer only · port {port}',
-    },
-    'clients.bindSummaryLan': {
-        zh: '局域网 · 端口 {port}',
-        en: 'Local network · port {port}',
-    },
+
     'clients.cursor.removeBody': {
         zh: '会从 {path} 的 mcpServers 里删除 "{name}" 条目。\n原文件会先备份,其它 MCP server 不受影响。',
         en: 'This will delete the "{name}" entry from mcpServers in {path}.\nThe original file is backed up first. Other MCP servers are left alone.',
@@ -1495,6 +1606,22 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'whitelist.invalidRegex': {
         zh: '第 {lines} 行未识别为正则，将按命令前缀匹配。',
         en: 'Line(s) {lines} will match as command prefixes because they are not valid regular expressions.',
+    },
+    'skills.metadata': { zh: '技能信息', en: 'Skill details' },
+    'skills.metadataHint': {
+        zh: '选填，帮助模型按需查找',
+        en: 'Optional, helps models find this skill',
+    },
+    'skills.purpose': { zh: '用途', en: 'Description' },
+    'skills.purposeHint': {
+        zh: '适合在哪些任务中使用？',
+        en: 'When should a model use this skill?',
+    },
+    'skills.keywords': { zh: '关键词', en: 'Keywords' },
+    'skills.keywordsHint': { zh: '多个关键词用逗号分隔', en: 'Separate keywords with commas' },
+    'skills.metadataSourceOnly': {
+        zh: '为保留原始格式，请直接在 Markdown 中编辑文件头。',
+        en: 'Edit the front matter directly in Markdown to preserve its format.',
     },
     'skills.title': { zh: '技能', en: 'Skill management' },
     'skills.pendingCount': { zh: '{n} 个待确认', en: '{n} pending review' },

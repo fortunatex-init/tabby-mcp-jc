@@ -95,6 +95,29 @@ function bearerFields(lines: string[], section: CodexSection): BearerField[] {
     return fields;
 }
 
+/** 仅改写唯一、凭证和旧地址均匹配的本机 URL，保留注释、其他字段和请求头。 */
+export function moveCodexEndpoint(
+    raw: string,
+    from: string,
+    to: string,
+    token: string,
+): string | null {
+    if (!token) return null;
+    const lines = raw.split(/\r?\n/);
+    const sections = readCodexSections(lines);
+    const main = sections.filter(s => s.kind === 'main');
+    if (main.length !== 1) return null;
+    const fields = sections.filter(s => s.kind !== 'sub').flatMap(s => bearerFields(lines, s));
+    if (fields.length !== 1 || fields[0].token !== token) return null;
+    const rows = main[0].assignments.filter(row => URL_LINE.test(lines[row]));
+    if (rows.length !== 1) return null;
+    const row = rows[0];
+    const url = URL_LINE.exec(lines[row])![1].slice(1, -1);
+    if (!sameUrl(url, from) || !url.includes(from)) return null;
+    lines[row] = lines[row].replace(from, to);
+    return lines.join(raw.includes('\r\n') ? '\r\n' : '\n');
+}
+
 export function updateCodexBearer(
     raw: string,
     newTokenOrOpts: string | CodexBearerUpdateOpts,

@@ -434,6 +434,110 @@ test('技能手动保存携带读入版本，保存成功才更新草稿基线',
     assert.equal(calls.filter(call => call[0] === 'save').at(-1)[3], 'saved-2');
 });
 
+test('旧技能未填信息时内容不变，填写后保存完整文件，预览只显示正文', async () => {
+    const f = fixture();
+    const ui = f.component;
+    const body = '# 部署\n\n按步骤执行。\n';
+    f.documents.set(helpNode.path, { content: body, revision: 'old-format' });
+    await ui.select(helpNode);
+    ui.editing = true;
+    assert.deepEqual(ui.metadata, { name: '', description: '', keywords: '' });
+    assert.equal(ui.dirty, false);
+    await ui.save();
+    assert.equal(
+        f.calls.some(([op]) => op === 'save'),
+        false,
+    );
+
+    ui.editMetadata('name', 'Docker 部署');
+    ui.editMetadata('description', '在 Debian 主机安装 Docker');
+    ui.editMetadata('keywords', '容器，docker, ');
+    assert.equal(ui.metadata.keywords, '容器，docker, ');
+    ui.editMetadata('keywords', '容器，docker, compose');
+    assert.equal(ui.dirty, true);
+    assert.ok(ui.draft.endsWith(body));
+    assert.equal(f.documents.get(helpNode.path).content, body);
+    await ui.save();
+    assert.deepEqual(
+        f.calls.find(([op]) => op === 'save'),
+        ['save', helpNode.path, ui.draft, 'old-format'],
+    );
+    await ui.reloadFile();
+    assert.deepEqual(ui.metadata, {
+        name: 'Docker 部署',
+        description: '在 Debian 主机安装 Docker',
+        keywords: '容器, docker, compose',
+    });
+    assert.match(ui.previewHtml, /<h1>部署<\/h1>/);
+    assert.doesNotMatch(ui.previewHtml, /Debian|compose|keywords|<hr/);
+    assert.equal(ui.dirty, false);
+});
+
+test('直接编辑 Markdown 后表单同步，仅更新指定字段，冲突保留草稿，取消还原', async () => {
+    const f = fixture();
+    const ui = f.component;
+    await ui.select(helpNode);
+    ui.editing = true;
+    ui.draft = '---\nname: DevOps\ncustom: keep-me\nkeywords: [docker, linux]\n---\n# Help';
+    ui.updatePreview();
+    assert.deepEqual(ui.metadata, { name: 'DevOps', description: '', keywords: 'docker, linux' });
+    ui.editMetadata('description', '故障排查');
+    assert.ok(ui.draft.includes('custom: keep-me'));
+    assert.ok(ui.draft.includes('keywords: [docker, linux]'));
+    const draft = ui.draft;
+    f.conflict(true);
+    await ui.save();
+    assert.equal(ui.draft, draft);
+    assert.equal(ui.metadata.description, '故障排查');
+    f.approve(false);
+    await ui.select(rootNode);
+    assert.equal(ui.draft, draft);
+    f.approve(true);
+    await ui.cancelEdit();
+    assert.deepEqual(ui.metadata, { name: '', description: '', keywords: '' });
+    assert.equal(ui.draft, 'Original help');
+    assert.equal(ui.dirty, false);
+});
+
+test('用途可换行，关键词内含逗号时保留原始列表供源码编辑', async () => {
+    const ui = fixture().component;
+    await ui.select(helpNode);
+    ui.editing = true;
+    ui.draft = '---\ndescription: |\n  第一步\n  第二步\n---\n# Help';
+    ui.updatePreview();
+    assert.equal(ui.metadata.description, '第一步\n第二步');
+    ui.editMetadata('description', '第一步\n第二步\n第三步');
+    ui.updatePreview();
+    assert.equal(ui.metadata.description, '第一步\n第二步\n第三步');
+    const raw = '---\nkeywords: ["one,two", "three"]\n---\n# Help';
+    ui.draft = raw;
+    ui.updatePreview();
+    assert.equal(ui.metadata, null);
+    ui.editMetadata('keywords', 'new');
+    assert.equal(ui.draft, raw);
+});
+
+test('新建技能可填信息，指南与包含重复字段的文件头仅接受源码编辑', async () => {
+    const f = fixture();
+    const ui = f.component;
+    f.createResponse({ kind: 'file', name: 'new.md' });
+    await ui.create('');
+    ui.editMetadata('name', 'New');
+    assert.equal(ui.dirty, true);
+    assert.match(ui.draft, /New/);
+    const raw = '---\nname: first\nname: duplicate\n---\n# Test';
+    ui.draft = raw;
+    ui.updatePreview();
+    assert.equal(ui.metadata, null);
+    ui.editMetadata('name', 'Changed');
+    assert.equal(ui.draft, raw);
+    await ui.select(rootNode);
+    ui.editing = true;
+    assert.equal(ui.metadata, null);
+    ui.editMetadata('name', 'Changed');
+    assert.equal(ui.draft, '# Root');
+});
+
 test('指南按显示名和路径可搜索，禁用结构编辑；子目录同名文件仍可编辑和删除', async () => {
     const f = fixture();
     const ui = f.component;

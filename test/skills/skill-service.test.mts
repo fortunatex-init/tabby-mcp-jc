@@ -30,6 +30,7 @@ function fixture(options: { stateDir?: string; baseSkill?: string } = {}) {
     const errors: string[] = [];
     let insideZone = false;
     const assignments: Array<{ key: PropertyKey; insideZone: boolean }> = [];
+    const settings = { allowSaveSkill: true };
     const service: SkillServiceType = new SkillService(
         {
             run: fn => {
@@ -68,8 +69,10 @@ function fixture(options: { stateDir?: string; baseSkill?: string } = {}) {
         },
         { error: message => errors.push(message) },
         control,
+        { store: { tabbyMcp: settings } },
     );
     return {
+        settings,
         service,
         stateDir,
         refs,
@@ -90,6 +93,72 @@ async function until(predicate: () => boolean) {
     }
     assert.fail('Expected asynchronous state did not arrive');
 }
+
+test('模型只查摘要，按章节分页，误传片段版本时不覆盖其他章节或弹出保存确认', async () => {
+    const f = fixture({ baseSkill: '# 自定义指南\n## execution\n自定义步骤' });
+    try {
+        const { ToolsService } = loadService('src/services/tools.service.ts');
+        Object.assign(f.settings, { allowReadSkills: true });
+        const tools = new ToolsService(
+            { list: () => [] },
+            { store: { tabbyMcp: f.settings } },
+            { write() {} },
+            {},
+            {},
+            { ...f.control, record() {} },
+            {},
+            f.service,
+        );
+        const relative = 'ops/docker.md';
+        const content =
+            '---\nname: Docker\nkeywords: [镜像]\n---\n# Docker\n## 拉取\n步骤一\n步骤二\n## 构建\n其他内容';
+        await f.service.initialize();
+        await f.service.store.save(relative, content, null);
+        f.service.store.list = async () => assert.fail('模型检索不应构造设置页文件树');
+        const first = await tools.call('list_skills', {});
+        assert.deepEqual(
+            first.entries.map(item => item.kind),
+            ['file', 'directory'],
+        );
+        assert.equal(first.entries[1].children, undefined);
+        const page = await tools.call('list_skills', { query: '镜像', path: 'ops', limit: 1 });
+        assert.equal(page.total, 1);
+        assert.equal(page.has_more, false);
+        assert.deepEqual(page.entries, [
+            { path: relative, kind: 'file', name: 'Docker', keywords: ['镜像'] },
+        ]);
+        const custom = await tools.call('read_skill', { path: 'SKILL.md', section: 'execution' });
+        assert.equal(custom.content, '## execution\n自定义步骤');
+        assert.equal(custom.builtin, undefined);
+        const part = await tools.call('read_skill', {
+            path: relative,
+            section: '拉取',
+            offset: 1,
+            limit: 1,
+        });
+        assert.equal(part.content, '步骤一\n');
+        assert.equal(part.partial, true);
+        assert.equal(part.total_lines, 3);
+        assert.equal(part.has_more, true);
+        assert.equal(part.offset, 1);
+        const full = await tools.call('read_skill', { path: relative });
+        assert.deepEqual(full, { path: relative, ...(await f.service.read(relative)) });
+        assert.notEqual(full.revision, part.revision);
+        await assert.rejects(
+            tools.call('save_skill', {
+                path: relative,
+                content: part.content,
+                description: '测试片段保护',
+                expected_revision: part.revision,
+            }),
+            { code: 'skill_conflict' },
+        );
+        assert.equal(f.refs.length, 0);
+        assert.equal((await f.service.read(relative)).content, content);
+    } finally {
+        f.close();
+    }
+});
 
 test('服务保存排序并通知变化，另一个窗口能检测排序更新且不打开确认弹窗', async () => {
     const f = fixture();

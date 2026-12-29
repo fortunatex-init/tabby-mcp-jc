@@ -9,6 +9,7 @@ import { t } from '../i18n/t';
 import {
     CURSOR_SERVER_KEY,
     inspectCursorConfig,
+    moveCursorEndpoint,
     renderCursorInstall,
     renderCursorUninstall,
 } from '../core/cursor-mcp';
@@ -27,6 +28,19 @@ export class CursorService {
 
     get bearerToken(): string {
         return readBearerToken();
+    }
+
+    /** 端口变更仅同步匹配项，沿用接入时的备份和原子写入。 */
+    syncPort(previousPort: number, port: number): boolean {
+        if (readHttpPort() !== port) return false;
+        const path = this.configPath;
+        const text = moveCursorEndpoint(
+            fs.readFileSync(path, 'utf8'),
+            getLocalMcpUrl(previousPort),
+            getLocalMcpUrl(port),
+            this.bearerToken,
+        );
+        return text !== null && writeConfigFile(path, text).ok;
     }
 
     status(): ClientStatus {

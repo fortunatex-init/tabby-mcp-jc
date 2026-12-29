@@ -21,7 +21,7 @@ test('重连等待 Tabby 会话打开，重复调用和在线调用均不触发�
     let runs = 0;
     const tools = new ToolsService(
         registry,
-        {},
+        { store: { tabbyMcp: { allowConnectTab: true } } },
         { write() {} },
         {
             run(action: () => Promise<void>) {
@@ -33,15 +33,26 @@ test('重连等待 Tabby 会话打开，重复调用和在线调用均不触发�
         { record() {} },
     );
 
-    const reconnecting = tools.call('reconnect_tab', { tab_id });
-    await assert.rejects(tools.call('reconnect_tab', { tab_id }), {
+    const reconnecting = tools.call('connect_tab', { tab_id });
+    await assert.rejects(tools.call('connect_tab', { tab_id }), {
         code: 'reconnect_in_progress',
     });
     attempt.resolve();
-    assert.deepEqual(await reconnecting, { ok: true, status: 'reconnected' });
+    assert.deepEqual(await reconnecting, {
+        tab_id,
+        reused: true,
+        connected: true,
+        ready: true,
+        timed_out: false,
+        status: 'reconnected',
+    });
     assert.equal(registry.get(tab_id), tab);
-    assert.deepEqual(await tools.call('reconnect_tab', { tab_id }), {
-        ok: true,
+    assert.deepEqual(await tools.call('connect_tab', { tab_id }), {
+        tab_id,
+        reused: true,
+        connected: true,
+        ready: true,
+        timed_out: false,
         status: 'already_connected',
     });
     assert.equal(runs, 1);
@@ -60,24 +71,28 @@ test('原生重连完成但会话仍关闭时返回失败，并允许重新尝�
     const tab_id = registry.register(tab);
     const tools = new ToolsService(
         registry,
-        {},
+        { store: { tabbyMcp: { allowConnectTab: true } } },
         { write() {} },
         { run: (action: () => Promise<void>) => action() },
         {},
         { record() {} },
     );
 
-    await assert.rejects(tools.call('reconnect_tab', { tab_id }), { code: 'reconnect_failed' });
+    await assert.rejects(tools.call('connect_tab', { tab_id }), { code: 'reconnect_failed' });
     tab.reconnect = async () => {
         tab.session = { open: true };
     };
-    assert.deepEqual(await tools.call('reconnect_tab', { tab_id }), {
-        ok: true,
+    assert.deepEqual(await tools.call('connect_tab', { tab_id }), {
+        tab_id,
+        reused: true,
+        connected: true,
+        ready: true,
+        timed_out: false,
         status: 'reconnected',
     });
 
     const localTabId = registry.register({ session: { open: true } });
-    await assert.rejects(tools.call('reconnect_tab', { tab_id: localTabId }), {
+    await assert.rejects(tools.call('connect_tab', { tab_id: localTabId }), {
         code: 'reconnect_unsupported',
     });
 });
@@ -112,7 +127,7 @@ test('断开的等待不消费回车，回车后断开的等待也不返回输�
     const tab_id = registry.register(tab);
     const tools = new ToolsService(
         registry,
-        { store: { tabbyMcp: { waitForEnter: true } } },
+        { store: { tabbyMcp: { allowWriteTerminal: true, waitForEnter: true } } },
         { write() {} },
         {},
         {},
@@ -154,7 +169,7 @@ test('已确认的写入在共享暂停标志生效后不再送入终端', async
     };
     const tools = new ToolsService(
         { get: () => tab, judgeLine: () => null },
-        { store: { tabbyMcp: { whitelist: [] } } },
+        { store: { tabbyMcp: { whitelist: [], allowWriteTerminal: true } } },
         { write() {} },
         {},
         {},

@@ -112,7 +112,9 @@ export class ActivityTabFlashService implements OnDestroy {
     /** 对每次调用单独计数，某个等待结束不能覆盖同标签上其他客户端的状态。 */
     begin(tabId: string, kind: ActivityKind, caller = 'AI'): (() => void) | undefined {
         if (!this.registry.get(tabId)) return;
-        const operation = kind === 'write_terminal' || kind === 'upload_file' ? 'write' : 'read';
+        const operation = ['write_terminal', 'upload_file', 'send_keys', 'close_tab'].includes(kind)
+            ? 'write'
+            : 'read';
         const entry: TabActivity = { tabId, caller, operation, started: Date.now() };
         this.entries.add(entry);
         this.schedule();

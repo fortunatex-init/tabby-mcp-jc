@@ -12,6 +12,24 @@ import {
 } from '../../src/core/http-bind.ts';
 
 import { isAuthorized } from '../../src/core/http-auth.ts';
+import { preferredHttpPort } from '../../src/core/http-endpoint.ts';
+
+test('端口选择依次使用有效环境变量、用户保存值和默认端口', context => {
+    const previous = process.env.TABBY_MCP_HTTP_PORT;
+    context.after(() => {
+        if (previous === undefined) delete process.env.TABBY_MCP_HTTP_PORT;
+        else process.env.TABBY_MCP_HTTP_PORT = previous;
+    });
+    delete process.env.TABBY_MCP_HTTP_PORT;
+    assert.equal(preferredHttpPort(0), 18765);
+    assert.equal(preferredHttpPort(65536), 18765);
+    assert.equal(preferredHttpPort(1), 1);
+    assert.equal(preferredHttpPort(65535), 65535);
+    process.env.TABBY_MCP_HTTP_PORT = '24567';
+    assert.equal(preferredHttpPort(30000), 24567);
+    process.env.TABBY_MCP_HTTP_PORT = '65536';
+    assert.equal(preferredHttpPort(30000), 30000);
+});
 
 test('resolveHttpBindHost 默认本机回环', () => {
     assert.equal(resolveHttpBindHost(), DEFAULT_HTTP_BIND_HOST);

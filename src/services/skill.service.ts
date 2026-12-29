@@ -2,8 +2,16 @@ import * as fs from 'fs';
 import { Injectable, NgZone, OnDestroy } from '@angular/core';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { Subject } from 'rxjs';
+import { ConfigService } from 'tabby-core';
+import { requirePermission } from '../core/model-permissions';
 
-import { BaseSkillConflict, SkillEntry, SkillStore } from '../core/skill-store';
+import {
+    BaseSkillConflict,
+    SkillDiscoveryOptions,
+    SkillDiscoveryResult,
+    SkillEntry,
+    SkillStore,
+} from '../core/skill-store';
 import { BASE_SKILL_PATH } from '../core/base-skill';
 import { SkillConfirmModalComponent } from '../components/skillConfirmModal.component';
 import { mcpModalOptions } from '../components/modal-style';
@@ -12,7 +20,7 @@ import { ToastService } from './toast.service';
 import { t } from '../i18n/t';
 import { getPauseFlagPath } from '../core/pause-flag';
 
-/** UI 和 MCP 共享的文件树；path 始终为技能根目录下的相对路径。 */
+/** 设置页使用的完整文件树，path 始终为技能根目录下的相对路径。 */
 export interface SkillTreeNode {
     name: string;
     path: string;
@@ -44,6 +52,7 @@ export class SkillService implements OnDestroy {
         private modal: NgbModal,
         private toast: ToastService,
         private control: McpControlService,
+        private config: ConfigService,
     ) {}
 
     /** 首次使用创建入口技能；升级冲突独立等待确认，不阻塞目录读取。 */
@@ -66,6 +75,12 @@ export class SkillService implements OnDestroy {
                 });
         }
         return this.ready;
+    }
+
+    /** 模型只查摘要，避免为整个设置页文件树计算每个文件的版本。 */
+    async discover(options: SkillDiscoveryOptions): Promise<SkillDiscoveryResult> {
+        await this.initialize();
+        return this.store.discover(options);
     }
 
     async list(): Promise<SkillTreeNode[]> {
@@ -162,6 +177,8 @@ export class SkillService implements OnDestroy {
         signal?.addEventListener('abort', onAbort, { once: true });
         if (signal?.aborted || this.control.paused) controller.abort();
         const assertActive = () => {
+            // 仅约束模型保存，在审批和等待文件锁之后也要复查。手动编辑不受影响。
+            requirePermission(this.config.store.tabbyMcp, 'allowSaveSkill');
             if (this.control.paused || controller.signal.aborted || this.destroyed) {
                 throw this.error('client_cancelled', t('skills.callCancelled'));
             }
@@ -174,6 +191,7 @@ export class SkillService implements OnDestroy {
             if (args.expected_revision !== undefined && args.expected_revision !== current?.hash) {
                 throw this.error('skill_conflict', t('skills.conflict'));
             }
+            assertActive();
             const accepted = await this.confirm(
                 {
                     source: caller || t('skills.unknownModel'),

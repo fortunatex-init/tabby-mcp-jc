@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import { getStateDir, getTokenPath } from './paths';
+import { writeAtomic } from './config-io';
 
 export { DEFAULT_HTTP_BIND_HOST, LAN_HTTP_BIND_HOST, resolveHttpBindHost } from './http-bind';
 
@@ -22,10 +23,18 @@ export function getLocalMcpUrl(port: number = DEFAULT_HTTP_PORT): string {
     return `http://127.0.0.1:${port}${MCP_HTTP_PATH}`;
 }
 
-/** 新配置尚未记录实际端口时，启动和状态展示使用相同的首选值。 */
-export function preferredHttpPort(): number {
+/** 保留既有环境变量的优先级，界面可据此明确提示端口由外部指定。 */
+export function environmentHttpPort(): number | null {
     const port = Number(process.env.TABBY_MCP_HTTP_PORT);
-    return Number.isInteger(port) && port > 0 && port <= 65535 ? port : DEFAULT_HTTP_PORT;
+    return Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
+}
+
+/** 未指定端口时保留默认入口及启动时的避让策略。 */
+export function preferredHttpPort(saved?: number): number {
+    return (
+        environmentHttpPort() ??
+        (Number.isInteger(saved) && saved > 0 && saved <= 65535 ? saved : DEFAULT_HTTP_PORT)
+    );
 }
 
 export function readHttpPort(): number {
@@ -44,10 +53,10 @@ export function readHttpPort(): number {
     return preferredHttpPort();
 }
 
+/** 原子公布实际监听端口，其他窗口和桥接程序读取时不会看到截断的端口号。 */
 export function writeHttpPort(port: number): void {
     fs.mkdirSync(getStateDir(), { recursive: true });
-
-    fs.writeFileSync(getHttpPortPath(), String(port), 'utf8');
+    writeAtomic(getHttpPortPath(), String(port));
 }
 
 export function readBearerToken(): string {

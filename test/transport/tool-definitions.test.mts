@@ -6,24 +6,26 @@ import { prepareOutputWait } from '../../src/core/await-output.ts';
 import { searchTerminal } from '../../src/core/terminal-output.ts';
 import { TOOL_DEFINITIONS } from '../../src/core/tool-definitions.ts';
 import { SERVER_INSTRUCTIONS } from '../../src/core/server-info.ts';
-import { BASE_SKILL_CONTENT } from '../../src/core/base-skill.ts';
+import { BASE_SKILL_CONTENT, GUIDE_SECTIONS } from '../../src/core/base-skill.ts';
+import { readSkillSlice } from '../../src/core/skill-markdown.ts';
 
 const byName = (name: string) => TOOL_DEFINITIONS.find(d => d.name === name);
 
-test('恒定暴露十五个工具，顺序固定', () => {
+test('恒定暴露十六个工具，顺序固定', () => {
     assert.deepEqual(
         TOOL_DEFINITIONS.map(d => d.name),
         [
             'list_tabs',
             'list_profiles',
-            'open_tab',
-            'reconnect_tab',
+            'connect_tab',
+            'close_tab',
             'read_terminal',
-            'read_selection',
             'search_terminal',
             'await_output',
             'write_terminal',
+            'send_keys',
             'await_enter',
+            'list_files',
             'upload_file',
             'download_file',
             'list_skills',
@@ -33,18 +35,22 @@ test('恒定暴露十五个工具，顺序固定', () => {
     );
 });
 
-test('打开标签只接收配置 ID 和连接策略，输出工具遵循读取权限', () => {
+test('连接目标二选一，输出工具遵循读取权限', () => {
     assert.deepEqual(byName('list_profiles').inputSchema.properties, {});
-    assert.deepEqual(byName('open_tab').inputSchema.required, ['profile_id']);
-    assert.deepEqual(Object.keys(byName('open_tab').inputSchema.properties), [
+    assert.deepEqual(byName('connect_tab').inputSchema.oneOf, [
+        { required: ['profile_id'] },
+        { required: ['tab_id'] },
+    ]);
+    assert.deepEqual(Object.keys(byName('connect_tab').inputSchema.properties), [
         'profile_id',
+        'tab_id',
         'reuse_existing',
         'reconnect_if_disconnected',
         'wait_until_connected',
         'timeout',
     ]);
-    assert.equal(byName('open_tab').inputSchema.properties.reuse_existing.default, true);
-    for (const name of ['read_selection', 'search_terminal', 'await_output']) {
+    assert.equal(byName('connect_tab').inputSchema.properties.reuse_existing.default, true);
+    for (const name of ['read_terminal', 'search_terminal', 'await_output']) {
         assert.match(byName(name).description, /read_disabled/);
         assert.ok(byName(name).inputSchema.required.includes('tab_id'));
     }
@@ -61,11 +67,10 @@ test('打开标签只接收配置 ID 和连接策略，输出工具遵循读取�
     assert.equal(byName('await_output').inputSchema.properties.patterns.items.type, 'string');
 });
 
-test('重连工具只需要标签 ID', () => {
-    const { inputSchema } = byName('reconnect_tab');
-    assert.deepEqual(inputSchema.required, ['tab_id']);
-    assert.deepEqual(Object.keys(inputSchema.properties), ['tab_id']);
-    assert.equal(inputSchema.properties.tab_id.type, 'string');
+test('选区合入读取工具，原工具不再注册', () => {
+    assert.ok(byName('read_terminal').inputSchema.properties.source.enum.includes('selection'));
+    for (const name of ['read_selection', 'open_tab', 'reconnect_tab'])
+        assert.equal(byName(name), undefined);
 });
 
 test('共享技能工具不要求终端标签，保存要求修改说明且每次确认', () => {
@@ -80,13 +85,43 @@ test('共享技能工具不要求终端标签，保存要求修改说明且每�
 });
 
 test('模型可从初始化说明和工具描述找到 MCP使用指南的兼容路径', () => {
-    assert.match(SERVER_INSTRUCTIONS, /read_skill\(path: "SKILL\.md"\).*MCP使用指南/);
+    assert.match(
+        SERVER_INSTRUCTIONS,
+        /MCP使用指南.*read_skill\(path: "SKILL\.md", section: "execution"\)/,
+    );
+    assert.match(SERVER_INSTRUCTIONS, /无需预读指南或列技能/);
+    assert.ok(SERVER_INSTRUCTIONS.length <= 600);
     for (const description of [
         byName('list_skills').description,
         byName('read_skill').inputSchema.properties.path.description,
     ]) {
         assert.ok(description.includes('MCP使用指南'));
         assert.ok(description.includes('SKILL.md'));
+    }
+});
+
+test('技能查询与章节读取均为可选参数，内置指南的每个简称都能定位真实章节', () => {
+    const list = byName('list_skills').inputSchema;
+    const read = byName('read_skill').inputSchema;
+    assert.deepEqual(list.required ?? [], []);
+    assert.deepEqual(Object.keys(list.properties).sort(), [
+        'limit',
+        'offset',
+        'path',
+        'query',
+        'recursive',
+    ]);
+    assert.equal(list.properties.limit.maximum, 100);
+    assert.deepEqual(read.required, ['path']);
+    assert.deepEqual(Object.keys(read.properties).sort(), ['limit', 'offset', 'path', 'section']);
+    assert.equal(read.properties.limit.maximum, 500);
+    assert.equal(read.properties.limit.default, undefined);
+    for (const [section, title] of Object.entries(GUIDE_SECTIONS)) {
+        assert.ok(read.properties.section.description.includes(section));
+        const slice = readSkillSlice(BASE_SKILL_CONTENT, { section }, GUIDE_SECTIONS);
+        assert.equal(slice.section, title);
+        assert.ok(slice.content.startsWith('## ' + title));
+        assert.equal(slice.content.match(/^## /gm)?.length, 1);
     }
 });
 
@@ -130,7 +165,7 @@ test('自动回车是可选请求，初始化和工具描述公布权限字段�
     assert.equal(write.inputSchema.properties.submit.type, 'boolean');
     assert.equal(write.inputSchema.properties.submit.default, false);
     assert.ok(!write.inputSchema.required.includes('submit'));
-    assert.doesNotMatch(byName('list_tabs').description, /回车|auto_enter/);
+    assert.match(byName('list_tabs').description, /permissions/);
     for (const text of [write.description, SERVER_INSTRUCTIONS, BASE_SKILL_CONTENT]) {
         assert.match(text, /关闭时只填入命令/);
         assert.match(text, /auto_enter_allowed/);

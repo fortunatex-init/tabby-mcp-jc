@@ -129,8 +129,17 @@ test('白名单全局确认缺省开启，修改后命令测试沿用同一字�
     preview.previewCommand();
     assert.equal(preview.previewStatusKey, 'whitelist.testConfirm');
 
+    // 仅在进入 Angular 区域后读取开关，避免只检查组件字段而漏掉界面未更新。
+    let disabled = true;
+    f.component.zone = {
+        run(fn) {
+            fn();
+            disabled = f.component.confirmationSaving;
+        },
+    };
     const input = { checked: false };
     await f.component.changeConfirmation({ target: input });
+    assert.equal(disabled, false);
     assert.equal(f.config.store.tabbyMcp.confirmNonWhitelisted, false);
     assert.deepEqual(f.config.store.tabbyMcp.whitelist, ['pwd']);
     assert.equal(preview.previewStatusKey, 'whitelist.testNoConfirm');
@@ -140,7 +149,9 @@ test('白名单全局确认缺省开启，修改后命令测试沿用同一字�
         throw Error('disk full');
     };
     input.checked = true;
+    disabled = true;
     await f.component.changeConfirmation({ target: input });
+    assert.equal(disabled, false);
     assert.equal(input.checked, false);
     assert.equal(f.component.confirmNonWhitelisted, false);
     assert.equal(f.component.confirmationSaving, false);

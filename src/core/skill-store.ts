@@ -5,6 +5,21 @@ import { getStateDir } from './paths';
 import { BASE_SKILL_CONTENT, BASE_SKILL_NAME, BASE_SKILL_PATH } from './base-skill';
 import { withCleanup } from './async-cleanup';
 import { withSkillLock } from './skill-lock';
+import {
+    SkillIndex,
+    skillTerms,
+    relevance,
+    summarizeSkill,
+    type SkillDiscoveryEntry,
+    type SkillDiscoveryOptions,
+    type SkillDiscoveryResult,
+} from './skill-index';
+
+export type {
+    SkillDiscoveryEntry,
+    SkillDiscoveryOptions,
+    SkillDiscoveryResult,
+} from './skill-index';
 
 const io = fs.promises;
 
@@ -85,6 +100,7 @@ export class SkillStore {
     private readonly template: string;
     private readonly baselinePath: string;
     private readonly lockPath: string;
+    private readonly index = new SkillIndex();
 
     constructor(options: SkillStoreOptions = {}) {
         this.stateDir = path.resolve(options.stateDir ?? getStateDir());
@@ -185,6 +201,107 @@ export class SkillStore {
             const children = (await this.entry(rel, target)).children ?? [];
             return this.applyOrder(children, rel, await this.readOrders());
         });
+    }
+
+    /** 模型发现只读摘要；无关键词时只解析当前页的文件，完整树与目录版本仍供管理界面使用。 */
+    async discover(options: SkillDiscoveryOptions = {}): Promise<SkillDiscoveryResult> {
+        if (
+            !options ||
+            typeof options !== 'object' ||
+            Array.isArray(options) ||
+            Object.keys(options).some(
+                key => !['path', 'query', 'recursive', 'offset', 'limit'].includes(key),
+            )
+        )
+            fail('invalid_args', '技能查询参数无效');
+        const { path: relative = '', query = '', offset = 0, limit = 20 } = options;
+        if (
+            typeof relative !== 'string' ||
+            typeof query !== 'string' ||
+            (options.recursive !== undefined && typeof options.recursive !== 'boolean') ||
+            !Number.isSafeInteger(offset) ||
+            offset < 0 ||
+            !Number.isInteger(limit) ||
+            limit < 1 ||
+            limit > 100
+        )
+            fail(
+                'invalid_args',
+                'path 和 query 应为字符串，recursive 应为布尔值，offset 应为非负整数，limit 应为 1 至 100 的整数',
+            );
+        const parent = this.normalize(relative, true);
+        const terms = skillTerms(query);
+        const recursive = options.recursive ?? terms.length > 0;
+        return this.checked(async () => {
+            const entries: SkillDiscoveryEntry[] = [];
+            const results: Array<{ entry: SkillDiscoveryEntry; matches: number; score: number }> =
+                [];
+            const seen = new Set<string>();
+            let total = 0;
+            const orders = await this.readOrders();
+            for await (const item of this.discoverPaths(parent, recursive, orders)) {
+                if (item.type === 'file') seen.add(item.path);
+                if (!terms.length) {
+                    total++;
+                    if (total <= offset || entries.length >= limit) continue;
+                }
+                if (item.type === 'directory') {
+                    if (!terms.length) entries.push(item);
+                    continue;
+                }
+                const info = await this.guard(item.path);
+                if (!info?.isFile()) continue;
+                const entry = await this.index.lookup(item.path, this.absolute(item.path), info);
+                if (!entry) continue;
+                if (terms.length) {
+                    const rank = relevance(entry, terms);
+                    if (rank.matches) results.push({ entry, ...rank });
+                } else entries.push(entry);
+            }
+            this.index.prune(parent, recursive, seen);
+            if (terms.length) {
+                results.sort((a, b) => b.matches - a.matches || b.score - a.score);
+                total = results.length;
+                for (const result of results.slice(offset, offset + limit))
+                    entries.push(result.entry);
+            }
+            return {
+                entries: entries.map(summarizeSkill),
+                total,
+                offset,
+                has_more: offset + limit < total,
+            };
+        });
+    }
+
+    /** 保持同级手动顺序，递归时按深度优先展开。非 Markdown 和符号链接不参与索引。 */
+    private async *discoverPaths(
+        parent: string,
+        recursive: boolean,
+        orders: SkillOrders,
+    ): AsyncGenerator<SkillDiscoveryEntry> {
+        const target = await this.guard(parent);
+        if (!target) return;
+        if (!target.isDirectory()) fail('invalid_path', '路径不是目录');
+        const nodes = await io.readdir(this.absolute(parent), { withFileTypes: true });
+        const children: SkillDiscoveryEntry[] = [];
+        for (const node of nodes) {
+            if (!node.isDirectory() && !(node.isFile() && /\.md$/i.test(node.name))) continue;
+            let relative = parent ? parent + '/' + node.name : node.name;
+            if (await this.isGuide(relative)) relative = BASE_SKILL_PATH;
+            children.push({
+                path: relative,
+                name: path.posix.basename(relative),
+                type: node.isDirectory() ? 'directory' : 'file',
+            });
+        }
+        children.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+        this.orderSiblings(children, parent, orders);
+        for (const child of children) {
+            yield child;
+            if (recursive && child.type === 'directory')
+                yield* this.discoverPaths(child.path, true, orders);
+        }
     }
 
     /** 仅接受当前目录全部直接子节点的排列，拒绝跨层移动或过期的节点集合。 */
@@ -430,13 +547,18 @@ export class SkillStore {
         }
     }
 
-    /** 各级独立应用排序；未记录的节点保持原本的名称顺序并排在已记录项之后。 */
-    private applyOrder(entries: SkillEntry[], parent: string, orders: SkillOrders): SkillEntry[] {
+    /** 发现与完整树采用一致的同级顺序，未记录节点保持原本的名称顺序。 */
+    private orderSiblings(entries: { name: string }[], parent: string, orders: SkillOrders): void {
         const ranks = new Map((orders[parent] || []).map((name, index) => [name, index]));
         if (!parent) ranks.set(BASE_SKILL_PATH, -1);
         entries.sort(
             (a, b) => (ranks.get(a.name) ?? ranks.size) - (ranks.get(b.name) ?? ranks.size),
         );
+    }
+
+    /** 各级目录独立应用已保存顺序。 */
+    private applyOrder(entries: SkillEntry[], parent: string, orders: SkillOrders): SkillEntry[] {
+        this.orderSiblings(entries, parent, orders);
         for (const entry of entries)
             if (entry.children) this.applyOrder(entry.children, entry.path, orders);
         return entries;

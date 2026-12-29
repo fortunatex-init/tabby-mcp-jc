@@ -27,6 +27,7 @@ test('只有管道和 HTTP 均已运行，设置页才提示重启成功', async
         },
     );
     const page = Object.create(TabbyMcpSettingsTabComponent.prototype);
+    page.zone = { run: callback => callback() };
     const notices: string[] = [];
     page.toast = {
         success: message => notices.push(message),

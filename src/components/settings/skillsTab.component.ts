@@ -16,6 +16,11 @@ import { Subscription } from 'rxjs';
 
 import { SkillService } from '../../services/skill.service';
 import { BASE_SKILL_NAME, BASE_SKILL_PATH } from '../../core/base-skill';
+import {
+    parseExplicitSkillMetadata,
+    skillBody,
+    updateSkillMetadata,
+} from '../../core/skill-markdown';
 import { ConfirmService } from '../../services/confirm.service';
 import { ToastService } from '../../services/toast.service';
 import { t } from '../../i18n/t';
@@ -172,6 +177,39 @@ interface SkillTreeNode {
                 min-width: 0;
                 overflow-wrap: anywhere;
             }
+            .mcp-skills-metadata {
+                flex: none;
+                padding: 0 14px;
+                border-bottom: 1px solid var(--bs-border-color, rgba(127, 127, 127, 0.25));
+                font-size: 0.875rem;
+            }
+            .mcp-skills-metadata summary {
+                padding-block: 9px;
+            }
+            .mcp-skills-metadata summary strong {
+                margin-inline-end: 8px;
+            }
+            .mcp-skills-fields {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+                gap: 8px 12px;
+                padding-bottom: 12px;
+            }
+            .mcp-skills-fields label {
+                min-width: 0;
+                margin: 0;
+            }
+            .mcp-skills-fields .form-control {
+                margin-top: 3px;
+            }
+            .mcp-skills-fields textarea.form-control {
+                height: auto;
+                max-height: 5rem;
+                resize: vertical;
+            }
+            .mcp-skills-fields label:last-child {
+                grid-column: 1 / -1;
+            }
             /* 提高选择器优先级，避免宿主 textarea.form-control 将编辑区压成几行。 */
             .mcp-skills-document > .mcp-skills-editor {
                 flex: 1;
@@ -236,6 +274,9 @@ interface SkillTreeNode {
                 }
                 .mcp-skills-document {
                     height: max(360px, calc(100vh - 320px));
+                }
+                .mcp-skills-document:has(.mcp-skills-metadata[open]) {
+                    min-height: 490px;
                 }
                 .mcp-skills-resizer {
                     display: none;
@@ -553,6 +594,50 @@ interface SkillTreeNode {
                         {{ 'skills.save' | mcpT }}
                     </button>
                 </div>
+                <details
+                    *ngIf="openPath && editing && openPath !== guidePath"
+                    class="mcp-skills-metadata"
+                >
+                    <summary class="mcp-details-summary">
+                        <strong>{{ 'skills.metadata' | mcpT }}</strong>
+                        <span class="text-muted">{{ 'skills.metadataHint' | mcpT }}</span>
+                    </summary>
+                    <div class="mcp-skills-fields" *ngIf="metadata as fields; else sourceOnly">
+                        <label>
+                            {{ 'skills.name' | mcpT }}
+                            <input
+                                class="form-control form-control-sm"
+                                [disabled]="busy"
+                                [ngModel]="fields.name"
+                                (ngModelChange)="editMetadata('name', $event)"
+                            />
+                        </label>
+                        <label>
+                            {{ 'skills.keywords' | mcpT }}
+                            <input
+                                class="form-control form-control-sm"
+                                [disabled]="busy"
+                                [placeholder]="'skills.keywordsHint' | mcpT"
+                                [ngModel]="fields.keywords"
+                                (ngModelChange)="editMetadata('keywords', $event)"
+                            />
+                        </label>
+                        <label>
+                            {{ 'skills.purpose' | mcpT }}
+                            <textarea
+                                class="form-control form-control-sm"
+                                rows="2"
+                                [disabled]="busy"
+                                [placeholder]="'skills.purposeHint' | mcpT"
+                                [ngModel]="fields.description"
+                                (ngModelChange)="editMetadata('description', $event)"
+                            ></textarea>
+                        </label>
+                    </div>
+                    <ng-template #sourceOnly>
+                        <p class="text-muted mb-2">{{ 'skills.metadataSourceOnly' | mcpT }}</p>
+                    </ng-template>
+                </details>
                 <textarea
                     *ngIf="openPath && editing"
                     class="form-control mcp-mono mcp-skills-editor"
@@ -586,6 +671,8 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
     search = '';
     openPath = '';
     draft = '';
+    /** 保留输入中的分隔符和空格。完整 Markdown 草稿仍是唯一保存来源。 */
+    metadata: { name: string; description: string; keywords: string } | null = null;
     previewHtml = '';
     editing = false;
     busy = false;
@@ -778,9 +865,48 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
         }
     }
 
+    /** 载入文件、撤销或直接改写源码时同步表单。不将标题回退值写入旧文件。 */
     updatePreview(): void {
+        const fields =
+            this.openPath && this.openPath !== this.guidePath
+                ? parseExplicitSkillMetadata(this.draft)
+                : null;
+        // 单行名称和逗号分隔的关键词无法无损表示这些内容，保留源码编辑。
+        const sourceOnly =
+            /[\r\n]/.test(fields?.name ?? '') ||
+            fields?.keywords?.some(word => /[,，\r\n]/.test(word));
+        this.metadata =
+            fields && !sourceOnly
+                ? {
+                      name: fields.name ?? '',
+                      description: fields.description ?? '',
+                      keywords: fields.keywords?.join(', ') ?? '',
+                  }
+                : null;
         // 普通字符串交给 Angular innerHTML 的 HTML sanitizer；不使用信任绕过接口。
-        this.previewHtml = marked.parse(this.draft, { async: false }) as string;
+        this.previewHtml = marked.parse(skillBody(this.draft), { async: false }) as string;
+    }
+
+    /** 只修改用户输入的字段，保留其余文件头和正文，沿用现有草稿冲突保护。 */
+    editMetadata(key: 'name' | 'description' | 'keywords', value: string): void {
+        if (this.busy || !this.editing || !this.metadata || this.openPath === this.guidePath)
+            return;
+        const patch =
+            key === 'keywords'
+                ? {
+                      keywords: value
+                          .split(/[,，]/)
+                          .map(word => word.trim())
+                          .filter(Boolean),
+                  }
+                : { [key]: value };
+        try {
+            this.draft = updateSkillMetadata(this.draft, patch);
+            this.metadata[key] = value;
+        } catch {
+            // 无法保留原格式时回到源码编辑，不将半成品写入文件。
+            this.metadata = null;
+        }
     }
 
     /** 携带读入版本保存，成功核对后才移动草稿基线。 */
@@ -804,7 +930,9 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
             this.showError(error);
             await this.refreshTree();
         } finally {
-            this.busy = false;
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
@@ -818,7 +946,9 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
             this.updatePreview();
             this.editing = false;
         } finally {
-            this.busy = false;
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
@@ -832,7 +962,9 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
         } catch (error) {
             this.showError(error);
         } finally {
-            this.busy = false;
+            this.zone.run(() => {
+                this.busy = false;
+            });
         }
     }
 
@@ -853,7 +985,7 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
                         : 'skills.restoreGuideBody',
                 ),
                 'skills.restoreGuide',
-                true,
+                'danger',
             );
             if (!ok) return;
             await this.skills.restoreGuide(expectedRevision);
@@ -990,7 +1122,7 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
                     { path: target.path },
                 ),
                 'skills.delete',
-                true,
+                'danger',
             );
             if (!ok || (this.containsOpen(target.path) && !(await this.allowDiscard()))) return;
             await this.skills.delete(target.path, target.revision);
@@ -998,6 +1130,7 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
                 this.openPath = '';
                 this.original = '';
                 this.draft = '';
+                this.metadata = null;
                 this.revision = '';
                 this.previewHtml = '';
                 this.editing = false;
@@ -1039,7 +1172,12 @@ export class TabbyMcpSkillsTabComponent implements OnInit, AfterViewInit, OnDest
 
     private allowDiscard(): Promise<boolean> {
         return this.dirty
-            ? this.confirm.ask('skills.unsaved', t('skills.discardBody'), 'skills.discard', true)
+            ? this.confirm.ask(
+                  'skills.unsaved',
+                  t('skills.discardBody'),
+                  'skills.discard',
+                  'danger',
+              )
             : Promise.resolve(true);
     }
 

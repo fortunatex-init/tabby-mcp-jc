@@ -35,6 +35,8 @@ export class TabRegistryService {
     private ids = new WeakMap<BaseTerminalTabComponent<any>, string>();
     private byId = new Map<string, BaseTerminalTabComponent<any>>();
     private seq = 0;
+    /** 仅记录由 connect_tab 实际创建的宿主对象，复用用户标签不改变来源。 */
+    private readonly createdTabs = new WeakSet<BaseTerminalTabComponent<any>>();
 
     /** 单独记录用户是否提交了待确认的 MCP 输入，避免新命令读取旧的退出码。 */
     private enterAt = new WeakMap<
@@ -52,6 +54,8 @@ export class TabRegistryService {
     private commands = new WeakMap<BaseTerminalTabComponent<any>, ShellCommand>();
 
     private lines = new WeakMap<BaseTerminalTabComponent<any>, LineTracker>();
+    /** 单独累计有效按键，清行或提交也会使已弹出的操作确认失效。 */
+    private readonly inputVersions = new WeakMap<BaseTerminalTabComponent<any>, number>();
     private aiWriting: BaseTerminalTabComponent<any> | null = null;
 
     /** 同一窗口内同时请求复用一个配置时，只向 Tabby 提交一次开启请求。 */
@@ -115,6 +119,7 @@ export class TabRegistryService {
             if (!(tab instanceof BaseTerminalTabComponent)) {
                 throw new ToolError('open_failed', 'Tabby 未能打开该终端，请检查连接配置');
             }
+            this.createdTabs.add(tab);
             return this.register(tab);
         };
         let tabId = preferred?.id;
@@ -136,6 +141,25 @@ export class TabRegistryService {
             ready: tab.frontendIsReady === true,
             connected: tab.session?.open === true,
         };
+    }
+
+    /** 标签来源只在当前窗口生命周期内有效，避免按配置或标题推断。 */
+    createdByMcp(tab: BaseTerminalTabComponent<any>): boolean {
+        return this.createdTabs.has(tab);
+    }
+
+    /** 审批期间输入发生改变时，旧审批不能用于新输入。 */
+    inputVersion(tab: BaseTerminalTabComponent<any>): number {
+        return this.inputVersions.get(tab) ?? 0;
+    }
+
+    /** 先执行原生关闭检查。分屏中的终端通过自身销毁事件退出，不能关闭整个父标签。 */
+    async closeTerminal(tab: BaseTerminalTabComponent<any>, check: () => void): Promise<void> {
+        if (!(await this.zone.run(() => tab.canClose()))) {
+            throw new ToolError('user_declined', 'Tabby 取消了关闭操作');
+        }
+        check();
+        await this.zone.run(() => tab.destroy());
     }
 
     get enter$(): Observable<BaseTerminalTabComponent<any>> {
@@ -262,9 +286,12 @@ export class TabRegistryService {
     }
 
     recordInput(tab: BaseTerminalTabComponent<any>, data: Buffer, origin: LineOrigin): void {
-        this.lineOf(tab).recordInput(classifyInput(data.toString('latin1')), origin, () =>
-            this.signatureOf(tab),
-        );
+        const effect = classifyInput(data.toString('latin1'));
+        if (effect.dirtyTail || effect.reset) {
+            this.inputVersions.set(tab, this.inputVersion(tab) + 1);
+        }
+        if (data.length === 1 && data[0] === 3) this.awaitingSubmit.delete(tab);
+        this.lineOf(tab).recordInput(effect, origin, () => this.signatureOf(tab));
     }
 
     /** 解析完输出后采样输入行，避免把回显之前的空白画面当成用户清空。 */

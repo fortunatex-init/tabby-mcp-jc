@@ -1,7 +1,7 @@
 import { Component, Input, ViewEncapsulation } from '@angular/core';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 
-import { MCP_MODAL_STYLES } from './modal-style';
+import { MCP_MODAL_STYLES, type McpModalAccent } from './modal-style';
 
 @Component({
     encapsulation: ViewEncapsulation.None,
@@ -11,7 +11,9 @@ import { MCP_MODAL_STYLES } from './modal-style';
             <h5 class="modal-title fs-6" [id]="titleId">
                 <i
                     class="fas fa-fw mcp-modal-title-icon"
-                    [ngClass]="danger ? 'fa-exclamation-triangle' : 'fa-question-circle'"
+                    [ngClass]="
+                        accent === 'primary' ? 'fa-question-circle' : 'fa-exclamation-triangle'
+                    "
                     aria-hidden="true"
                 ></i>
                 {{ title | mcpT }}
@@ -21,21 +23,18 @@ import { MCP_MODAL_STYLES } from './modal-style';
             <div class="small" style="white-space: pre-wrap;">{{ message }}</div>
         </div>
         <div class="modal-footer">
-            <button *ngIf="danger" class="btn btn-ghost" (click)="modal.dismiss()" ngbAutofocus>
-                {{ 'common.cancel' | mcpT }}
-            </button>
-            <button *ngIf="!danger" class="btn btn-ghost" (click)="modal.dismiss()">
-                {{ 'common.cancel' | mcpT }}
-            </button>
-            <button *ngIf="danger" class="btn btn-outline-danger" (click)="modal.close(true)">
-                {{ confirmText | mcpT }}
-            </button>
-
             <button
-                *ngIf="!danger"
-                class="btn btn-primary"
+                class="btn btn-ghost"
+                (click)="modal.dismiss()"
+                [attr.ngbAutofocus]="accent !== 'primary' ? '' : null"
+            >
+                {{ 'common.cancel' | mcpT }}
+            </button>
+            <button
+                class="btn"
+                [ngClass]="accent === 'primary' ? 'btn-primary' : 'btn-outline-' + accent"
                 (click)="modal.close(true)"
-                ngbAutofocus
+                [attr.ngbAutofocus]="accent === 'primary' ? '' : null"
             >
                 {{ confirmText | mcpT }}
             </button>
@@ -47,7 +46,8 @@ export class SimpleConfirmComponent {
     @Input() title = 'common.confirm';
     @Input() message = '';
     @Input() confirmText = 'common.ok';
-    @Input() danger = false;
+    /** 警告和危险操作均默认聚焦取消，避免回车误授权。 */
+    @Input() accent: McpModalAccent = 'primary';
 
     constructor(public modal: NgbActiveModal) {}
 }

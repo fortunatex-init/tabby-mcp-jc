@@ -270,6 +270,7 @@ test('绑定期间关闭窗口及重启被中止时，均不遗留管道或重�
     const second = server.start();
     await Promise.resolve();
     assert.equal(listens, 1);
+    assert.equal(server.status, 'starting');
     const stop = server.stop();
     release();
     await Promise.all([first, second, stop]);

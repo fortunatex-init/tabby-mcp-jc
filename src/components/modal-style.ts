@@ -58,6 +58,14 @@ export const MCP_MODAL_STYLES = `
         min-height: 31px;
         border-radius: 6px;
     }
+    .mcp-modal-warning .modal-footer .btn-outline-warning {
+        color: var(--mcp-modal-accent);
+        border-color: var(--mcp-modal-accent);
+        background-color: transparent;
+    }
+    .mcp-modal-warning .modal-footer .btn-outline-warning:hover:not(:disabled) {
+        background-color: color-mix(in srgb, var(--mcp-modal-accent) 15%, var(--bs-body-bg));
+    }
     .mcp-modal .btn-primary {
         border-color: color-mix(in srgb, var(--bs-primary) 60%, transparent);
         background-color: color-mix(in srgb, var(--bs-primary) 15%, var(--bs-body-bg));

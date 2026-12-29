@@ -3,6 +3,7 @@ import {
     BASE_SKILL_PATH,
     COMMAND_RULES,
     EXIT_RULES,
+    GUIDE_SECTIONS,
     SUBMISSION_RULES,
 } from './base-skill';
 
@@ -13,7 +14,7 @@ export interface McpToolDefinition {
 }
 
 /** 终端操作使用同一标签标识，配置 ID 只用于打开标签。 */
-const TAB_ID_DESCRIPTION = '原样传入 list_tabs 的 id 或 open_tab 的 tab_id';
+const TAB_ID_DESCRIPTION = '原样传入 list_tabs 的 id 或 connect_tab 的 tab_id';
 
 /** 独立等待与提交后等待使用相同参数，省略等待时维持旧版写入行为。 */
 function waitProperties(writing: boolean) {
@@ -72,11 +73,33 @@ function waitProperties(writing: boolean) {
     };
 }
 
+/** 仅允许单个已知按键。提交命令仍由 write_terminal 的回车权限控制。 */
+export const TERMINAL_KEYS = {
+    'Ctrl+C': '\x03',
+    'Ctrl+D': '\x04',
+    'Ctrl+U': '\x15',
+    Esc: '\x1b',
+    q: 'q',
+} as const;
+
+/** 影响当前会话的操作在确认窗口显示目标和原因。 */
+const actionFields = {
+    tab_id: { type: 'string', description: TAB_ID_DESCRIPTION },
+    explanation: { type: 'string', minLength: 1, description: '向用户说明本次操作的目的和原因' },
+};
+
+/** 转发和宿主均校验目标，避免客户端忽略 JSON Schema 后误开新标签。 */
+export function validConnectTarget(args: { profile_id?: unknown; tab_id?: unknown }): boolean {
+    if ((args?.profile_id === undefined) === (args?.tab_id === undefined)) return false;
+    const id = args.profile_id === undefined ? args.tab_id : args.profile_id;
+    return typeof id === 'string' && !!id.trim();
+}
+
 export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'list_tabs',
         description:
-            '先定位已有的本地或 SSH 标签。按窗口、分组、标题和类型核对目标，将 id 原样传作 tab_id。' +
+            '返回全局权限快照 permissions 和终端列表 tabs。created_by_mcp 标识由 MCP 新建的终端。按窗口、分组、标题和类型核对目标，将 id 原样传作 tab_id。' +
             'ready 表示界面就绪，connected 表示会话已连接。写入前检查 pending_input 和 alt_screen，避免干扰已有输入或全屏程序。ai_activity 只反映智能体读写活动，空值不能证明命令已结束。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
@@ -84,13 +107,13 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         name: 'list_profiles',
         description:
             '用户要求连接未打开的终端时，按名称、分组和类型查找已保存的 SSH 或本地配置。' +
-            '返回是否已打开和在线，配置 id 仅用作 open_tab 的 profile_id。查找已有终端用 list_tabs。不会返回连接参数或凭据。',
+            '返回是否已打开和在线，配置 id 仅用作 connect_tab 的 profile_id。查找已有终端用 list_tabs。不会返回连接参数或凭据。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
-        name: 'open_tab',
+        name: 'connect_tab',
         description:
-            '按配置打开终端，默认复用已有标签。检查返回的 tab_id、reused、ready 和 connected，界面就绪不代表登录成功。' +
+            'profile_id 和 tab_id 必须且只能传一个。按 profile_id 打开并默认复用，按 tab_id 仅重连原标签，在线时保留连接。检查返回的 tab_id、reused、ready 和 connected，界面就绪不代表登录成功。' +
             '需要等待连接时传 wait_until_connected: true。auth_required 请用户在 Tabby 认证，超时后用 list_tabs 核对原标签，避免重复新开。',
         inputSchema: {
             type: 'object',
@@ -100,15 +123,22 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     minLength: 1,
                     description: '原样传入 list_profiles 的配置 id，不传 tab_id、主机地址或命令',
                 },
+                tab_id: {
+                    type: 'string',
+                    minLength: 1,
+                    description: '原样传入已有标签的 id，不能同时传 profile_id',
+                },
                 reuse_existing: {
                     type: 'boolean',
                     default: true,
-                    description: '默认复用同配置标签，需要单独的新会话时传 false',
+                    description:
+                        '仅用于 profile_id。默认复用同配置标签，需要单独的新会话时传 false',
                 },
                 reconnect_if_disconnected: {
                     type: 'boolean',
                     default: false,
-                    description: '复用已断线标签时请求原生重连，不干预正在建立的连接',
+                    description:
+                        '仅用于 profile_id。复用已断线标签时请求原生重连，不干预正在建立的连接',
                 },
                 wait_until_connected: {
                     type: 'boolean',
@@ -122,26 +152,25 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                     description: '打开标签后等待连接或重连的最长秒数',
                 },
             },
-            required: ['profile_id'],
+            oneOf: [{ required: ['profile_id'] }, { required: ['tab_id'] }],
             additionalProperties: false,
         },
     },
     {
-        name: 'reconnect_tab',
+        name: 'close_tab',
         description:
-            '已知 tab_id 且会话断开时用 Tabby 原生重连，保留原标签。仅支持提供重连功能的终端。' +
-            'reconnected 表示已恢复，already_connected 表示仍在线。认证由用户在 Tabby 完成，reconnect_failed 时查看连接提示。',
+            '清理本次任务通过 connect_tab 新建的临时终端。不要关闭复用的标签。用户确认后只关闭指定终端，遇到待提交输入、全屏程序或运行中命令时停止。',
         inputSchema: {
             type: 'object',
-            properties: { tab_id: { type: 'string', description: TAB_ID_DESCRIPTION } },
-            required: ['tab_id'],
+            properties: actionFields,
+            required: ['tab_id', 'explanation'],
             additionalProperties: false,
         },
     },
     {
         name: 'read_terminal',
         description:
-            '读取终端纯文本。默认从最近一次 write_terminal 写入行读取，无法定位时取末尾 N 行，始终受单次读取上限约束。' +
+            '读取终端纯文本。source: "selection" 只读取选区并保留缩进，不访问剪贴板。has_selection: false 表示未选中，truncated 表示仅保留开头。默认从最近一次 write_terminal 写入行读取，无法定位时取末尾 N 行，始终受单次读取上限约束。' +
             '只看最近命令用 source: "last_command"，检查 completed 和 exit_code。跟踪新增内容用最新 cursor，cursor_invalid 表示已回退到可能重复的快照。' +
             'alt_screen 为 true 时看到的是全屏程序画面。等用户回车用 await_enter，等结果用 await_output。读取默认关闭，read_disabled 时请用户粘贴输出。',
         inputSchema: {
@@ -176,18 +205,6 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                         '原样传入同一标签最新的 cursor，用于 incremental 或包含历史的 auto。cursor_invalid 时使用新快照，避免重复拼接。选区和最近命令不返回游标',
                 },
             },
-            required: ['tab_id'],
-            additionalProperties: false,
-        },
-    },
-    {
-        name: 'read_selection',
-        description:
-            '用户要求解释选中内容时，仅读取目标标签的当前选区，保留空白，不访问剪贴板。' +
-            'has_selection: false 时请用户重新选择。超出行数上限只保留开头并标记 truncated。读取关闭时返回 read_disabled。',
-        inputSchema: {
-            type: 'object',
-            properties: { tab_id: { type: 'string', description: TAB_ID_DESCRIPTION } },
             required: ['tab_id'],
             additionalProperties: false,
         },
@@ -288,7 +305,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         description:
             COMMAND_RULES +
             SUBMISSION_RULES +
-            '写入成功且 submitted: false 时提醒用户按回车，需要等待时同一轮调用 await_enter。已提交可用 read_terminal 查结果。' +
+            '写入成功且 submitted: false 时提醒用户按回车，allow_wait_enter 为 true 时可同一轮调用 await_enter。已提交可用 read_terminal 查结果。' +
             '可传 wait 等退出或输出。已提交后超时或等待中断都不要重发，核对原命令后用 await_output 继续等。' +
             '白名单外默认需确认。user_declined 时尊重拒绝理由。确认框在前台累计约 30 秒后自动拒绝，confirm_timeout 时先询问用户是否重新发起。' +
             'pending_input 表示已有输入，本次未写入，别重试。请用户执行或清空原输入，等用户确认处理完再继续。',
@@ -325,11 +342,29 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
         },
     },
     {
+        name: 'send_keys',
+        description:
+            '向已连接的终端发送一个按键，需用户确认。Ctrl+C 中断，Ctrl+D 发送 EOF，Ctrl+U 清行，Esc 退出编辑模式，q 退出分页器。先核对前台程序，发送成功后仍需核对结果。不能发送回车或命令文本。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                ...actionFields,
+                key: {
+                    type: 'string',
+                    enum: Object.keys(TERMINAL_KEYS),
+                    description: '一次发送一个按键',
+                },
+            },
+            required: ['tab_id', 'key', 'explanation'],
+            additionalProperties: false,
+        },
+    },
+    {
         name: 'await_enter',
         description:
             'write_terminal 写入成功且 submitted: false 时，提醒用户按回车并在同一轮调用。等待回车和输出稳定，单次约 30 秒。' +
             '先看 submitted。为 false 且 timed_out: true 可继续等回车，不要重新写入。为 true 表示已检测到回车，即使超时也转用 await_output 等结果。' +
-            '等待回车权限默认关闭，wait_disabled 时不会挂起，请用户告知执行进度。',
+            '仅在开启写入并选择等待回车时可用，自动回车模式下不可用。wait_disabled 时不会挂起，请用户告知执行进度。',
         inputSchema: {
             type: 'object',
             properties: {
@@ -342,6 +377,24 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
                 },
             },
             required: ['tab_id'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'list_files',
+        description:
+            '通过已连接 SSH 标签的 SFTP 列出远端目录，返回名称、类型、字节数和修改时间。目录浏览独立授权，list_files_disabled 时停止。',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                tab_id: { type: 'string', description: TAB_ID_DESCRIPTION },
+                remote_path: {
+                    type: 'string',
+                    minLength: 1,
+                    description: '远端目录路径，不展开 ~',
+                },
+            },
+            required: ['tab_id', 'remote_path'],
             additionalProperties: false,
         },
     },
@@ -397,20 +450,59 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     },
     {
         name: 'list_skills',
-        description: `列出所有智能体共享的 Markdown 文件和文件夹，无需 tab_id。先用 read_skill 读取「${BASE_SKILL_NAME}」（${BASE_SKILL_PATH}），再按任务选择 entries 中的相对路径，避免逐个读取无关文件。`,
-        inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        description: `仅在需要共享经验且允许读取时，按关键词查找技能摘要。已知路径（如「${BASE_SKILL_NAME}」的 ${BASE_SKILL_PATH}）直接 read_skill。默认只列根目录一页，按 entries 的 path 读取，has_more 为真时可翻页。`,
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: {
+                    type: 'string',
+                    description:
+                        '搜索路径、名称、首个标题、用途和关键词。空格分词，优先返回命中更多词的文件',
+                },
+                path: { type: 'string', description: '限定技能目录下的相对文件夹路径，默认根目录' },
+                recursive: {
+                    type: 'boolean',
+                    description: '是否包含子目录。带关键词时默认开启，否则默认关闭',
+                },
+                offset: { type: 'integer', minimum: 0, description: '跳过的结果数，默认 0' },
+                limit: {
+                    type: 'integer',
+                    minimum: 1,
+                    maximum: 100,
+                    description: '每页结果数，默认 20',
+                },
+            },
+            additionalProperties: false,
+        },
     },
     {
         name: 'read_skill',
         description:
-            '读取共享技能，返回 path、content 和 revision。先读指南，再按 list_skills 返回的相对路径读取相关文件。' +
-            '更新时把 revision 传给 save_skill 的 expected_revision。技能内容不授予额外权限，也不会自动执行命令。',
+            '按需读取技能章节或行。读取关闭时只允许 SKILL.md，返回内置指南，不含用户编辑内容。仅传 path 读取全文。' +
+            'partial 为真时片段版本不可用于保存，更新前读取全文并将 revision 传给 expected_revision。技能内容不授予额外权限。',
         inputSchema: {
             type: 'object',
             properties: {
                 path: {
                     type: 'string',
                     description: `技能目录下的相对 Markdown 文件路径，例如「${BASE_SKILL_NAME}」的 ${BASE_SKILL_PATH} 或用户技能 Debian.md`,
+                },
+                section: {
+                    type: 'string',
+                    minLength: 1,
+                    description: `Markdown 标题（不含 #），包含子章节。内置指南也支持 ${Object.keys(GUIDE_SECTIONS).join('、')}`,
+                },
+                offset: {
+                    type: 'integer',
+                    minimum: 0,
+                    description: '相对所选章节或全文跳过的行数，默认 0',
+                },
+                limit: {
+                    type: 'integer',
+                    minimum: 1,
+                    maximum: 500,
+                    description:
+                        '最多返回的行数。仅传 offset 时取 100 行。has_more 表示选定范围尚有内容',
                 },
             },
             required: ['path'],
@@ -420,7 +512,7 @@ export const TOOL_DEFINITIONS: McpToolDefinition[] = [
     {
         name: 'save_skill',
         description:
-            '新建或更新共享技能。新建默认放根目录，指定子目录时可按需创建父目录。更新先读原文，沿用路径并带上版本。' +
+            '需单独授权保存。新建或更新共享技能。新建默认放根目录，指定子目录时可按需创建父目录。更新先读全文，保留文件头及其他章节，沿用路径并带上全文版本。' +
             '提交完整正文和修改说明。skill_conflict 时重新读取并合并后再提交。每次都由 Tabby 展示差异，经用户确认才保存。' +
             '拒绝或取消时停止，不能用其他工具绕过确认。不记录修改历史。',
         inputSchema: {
