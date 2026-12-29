@@ -10,7 +10,9 @@ export const PROBE_BIND_HOST = 'x-tabby-mcp-bind-host';
 
 /** 将一次性挑战绑定到实际配置目录；复制过 Token 的两个目录仍可独立运行。 */
 export function httpProbeProof(token: string, challenge: string): string {
-    const dir = realpathSync(getStateDir());
+    // Windows 的 8.3 短路径必须和 Rust fs::canonicalize 一样展开为实际目录名。
+    const root = getStateDir();
+    const dir = process.platform === 'win32' ? realpathSync.native(root) : realpathSync(root);
     return createHmac('sha256', token)
         .update('tabby-mcp-jc:http-probe\0')
         .update(process.platform === 'win32' ? dir.toLowerCase() : dir)

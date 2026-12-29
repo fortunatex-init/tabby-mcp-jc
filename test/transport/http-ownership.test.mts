@@ -12,6 +12,32 @@ import { loadService } from '../helpers/load-service.mjs';
 import { isolatedPauseState } from '../helpers/pause-state.mjs';
 import { getLocalMcpUrl } from '../../src/core/http-endpoint.ts';
 
+test(
+    'Windows 探测与原生桥接使用同一目录，短路径和扩展路径不改变归属',
+    {
+        skip: process.platform !== 'win32',
+    },
+    t => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-http-alias-'));
+        t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+        const other = path.join(dir, 'other');
+        fs.mkdirSync(other);
+        let stateDir = dir;
+        const { httpProbeProof } = loadService('src/core/http-probe.ts', {
+            './paths': { getStateDir: () => stateDir },
+        });
+        const token = randomBytes(32).toString('hex');
+        const challenge = randomBytes(16).toString('hex');
+        const proof = httpProbeProof(token, challenge);
+        stateDir = fs.realpathSync.native(dir);
+        assert.equal(httpProbeProof(token, challenge), proof);
+        stateDir = path.toNamespacedPath(dir);
+        assert.equal(httpProbeProof(token, challenge), proof);
+        stateDir = other;
+        assert.notEqual(httpProbeProof(token, challenge), proof);
+    },
+);
+
 /** 每个配置单独保存 Token 和端口文件，HTTP 请求与监听均经过真实回环套接字。 */
 function profile(t: TestContext, preferred: number, mocks = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby-http-owner-'));
