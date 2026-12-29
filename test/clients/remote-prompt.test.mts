@@ -11,6 +11,13 @@ import { setUiLocale } from '../../src/i18n/t.ts';
 const URL = 'http://127.0.0.1:9/mcp';
 const TOK = 'SECRETTOKENVALUE';
 
+/** 仅检查接入说明中的 JSON 配置，避免正文出现相同地址时误判。 */
+function promptConfig(prompt: string) {
+    const snippet = prompt.match(/```json\n([\s\S]+?)\n```/);
+    assert.ok(snippet, '接入说明缺少 JSON 配置');
+    return JSON.parse(snippet[1]);
+}
+
 test('normalizeMcpHttpUrl: bare host gets /mcp', () => {
     assert.equal(
         normalizeMcpHttpUrl('https://tabby-mcp.example.com'),
@@ -55,7 +62,7 @@ test('prompt / JSON use normalized url', () => {
         token: TOK,
         includeToken: true,
     });
-    assert.ok(withTok.includes(`"url": "${bare}/mcp"`));
+    assert.equal(promptConfig(withTok).mcpServers['tabby-mcp-jc'].url, `${bare}/mcp`);
     assert.equal(withTok.split(bare).length, 2);
     const json = JSON.parse(buildGenericMcpServersJson(bare, TOK));
     assert.equal(json.mcpServers['tabby-mcp-jc'].url, `${bare}/mcp`);
@@ -74,12 +81,11 @@ test('prompt is actionable AI instruction with generic JSON only', () => {
     assert.ok(withTok.includes('先说明差异并确认覆盖'));
     assert.ok(withTok.includes('返回空标签列表也表示调用成功'));
     assert.ok(withTok.includes('不要在回复中回显完整 Token'));
-    const snippet = withTok.match(/```json\n([\s\S]+?)\n```/);
-    assert.ok(snippet);
-    assert.deepEqual(JSON.parse(snippet[1]), JSON.parse(buildGenericMcpServersJson(URL, TOK)));
+    const config = promptConfig(withTok);
+    assert.deepEqual(config, JSON.parse(buildGenericMcpServersJson(URL, TOK)));
     assert.ok(withTok.includes('名称: tabby-mcp-jc'));
     assert.equal(withTok.match(/^## /gm)?.length, 4);
-    assert.ok(withTok.includes(`"url": "${URL}"`));
+    assert.equal(config.mcpServers['tabby-mcp-jc'].url, URL);
     assert.equal(withTok.split(TOK).length, 2);
     assert.match(withTok, /tools\/list.*list_tabs.*\{\}.*tabs.*permissions/);
     assert.doesNotMatch(withTok, /read_skill|list_skills/);
@@ -101,7 +107,7 @@ test('without token uses placeholder everywhere', () => {
     });
     assert.ok(!noTok.includes(TOK));
     assert.ok(noTok.includes('<YOUR_TOKEN>'));
-    assert.ok(noTok.includes('https://example.com/mcp'));
+    assert.equal(promptConfig(noTok).mcpServers['tabby-mcp-jc'].url, 'https://example.com/mcp');
 });
 
 test('english locale translates the prompt prose', () => {
