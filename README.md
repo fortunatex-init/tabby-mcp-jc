@@ -62,7 +62,7 @@ A filled circle means the local client is configured. An empty circle means it c
 diamond to show whether the HTTP endpoint is available. The count above the clients shows how many of the three local
 clients are configured.
 
-![Codex connected to Tabby over Streamable HTTP](docs/screenshots/v0.7.2/en/clients.png)
+![Tabby MCP 0.8.0 with Codex configured over Streamable HTTP](docs/screenshots/v0.8.0/en/clients.png)
 
 **Migrating an existing Claude setup** takes one configuration update. Choose **Clients → Claude → Update configuration**,
 confirm the backup and replacement, then restart Claude. The existing `node dist/shim.js` setup keeps working until you switch.
@@ -116,7 +116,7 @@ Turning off terminal writing blocks all command input, including whitelisted com
 <details>
 <summary>How typing, waiting and automatic Enter work</summary>
 
-![Read terminal output enabled with automatic Enter off](docs/screenshots/v0.7.2/en/permissions.png)
+![Model permissions with terminal reading and writing enabled and Wait for Enter selected](docs/screenshots/v0.8.0/en/permissions.png)
 
 When `submit` is omitted or `false`, `write_terminal` types the command for review. If waiting for Enter is enabled, the
 agent can call `await_enter` until you press Enter. Turn on **Auto Enter** (`allowAutoEnter`) and
@@ -156,7 +156,7 @@ The 30-second countdown runs only in the foreground. A timeout or client disconn
 <details>
 <summary>Review the approval dialog and test whitelist rules</summary>
 
-![Tabby asks before typing an lsof command in the staging SSH tab](docs/screenshots/v0.7.2/en/approval.png)
+![Tabby asks permission to type an lsof command in the staging SSH tab and leaves Enter to the user](docs/screenshots/v0.8.0/en/approval.png)
 
 The **Whitelist** tab shows compact groups by command prefix. The regular expression group starts collapsed, and long
 expressions wrap when expanded. When saving or matching a plain command rule, Tabby trims the ends and collapses
@@ -175,6 +175,8 @@ You decide whether to save. Rejecting, cancelling or receiving an outdated revis
 
 <details>
 <summary>Organize skills and restore the built-in guide</summary>
+
+![Editing the name, description and keywords of a shared skill for diagnosing port conflicts](docs/screenshots/v0.8.0/en/skills.png)
 
 Open **Skill management** to browse, search, preview and edit Markdown. The tree starts with the files and folders
 inside `skills`. Select **Create** at the top or in a folder’s context menu and choose the parent folder in the dialog.
@@ -222,7 +224,7 @@ Entries appear newest first in local time (`yyyy-MM-dd HH:mm:ss`). The default p
 
 In **Logs → Log settings**, toggle logging, view the file path or set how many days to keep, including today (default 30). Saving a new period removes expired logs. **Clear all logs** asks for confirmation before deleting entries across all pages and filters.
 
-![Log of the sample session with the client, command and result for each call](docs/screenshots/v0.7.2/en/audit.png)
+![Audit log showing Codex checking port 3000 in the staging tab and waiting for the user to press Enter](docs/screenshots/v0.8.0/en/audit.png)
 
 </details>
 

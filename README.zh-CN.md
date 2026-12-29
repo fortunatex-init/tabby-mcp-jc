@@ -58,7 +58,7 @@ MCP 服务在 Tabby 内运行。点击工具栏按钮可打开设置。使用默
 
 实心圆表示本机客户端已配置，空心圆表示尚未接入。「其他」旁的菱形表示 HTTP 入口的可用状态。上方计数显示三个本机客户端中已有几个完成配置。
 
-![Codex 已通过 Streamable HTTP 接入 Tabby](docs/screenshots/v0.7.2/zh/clients.png)
+![Tabby MCP 0.8.0 的客户端页面，Codex 已通过 Streamable HTTP 接入](docs/screenshots/v0.8.0/zh/clients.png)
 
 **从旧版 Claude 配置迁移**时，打开 **客户端 → Claude → 更新配置**，确认备份并切换到原生程序，然后重启 Claude。
 更新前，原来的 `node dist/shim.js` 配置仍可用。新版将启动程序放在插件数据目录的 `bin` 下，后续重启 Tabby 时自动更新程序，无需再次改写 Claude 配置。
@@ -106,7 +106,7 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 <details>
 <summary>填入命令、等待回车与自动回车</summary>
 
-![已开启读取终端输出，自动回车保持关闭](docs/screenshots/v0.7.2/zh/permissions.png)
+![模型权限中已开启读取终端输出和写入终端，提交方式选择「等待回车」](docs/screenshots/v0.8.0/zh/permissions.png)
 
 `write_terminal` 省略 `submit` 或传 `false` 时只填入命令。启用等待回车后，智能体可以用 `await_enter` 等待你核对并按回车。打开
 **自动回车**（`allowAutoEnter`）并在弹窗中确认后，智能体可以显式传 `submit: true`，在同一次写入中提交命令。仅关闭自动回车时，工具只填入命令，由你按回车。
@@ -141,7 +141,7 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 <details>
 <summary>查看审批弹窗及测试白名单规则</summary>
 
-![Tabby 在向 staging 的 SSH 标签页写入 lsof 命令前请求确认](docs/screenshots/v0.7.2/zh/approval.png)
+![Tabby 请求向 staging 的 SSH 标签页填入 lsof 命令，确认后仍由用户按回车执行](docs/screenshots/v0.8.0/zh/approval.png)
 
 **白名单** 页按命令前缀紧凑分组。正则表达式分组默认折叠，展开后长正则自动换行。保存和匹配普通命令规则时，都会去掉首尾空白，并把参数之间的连续空格和制表符合并为一个空格。引号中的空格照原样保留。
 
@@ -156,6 +156,8 @@ HTTP 400，会话已失效时返回 HTTP 404，此时客户端需要重新握手
 
 <details>
 <summary>管理技能文件与恢复默认指南</summary>
+
+![在技能编辑器中填写端口冲突排查技能的名称、用途和关键词](docs/screenshots/v0.8.0/zh/skills.png)
 
 打开 **技能** 页可以浏览、搜索、预览和编辑 Markdown。文件树直接显示 `skills` 内的文件和文件夹。点击页首的 **新建**，或在文件夹上右键选择 **新建**，可以在弹窗中指定父目录。新建 Markdown 文件时输入 `Debian`，会生成 `Debian.md`。让智能体保存名为 `Debian` 的技能时，默认保存到根目录的 `Debian.md`。需要放进子目录时，可明确指定 `Linux/Debian.md`。
 
@@ -186,7 +188,7 @@ Markdown 文件后缀固定。也可以删除这些节点，拖动左右面板�
 
 点击日志页的 **设置** 可以开关审计记录、查看文件路径和设置日志保留天数。默认保留 30 天，今天计入天数。保存新的保留期后立即清理过期日志。旁边的 **清空** 会弹窗确认，确认后删除全部日志，包括其他页和被筛选隐藏的记录。
 
-![示例会话的审计日志，列出调用方、命令和结果](docs/screenshots/v0.7.2/zh/audit.png)
+![审计日志记录了 Codex 在 staging 标签页排查 3000 端口冲突并等待用户按回车的过程](docs/screenshots/v0.8.0/zh/audit.png)
 
 </details>
 
