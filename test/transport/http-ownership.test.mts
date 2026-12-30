@@ -29,12 +29,20 @@ test(
         const token = randomBytes(32).toString('hex');
         const challenge = randomBytes(16).toString('hex');
         const proof = httpProbeProof(token, challenge);
+        // Tabby 的 Electron 包装了 fs.realpathSync，Windows 上可能没有 native 属性。
+        const electron = loadService('src/core/http-probe.ts', {
+            './paths': { getStateDir: () => stateDir },
+            fs: { realpathSync: () => 'unexpanded-short-path' },
+            'original-fs': fs,
+        });
+        assert.equal(electron.httpProbeProof(token, challenge), proof);
         stateDir = fs.realpathSync.native(dir);
         assert.equal(httpProbeProof(token, challenge), proof);
         stateDir = path.toNamespacedPath(dir);
         assert.equal(httpProbeProof(token, challenge), proof);
         stateDir = other;
         assert.notEqual(httpProbeProof(token, challenge), proof);
+        assert.notEqual(electron.httpProbeProof(token, challenge), proof);
     },
 );
 

@@ -8,11 +8,18 @@ export const PROBE_CHALLENGE = 'x-tabby-mcp-challenge';
 export const PROBE_PROOF = 'x-tabby-mcp-proof';
 export const PROBE_BIND_HOST = 'x-tabby-mcp-bind-host';
 
+/** Windows 必须和 Rust 一样展开 8.3 短路径，Electron 的 ASAR 包装可能丢失 native 方法。 */
+function canonicalStateDir(): string {
+    const root = getStateDir();
+    if (process.platform !== 'win32') return realpathSync(root);
+    if (typeof realpathSync.native === 'function') return realpathSync.native(root);
+    const originalFs = require('original-fs') as typeof import('fs');
+    return originalFs.realpathSync.native(root);
+}
+
 /** 将一次性挑战绑定到实际配置目录；复制过 Token 的两个目录仍可独立运行。 */
 export function httpProbeProof(token: string, challenge: string): string {
-    // Windows 的 8.3 短路径必须和 Rust fs::canonicalize 一样展开为实际目录名。
-    const root = getStateDir();
-    const dir = process.platform === 'win32' ? realpathSync.native(root) : realpathSync(root);
+    const dir = canonicalStateDir();
     return createHmac('sha256', token)
         .update('tabby-mcp-jc:http-probe\0')
         .update(process.platform === 'win32' ? dir.toLowerCase() : dir)

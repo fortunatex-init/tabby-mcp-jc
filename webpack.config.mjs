@@ -53,7 +53,7 @@ const plugin = {
         /^@angular\/(?!cdk(?:\/|$))/,
         /^rxjs/,
         /^tabby-/,
-        { electron: 'commonjs electron' },
+        { electron: 'commonjs electron', 'original-fs': 'commonjs original-fs' },
     ],
 };
 
@@ -76,6 +76,8 @@ const shim = {
 const httpServer = {
     name: 'http-server',
     target: 'node',
+    // 独立 Node 进程直接使用 fs，仅 Electron 需要按需加载其内置 original-fs。
+    externals: { 'original-fs': 'commonjs original-fs' },
     context: __dirname,
     entry: './src/http-server.ts',
     devtool: false,
