@@ -150,6 +150,17 @@ test('read_terminal 暴露可选 cursor', () => {
     assert.ok(byName('read_terminal').description.includes('cursor_invalid'));
 });
 
+test('区分终端快照、查找已有日志和等待未来输出，读取权限关闭时转由用户提供内容', () => {
+    const read = byName('read_terminal').description;
+    const search = byName('search_terminal').description;
+    assert.match(read, /search_terminal/);
+    assert.match(search, /read_terminal/);
+    for (const text of [read, search]) {
+        assert.match(text, /await_output/);
+        assert.match(text, /read_disabled.*用户提供/);
+    }
+});
+
 test('read_terminal 不再暴露 wait_for_enter', () => {
     const props = byName('read_terminal').inputSchema.properties;
     assert.equal(props.wait_for_enter, undefined);

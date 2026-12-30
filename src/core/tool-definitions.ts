@@ -117,8 +117,8 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
         name: 'list_tabs',
         annotations: inspect,
         description:
-            '只读列出 Tabby 终端和权限快照 permissions。按窗口、分组、标题和类型核对目标，查保存的配置用 list_profiles。' +
-            '写入前核对 ready、connected、pending_input 和 alt_screen，避免干扰已有输入或全屏程序。unavailable_windows 表示列表可能不全。',
+            '列出各窗口已打开的 Tabby 终端和权限快照 permissions。查保存的配置用 list_profiles。' +
+            '按窗口、分组、标题和类型核对目标，保留 id 的窗口前缀。写入前检查 ready、connected、pending_input 和 alt_screen，避免干扰已有输入或全屏程序。unavailable_windows 表示列表可能不全，勿据此新开重复会话。',
         inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     },
     {
@@ -133,7 +133,7 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
         name: 'connect_tab',
         annotations: { ...change, destructiveHint: false },
         description:
-            '打开或重连 Tabby 终端。目标二选一。传 profile_id 默认复用同配置标签，传 tab_id 只重连原标签，在线时保留连接。' +
+            '打开或重连 Tabby 终端。profile_id 和 tab_id 必选其一。前者默认复用同配置标签，reconnect_if_disconnected 只重连复用的断线标签，reuse_existing 为 false 时始终新开。后者只操作原标签，在线时保留连接。' +
             '后续操作需要在线时传 wait_until_connected: true 并检查 connected。auth_required 请用户在 Tabby 认证，超时用 list_tabs 核对，避免重复新开。',
         inputSchema: {
             type: 'object',
@@ -191,9 +191,9 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
         name: 'read_terminal',
         annotations: inspect,
         description:
-            '只读获取终端文本。auto 默认从最近 write_terminal 写入行读取，定位失败取末尾 N 行。include_scrollback 为 false 或处于全屏时只读当前画面。' +
-            'selection 保留缩进，不访问剪贴板，截断时保留开头。last_command 检查 completed 和 exit_code。cursor_invalid 时用新快照替换旧内容。' +
-            '等回车用 await_enter，等输出用 await_output。读取默认关闭，read_disabled 时请用户提供输出。',
+            '读取终端文本快照。定位关键词用 search_terminal，等回车用 await_enter，等新输出用 await_output。' +
+            '首次用 auto，从最近 write_terminal 写入行读取，定位失败取末尾 N 行。跟踪新增文本用 incremental 和上次 cursor，cursor_invalid 时改用返回的新快照，勿重复拼接。' +
+            'selection 保留缩进，截断时保留开头，不访问剪贴板。last_command 检查 completed 和 exit_code。读取权限默认关闭，read_disabled 时请用户提供输出。',
         inputSchema: {
             type: 'object',
             properties: {
@@ -218,7 +218,7 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
                 },
                 include_scrollback: {
                     type: 'boolean',
-                    description: '仅 auto，默认包含回滚历史',
+                    description: '仅 auto，默认含历史。传 false 或处于全屏时只读当前画面',
                 },
                 cursor: {
                     type: 'string',
@@ -234,8 +234,8 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
         name: 'search_terminal',
         annotations: inspect,
         description:
-            '只读搜索已有终端日志，等新输出用 await_output。keyword 和 patterns 二选一，默认字面匹配且区分大小写。' +
-            '用 last_command 排除旧日志，count_only 忽略 limit。上下文去重并共享行数上限，truncated 表示结果不全。全屏只查当前画面，读取关闭返回 read_disabled。',
+            '在已有终端日志中定位命中行。看整屏用 read_terminal，等新输出用 await_output。keyword 和 patterns 必选其一，漏传或同传返回 invalid_args。' +
+            '默认按字面区分大小写。用 scope: "last_command" 排除旧日志，全屏只查当前画面。count_only 忽略 limit，否则命中和去重上下文共享行数上限，truncated 时缩小范围。read_disabled 表示无读取权限，请用户提供日志。',
         inputSchema: {
             type: 'object',
             properties: {
@@ -406,7 +406,7 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
         name: 'list_files',
         annotations: { ...inspect, openWorldHint: true },
         description:
-            '通过 SSH 标签的 SFTP 只读列出远端单层目录。用 list_tabs 核对已连接标签，remote_path 指向目录而非文件。' +
+            '通过 SSH 标签的 SFTP 列出远端单层目录。用 list_tabs 核对已连接标签，remote_path 指向目录。要取文件内容用 download_file，另需下载权限。' +
             '不分页，过滤 . 和 ..，符号链接标为 symlink。list_failed 时核对路径与权限，list_files_disabled 时停止。',
         inputSchema: {
             type: 'object',
@@ -455,7 +455,7 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
         name: 'download_file',
         annotations: change,
         description:
-            '通过 SSH 标签的 SFTP 将远端单个文件下载到运行 Tabby 的电脑，反向用 upload_file。先用 list_files 核对不确定的源路径，用 Tabby 所在系统的路径指定目标文件。' +
+            '通过 SSH 标签的 SFTP 将远端单个文件下载到运行 Tabby 的电脑，反向用 upload_file。只查元数据用 list_files。remote_path 取自该 SSH 主机，local_path 建议用本机绝对路径，可另取文件名。' +
             '成功后替换同名本地文件，失败或在 Tabby 取消时保留原文件。下载权限独立且默认关闭，download_disabled 时停止，不要用命令绕过。',
         inputSchema: {
             type: 'object',
@@ -477,7 +477,7 @@ const definitions: Omit<McpToolDefinition, 'outputSchema'>[] = [
     {
         name: 'list_skills',
         annotations: inspect,
-        description: `按需查找共享技能摘要。已知路径（如「${BASE_SKILL_NAME}」的 ${BASE_SKILL_PATH}）直接 read_skill。带 query 默认递归，限定单层传 recursive: false。has_more 时按本页条数增加 offset，entries 为空表示本页无结果。skill_read_disabled 时停止。`,
+        description: `按需查找共享技能摘要。已知路径（如「${BASE_SKILL_NAME}」的 ${BASE_SKILL_PATH}）直接 read_skill。浏览按目录顺序，带 query 默认递归且仅返回按相关度排序的文件。限定单层传 recursive: false。has_more 时按本页条数增加 offset，entries 为空表示本页无结果。skill_read_disabled 时停止。`,
         inputSchema: {
             type: 'object',
             properties: {
