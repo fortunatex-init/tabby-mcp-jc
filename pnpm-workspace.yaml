@@ -1,3 +1,7 @@
 # Tabby 提供运行时 Angular 和 ng-bootstrap。只安装显式声明的类型依赖，
 # 避免为宿主的旧版 peer 自动引入插件构建不使用的编译器和 localize。
 autoInstallPeers: false
+
+# CDK 15 的可选 parse5 仅供 Angular 迁移脚本使用，插件不运行这些脚本。
+overrides:
+    '@angular/cdk@15.2.9>parse5': '-'
