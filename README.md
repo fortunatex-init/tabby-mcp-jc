@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.9.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.9.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
@@ -370,7 +370,9 @@ before using newer framework APIs, even if TypeScript accepts them.
 ### Standalone MCP discovery (Glama)
 
 Use the repository Dockerfile or the following commands to inspect the MCP server over stdio.
-The package entry point `dist/index.js` is loaded by Tabby and requires its desktop runtime.
+Tabby loads `dist/index.js` as a module to get the desktop plugin. Glama can run the same file
+directly with `tsx dist/index.js` after `pnpm install`, before webpack has built the plugin.
+The installed plugin uses compiled JavaScript and needs no `tsx` runtime.
 
 ```sh
 pnpm install --frozen-lockfile

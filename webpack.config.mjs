@@ -31,7 +31,8 @@ const plugin = {
     node: { __dirname: false, __filename: false },
     output: {
         path: path.resolve(__dirname, 'dist'),
-        filename: 'index.js',
+        // dist/index.js 是共用入口。插件包单独输出，避免覆盖源码检出时的 stdio 入口。
+        filename: 'plugin.js',
         libraryTarget: 'umd',
     },
     externals: [

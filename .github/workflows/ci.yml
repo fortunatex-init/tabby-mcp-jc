@@ -23,6 +23,8 @@ jobs:
             - if: runner.os == 'Linux'
               run: rustup target add x86_64-unknown-linux-musl
             - run: corepack pnpm install --frozen-lockfile
+            # Glama's inferred command runs against the checkout before webpack.
+            - run: corepack pnpm check:shim --source
             - run: corepack pnpm typecheck
             - run: corepack pnpm test
             - run: corepack pnpm build

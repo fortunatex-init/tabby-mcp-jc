@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.9.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.9.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
@@ -320,7 +320,8 @@ pnpm check:shim
 ### 独立检查 MCP 工具清单（Glama）
 
 使用仓库中的 Dockerfile 或以下命令，通过 stdio 读取使用指南和工具定义。
-插件入口 `dist/index.js` 依赖 Tabby 桌面环境，由宿主加载。
+Tabby 以模块方式加载 `dist/index.js` 获取插件。Glama 在源码目录执行 `pnpm install` 后，
+可以直接运行 `tsx dist/index.js`，无需先构建插件。安装包使用编译好的 JavaScript，运行时不需要 `tsx`。
 
 ```sh
 pnpm install --frozen-lockfile

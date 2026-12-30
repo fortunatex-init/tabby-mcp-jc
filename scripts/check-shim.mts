@@ -5,6 +5,7 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import manifest from '../package.json' with { type: 'json' };
 import { PREFERRED_PROTOCOL_VERSION } from '../src/core/protocol.ts';
 import { SERVER_INSTRUCTIONS } from '../src/core/server-info.ts';
@@ -18,10 +19,19 @@ function startShim(dir: string) {
             timeout: 30000,
         });
     }
-    copyFileSync(new URL('../dist/shim.js', import.meta.url), join(dir, 'shim.js'));
-    return spawn(process.execPath, ['shim.js'], {
-        cwd: dir,
+    // Glama 根据 package.json 的 main 推断 tsx 命令。直接调用 CLI 可跨平台复现。
+    const source = process.argv[2] === '--source';
+    const args = source
+        ? [fileURLToPath(import.meta.resolve('tsx/cli')), manifest.main]
+        : ['shim.js'];
+    if (!source) copyFileSync(new URL('../dist/shim.js', import.meta.url), join(dir, 'shim.js'));
+    return spawn(process.execPath, args, {
+        cwd: source ? new URL('../', import.meta.url) : dir,
         env: {
+            PATH: process.env.PATH,
+            TEMP: dir,
+            TMP: dir,
+            TMPDIR: dir,
             HOME: dir,
             USERPROFILE: dir,
             APPDATA: dir,

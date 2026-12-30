@@ -2,6 +2,10 @@
 # 避免为宿主的旧版 peer 自动引入插件构建不使用的编译器和 localize。
 autoInstallPeers: false
 
+# tsx 使用锁文件中的平台二进制，禁止 esbuild 安装脚本另行下载。
+allowBuilds:
+    esbuild: false
+
 # CDK 15 的可选 parse5 仅供 Angular 迁移脚本使用，插件不运行这些脚本。
 overrides:
     '@angular/cdk@15.2.9>parse5': '-'

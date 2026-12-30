@@ -6,7 +6,9 @@ package-lock.json
 # Build and package artifacts
 build/
 native/claude-shim/target/
-dist/
+# The package entry point also supports discovery from a fresh source checkout.
+/dist/*
+!/dist/index.js
 outputs
 *.tgz
 *.zip
