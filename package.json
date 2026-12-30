@@ -1,6 +1,6 @@
 {
     "name": "tabby-mcp-jc",
-    "version": "0.8.2",
+    "version": "0.8.3",
     "description": "Tabby plugin that exposes Tabby terminals to AI agents via MCP (Claude Desktop, Codex/ChatGPT, Grok Build). Local pipe + Streamable HTTP, one-click client setup, whitelist and confirmation.",
     "keywords": [
         "tabby-plugin",
@@ -48,9 +48,9 @@
     "license": "MIT",
     "devDependencies": {
         "@angular/cdk": "15.2.9",
-        "@angular/common": "^15.2.10",
-        "@angular/core": "^15.2.10",
-        "@angular/forms": "^15.2.10",
+        "@angular/common": "20.3.36",
+        "@angular/core": "20.3.36",
+        "@angular/forms": "20.3.36",
         "@ng-bootstrap/ng-bootstrap": "^14.2.0",
         "@types/lodash": "^4.17.27",
         "@types/node": "^20.11.0",

@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.8.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.8.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
@@ -362,6 +362,10 @@ pnpm test
 pnpm build
 pnpm check:shim
 ```
+
+Tabby supplies Angular and ng-bootstrap at runtime. The Angular 20 development packages provide types only.
+Keep the bundled CDK on the same major version as Tabby’s Angular runtime (15). Check host API availability
+before using newer framework APIs, even if TypeScript accepts them.
 
 For MCP discovery alone, run `pnpm exec webpack --config-name shim` after installing dependencies.
 Start `node dist/shim.js` over stdio to inspect the instructions and tool schemas.

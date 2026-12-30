@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.8.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.8.3-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
@@ -313,6 +313,9 @@ pnpm test
 pnpm build
 pnpm check:shim
 ```
+
+运行时由 Tabby 提供 Angular 和 ng-bootstrap。开发依赖中的 Angular 20 只用于类型检查。
+打包进插件的 CDK 需与 Tabby 的 Angular 主版本（15）一致。使用新 API 前需核对宿主是否支持，即使类型检查通过。
 
 如果只需检查 MCP 工具清单，安装依赖后执行 `pnpm exec webpack --config-name shim`，再通过 stdio 启动
 `node dist/shim.js` 即可读取使用指南和工具定义。`pnpm check:shim` 在隔离目录中验证握手和清单，不调用任何工具。

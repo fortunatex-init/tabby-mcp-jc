@@ -1,0 +1,3 @@
+# Tabby 提供运行时 Angular 和 ng-bootstrap。只安装显式声明的类型依赖，
+# 避免为宿主的旧版 peer 自动引入插件构建不使用的编译器和 localize。
+autoInstallPeers: false
