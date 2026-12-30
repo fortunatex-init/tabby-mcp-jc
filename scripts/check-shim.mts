@@ -10,10 +10,16 @@ import { PREFERRED_PROTOCOL_VERSION } from '../src/core/protocol.ts';
 import { SERVER_INSTRUCTIONS } from '../src/core/server-info.ts';
 import { TOOL_DEFINITIONS } from '../src/core/tool-definitions.ts';
 
-/** 在空目录启动独立产物。只验证发现流程，不加载用户配置或调用终端工具。 */
-async function checkDiscovery(dir: string) {
+/** 容器使用镜像声明的默认命令，避免手工指定入口掩盖 Dockerfile 配置错误。 */
+function startShim(dir: string) {
+    if (process.argv[2] === '--docker') {
+        return spawn('docker', ['run', '--rm', '--network=none', '-i', 'tabby-mcp-inspect'], {
+            stdio: ['pipe', 'pipe', 'inherit'],
+            timeout: 30000,
+        });
+    }
     copyFileSync(new URL('../dist/shim.js', import.meta.url), join(dir, 'shim.js'));
-    const child = spawn(process.execPath, ['shim.js'], {
+    return spawn(process.execPath, ['shim.js'], {
         cwd: dir,
         env: {
             HOME: dir,
@@ -26,6 +32,11 @@ async function checkDiscovery(dir: string) {
         windowsHide: true,
         timeout: 15000,
     });
+}
+
+/** 对独立产物与镜像执行同一组发现检查，不加载用户配置或调用终端工具。 */
+async function checkDiscovery(dir: string) {
+    const child = startShim(dir);
     const closed = once(child, 'close');
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
 

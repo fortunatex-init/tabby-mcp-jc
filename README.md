@@ -1,6 +1,6 @@
 # Tabby MCP
 
-[![version](https://img.shields.io/badge/version-0.9.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
+[![version](https://img.shields.io/badge/version-0.9.2-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![CI](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/fortunatex-init/tabby-mcp-jc/actions/workflows/ci.yml)
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
@@ -367,10 +367,23 @@ Tabby supplies Angular and ng-bootstrap at runtime. The Angular 20 development p
 Keep the bundled CDK on the same major version as Tabby’s Angular runtime (15). Check host API availability
 before using newer framework APIs, even if TypeScript accepts them.
 
-For MCP discovery alone, run `pnpm exec webpack --config-name shim` after installing dependencies.
-Start `node dist/shim.js` over stdio to inspect the instructions and tool schemas.
-`pnpm check:shim` verifies that handshake in an isolated directory without calling any tools.
+### Standalone MCP discovery (Glama)
+
+Use the repository Dockerfile or the following commands to inspect the MCP server over stdio.
+The package entry point `dist/index.js` is loaded by Tabby and requires its desktop runtime.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:mcp
+pnpm check:shim
+node dist/shim.js
+```
+
+`pnpm check:shim` verifies the handshake and tool schemas in an isolated directory without calling tools.
+For Glama's build spec, use the first three commands as build steps and `["mcp-proxy", "--", "node", "dist/shim.js"]` as the command.
 Terminal operations require a running Tabby instance on the same machine. A hosted inspector cannot access your desktop sessions.
+
+### Plugin development
 
 Start Tabby with `TABBY_PLUGINS` pointing to this repository to load the local build. Runtime styles use Tabby and
 Bootstrap CSS variables. `src/styles/tabby-theme-vars.css` provides editor references.

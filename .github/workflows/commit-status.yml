@@ -1,0 +1,37 @@
+name: Commit status
+
+# Some consumers read commit statuses separately from Actions check runs.
+on:
+    workflow_run:
+        workflows: [CI, CodeQL]
+        types: [in_progress, completed]
+        branches: [master]
+
+permissions:
+    actions: read
+    statuses: write
+
+jobs:
+    report:
+        if: github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository
+        runs-on: ubuntu-latest
+        # Serialize updates for this run. A delayed start event must not undo a completed result.
+        concurrency: status-${{ github.event.workflow_run.id }}
+        steps:
+            # Never check out or execute code from the triggering workflow.
+            - name: Mirror the current Actions result on the checked commit
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  RUN_ID: ${{ github.event.workflow_run.id }}
+                  HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+                  WORKFLOW: ${{ github.event.workflow_run.name }}
+              run: |
+                  result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '.conclusion // "pending"')
+                  case "$result" in
+                      success|failure|pending) state="$result" ;;
+                      *) state=error ;;
+                  esac
+                  gh api --silent --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+                      -f context="actions/$WORKFLOW" -f state="$state" \
+                      -f description="$WORKFLOW: $result" \
+                      -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
