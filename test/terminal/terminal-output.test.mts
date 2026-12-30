@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertToolResult } from '../helpers/tool-result.mts';
 import { BehaviorSubject, Subject } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
 
@@ -73,8 +74,11 @@ function fixture(lines: string[] = ['$ '], maxReadLines = 200) {
         {},
         control,
     );
-    const call = (name: string, args: object = {}, signal?: AbortSignal) =>
-        tools.call(name, { tab_id, ...args }, { caller: 'Codex', signal });
+    const call = async (name: string, args: object = {}, signal?: AbortSignal) =>
+        assertToolResult(
+            name,
+            await tools.call(name, { tab_id, ...args }, { caller: 'Codex', signal }),
+        );
     const wait = (args: object = {}, signal?: AbortSignal) =>
         call('await_output', { timeout: 1, ...args }, signal);
     const assertReleased = () => {

@@ -55,7 +55,29 @@ test('会话只在签发端可用；正在处理的批量请求在注销后停�
     const lookup = { jsonrpc: '2.0', id: 2, method: 'tools/list' };
     assert.equal((await request(second, lookup, sid)).status, 404);
     assert.equal((await request(second, undefined, sid)).status, 404);
-    assert.equal((await request(first, lookup, sid)).status, 200);
+    // 同一 HTTP 入口服务不同年代的客户端，后一次握手不能改变前一会话的工具结构。
+    const legacy = await request(first, {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { clientInfo: { name: 'legacy' }, protocolVersion: '2024-11-05' },
+    });
+    const legacyId = legacy.headers.get('Mcp-Session-Id');
+    assert.ok(legacyId);
+    await legacy.text();
+    for (const [id, modern] of [
+        [legacyId, false],
+        [sid, true],
+    ] as const) {
+        const response = await request(first, lookup, id);
+        assert.equal(response.status, 200);
+        const { result } = await response.json();
+        assert.equal(result.tools.length, 16);
+        for (const tool of result.tools) {
+            assert.equal('outputSchema' in tool, modern);
+            assert.equal('annotations' in tool, modern);
+        }
+    }
 
     const call = { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_tabs' } };
     const batch = request(first, [call, { ...call, id: 4 }], sid);

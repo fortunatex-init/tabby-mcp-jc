@@ -3,12 +3,14 @@ import { dispatchToolCall, toolErrorBody } from './pipe-client';
 import { callerLabel, type ClientInfoLike } from './caller';
 import { checkMcpRequest, McpSessionContext } from './mcp-interceptors';
 import { SERVER_INFO, SERVER_INSTRUCTIONS } from './server-info';
-import { TOOL_DEFINITIONS } from './tool-definitions';
+import { toolsForProtocol } from './tool-definitions';
 
 export interface McpHandlerContext extends McpSessionContext {
     /** 转发时保留名称与版本的边界，避免对显示标签二次归一。 */
     clientInfo?: ClientInfoLike;
-    onInitialize?: (caller: string, clientInfo: ClientInfoLike) => void;
+    /** HTTP 会话跨请求保存首次握手协商出的工具元数据版本。 */
+    protocolVersion?: string;
+    onInitialize?: (caller: string, clientInfo: ClientInfoLike, protocolVersion: string) => void;
     /** 管道终点执行本窗口工具；外部入口默认通过管道转发。 */
     dispatchTool?: typeof dispatchToolCall;
 }
@@ -50,9 +52,10 @@ export async function handleMcpMessage(
             name: info.name,
             version: typeof info.version === 'string' ? info.version : undefined,
         };
-        ctx.onInitialize?.(label, ctx.clientInfo);
+        ctx.protocolVersion = negotiateProtocolVersion(msg.params?.protocolVersion);
+        ctx.onInitialize?.(label, ctx.clientInfo, ctx.protocolVersion);
         return reply({
-            protocolVersion: negotiateProtocolVersion(msg.params?.protocolVersion),
+            protocolVersion: ctx.protocolVersion,
             serverInfo: SERVER_INFO,
             capabilities: { tools: {} },
             instructions: SERVER_INSTRUCTIONS,
@@ -73,7 +76,7 @@ export async function handleMcpMessage(
     }
 
     if (msg.method === 'tools/list') {
-        return reply({ tools: TOOL_DEFINITIONS });
+        return reply({ tools: toolsForProtocol(ctx.protocolVersion) });
     }
 
     if (msg.method === 'tools/call') {

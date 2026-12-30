@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertToolResult } from '../helpers/tool-result.mts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -116,6 +117,7 @@ test('模型只查摘要，按章节分页，误传片段版本时不覆盖其�
         await f.service.store.save(relative, content, null);
         f.service.store.list = async () => assert.fail('模型检索不应构造设置页文件树');
         const first = await tools.call('list_skills', {});
+        assertToolResult('list_skills', first);
         assert.deepEqual(
             first.entries.map(item => item.kind),
             ['file', 'directory'],
@@ -142,6 +144,8 @@ test('模型只查摘要，按章节分页，误传片段版本时不覆盖其�
         assert.equal(part.has_more, true);
         assert.equal(part.offset, 1);
         const full = await tools.call('read_skill', { path: relative });
+        assertToolResult('read_skill', part);
+        assertToolResult('read_skill', full);
         assert.deepEqual(full, { path: relative, ...(await f.service.read(relative)) });
         assert.notEqual(full.revision, part.revision);
         await assert.rejects(
@@ -246,7 +250,7 @@ test('只给技能名时确认并保存根目录同名文件，显式指定的�
         assert.equal(f.refs[0].componentInstance.relativePath, 'Debian.md');
         assert.equal(await f.service.store.stat('Debian.md'), null);
         f.refs[0].close(true);
-        assert.equal((await request).path, 'Debian.md');
+        assert.equal(assertToolResult('save_skill', await request).path, 'Debian.md');
         assert.equal(await f.service.store.stat('Debian'), null);
 
         const nestedPath = 'Debian/SKILL.md';

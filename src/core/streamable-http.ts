@@ -12,6 +12,7 @@ import { permitsBeforeInitialize } from './mcp-interceptors';
 
 interface HttpSession {
     caller: string;
+    protocolVersion: string;
     clientInfo: McpHandlerContext['clientInfo'];
     pending: Map<string | number, AbortController>;
 }
@@ -29,9 +30,9 @@ class HttpSessions {
         return this.active.get(id);
     }
 
-    create(caller: string, clientInfo: HttpSession['clientInfo']): string {
+    create(caller: string, clientInfo: HttpSession['clientInfo'], protocolVersion: string): string {
         const id = randomUUID();
-        this.active.set(id, { caller, clientInfo, pending: new Map() });
+        this.active.set(id, { caller, clientInfo, protocolVersion, pending: new Map() });
         return id;
     }
 
@@ -257,8 +258,8 @@ async function handleStreamableHttpRequest(
         const session = sessions.get(sid);
         if (sid && !session) return rejectSession(res, sid, item?.id ?? null);
         const ctx: McpHandlerContext = session ?? {
-            onInitialize: (caller, clientInfo) => {
-                sid = sessions.create(caller, clientInfo);
+            onInitialize: (caller, clientInfo, protocolVersion) => {
+                sid = sessions.create(caller, clientInfo, protocolVersion);
             },
         };
         const response = await handleMcpMessage(item, ctx, session?.pending, signal);

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertToolResult } from '../helpers/tool-result.mts';
 import { loadService } from '../helpers/load-service.mjs';
 
 /** 注册表和分派器共享同一宿主类型及 ToolError 实例，模拟编译后插件的模块身份。 */
@@ -71,6 +72,7 @@ test('标签摘要包含分组、连接和输入状态，不暴露连接选项�
     const opened = await f.open();
     f.registry.recordInput(f.app.tabs[1], Buffer.from('private'), 'user');
     const list = await f.tools.call('list_tabs', {});
+    assertToolResult('list_tabs', list);
     const tab = list.tabs.find((item: any) => item.id === opened.tab_id);
     assert.equal(tab.profile_id, 'a');
     assert.equal(tab.group, '测试环境');
@@ -145,11 +147,13 @@ test('连接参数先校验，超时保留标签，认证提示不返回内容�
 test('只列出可打开的配置元数据，重名按 ID 区分，复用和强制新开分别返回实际状态', async () => {
     const f = fixture();
     const listed = await f.tools.call('list_profiles', {});
+    assertToolResult('list_profiles', listed);
     assert.deepEqual(listed.profiles, [
         { id: 'a', name: 'test', group: '测试环境', type: 'ssh', opened: false, connected: false },
         { id: 'b', name: 'test', group: '', type: 'local', opened: true, connected: true },
     ]);
     const result = await f.open({ options: { command: 'ignored' } });
+    assertToolResult('connect_tab', result);
     assert.equal(f.calls[0], f.ssh);
     assert.deepEqual(result, { tab_id: 'tab-2', reused: false, ready: false, connected: false });
     assert.equal(f.registry.get(result.tab_id), f.app.tabs[1]);
@@ -237,7 +241,10 @@ test('复用已有用户标签不改变来源，关闭新建分屏只销毁指�
         events.push(details.action);
         return { confirmed: true };
     };
-    assert.deepEqual(await close(opened.tab_id), { ok: true, closed: true });
+    assert.deepEqual(assertToolResult('close_tab', await close(opened.tab_id)), {
+        ok: true,
+        closed: true,
+    });
     assert.deepEqual(events, ['close_tab', 'host', 'child']);
     assert.equal(f.registry.get(existing.tab_id), f.app.tabs[0]);
     assert.equal(f.audits.at(-1).tool, 'close_tab');

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertToolResult } from '../helpers/tool-result.mts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -173,6 +174,7 @@ test('两个权限独立，上传和下载经由相同已认证会话并保留�
         const f = fixture({ allowUploadFile: true, allowReadTerminal: false, waitForEnter: false });
         const args = { tab_id: 'test', local_path: local, remote_path: '/tmp/中文.bin' };
         const result = await f.tools.call('upload_file', args);
+        assertToolResult('upload_file', result);
         assert.equal(result.bytes_transferred, bytes.length);
         assert.deepEqual(f.remote.get(args.remote_path), bytes);
         await assert.rejects(f.tools.call('download_file', { ...args, local_path: output }), {
@@ -182,6 +184,7 @@ test('两个权限独立，上传和下载经由相同已认证会话并保留�
         f.cfg.store.tabbyMcp.allowDownloadFile = true;
         fs.writeFileSync(output, 'old destination');
         const downloaded = await f.tools.call('download_file', { ...args, local_path: output });
+        assertToolResult('download_file', downloaded);
         assert.equal(downloaded.bytes_transferred, bytes.length);
         assert.deepEqual(fs.readFileSync(output), bytes);
         await assert.rejects(f.tools.call('upload_file', args), { code: 'upload_disabled' });
@@ -300,6 +303,7 @@ test('目录浏览与下载单独授权并复用 SSH 会话，只返回本层目
         },
     });
     const result = await list('/tmp/a b');
+    assertToolResult('list_files', result);
     assert.deepEqual(result, {
         path: '/tmp/a b',
         entries: [

@@ -1,5 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { assertToolResult } from '../helpers/tool-result.mts';
 import { Subject } from 'rxjs';
 import { loadService } from '../helpers/load-service.mjs';
 
@@ -44,11 +45,14 @@ function fixture() {
         {},
         control,
     );
-    const write = (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
-        tools.call(
+    const write = async (args: Record<string, unknown> = {}, signal?: AbortSignal) =>
+        assertToolResult(
             'write_terminal',
-            { tab_id, text: 'echo hello', explanation: '显示问候', ...args },
-            { signal },
+            await tools.call(
+                'write_terminal',
+                { tab_id, text: 'echo hello', explanation: '显示问候', ...args },
+                { signal },
+            ),
         );
     return { tools, settings, registry, tab, tab_id, sent, audits, control, write };
 }
@@ -249,7 +253,7 @@ test('写入关闭时不再等待回车，已开始的等待也会取消，不�
     f.settings.allowWriteTerminal = false;
     changed$.next();
     await assert.rejects(pending, { code: 'wait_disabled' });
-    assert.equal((await wait()).wait_disabled, true);
+    assert.equal(assertToolResult('await_enter', await wait()).wait_disabled, true);
     assert.equal(f.settings.waitForEnter, true);
     assert.equal((await f.tools.call('list_tabs', {})).permissions.allow_wait_enter, false);
     f.settings.allowWriteTerminal = true;
@@ -606,7 +610,8 @@ test('特殊按键须确认且只发送枚举字节，不发送回车或粘贴�
             return { confirmed: true };
         };
         const args = { tab_id: f.tab_id, key, explanation: '退出程序' };
-        assert.deepEqual(await f.tools.call('send_keys', args, { caller: 'test' }), {
+        const sent = await f.tools.call('send_keys', args, { caller: 'test' });
+        assert.deepEqual(assertToolResult('send_keys', sent), {
             ok: true,
             sent: true,
             key,
