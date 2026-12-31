@@ -70,6 +70,7 @@ async function checkDiscovery(dir: string) {
         });
         assert.equal(init.protocolVersion, PREFERRED_PROTOCOL_VERSION);
         assert.equal(init.serverInfo.name, manifest.name);
+        assert.equal(init.serverInfo.title, 'Tabby MCP by JC');
         assert.equal(init.serverInfo.version, manifest.version);
         assert.ok(init.capabilities.tools);
         assert.equal(init.instructions, SERVER_INSTRUCTIONS);

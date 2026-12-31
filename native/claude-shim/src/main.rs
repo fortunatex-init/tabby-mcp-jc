@@ -98,7 +98,7 @@ impl Output {
 
     /// 在途请求可能已在窗口执行，报告失效并由客户端决定后续操作，绝不重放。
     fn expired(&self, id: Option<&Value>) {
-        self.fail(id, -32002, "Tabby MCP session expired. Reconnect.");
+        self.fail(id, -32002, "Tabby MCP by JC session expired. Reconnect.");
     }
 }
 
@@ -156,7 +156,7 @@ impl Bridge {
             return self.out.fail(
                 id,
                 -32000,
-                "Cannot reach Tabby MCP. Check Tabby and reconnect.",
+                "Cannot reach Tabby MCP by JC. Check Tabby and reconnect.",
             );
         };
         match reply.status {
@@ -181,7 +181,7 @@ impl Bridge {
             _ => {
                 self.revoke(false);
                 self.out
-                    .fail(id, -32000, "Tabby MCP rejected the request. Reconnect.");
+                    .fail(id, -32000, "Tabby MCP by JC rejected the request. Reconnect.");
             }
         }
     }

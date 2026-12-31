@@ -1,4 +1,4 @@
-# Tabby MCP
+# Tabby MCP by JC
 
 [![version](https://img.shields.io/badge/version-0.8.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
@@ -6,11 +6,13 @@
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
-[![View Tabby MCP on Glama](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
+[![View Tabby MCP by JC on Glama](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
 
 **English** · [简体中文](README.zh-CN.md) · [Quick start](#install-and-connect) · [Examples](#example-prompts) · [Permissions](#terminal-and-file-permissions) · [MCP tools](#mcp-tools) · [Development](#development)
 
-Connect **Claude Desktop, Codex or Grok Build** to your open [Tabby](https://tabby.sh/) terminals with `tabby-mcp-jc`.
+**Your terminals. Your control. AI-powered.**
+
+Connect **Claude Desktop, Codex or Grok Build** to your open [Tabby](https://tabby.sh/) terminals, SSH sessions and SFTP workflows with `tabby-mcp-jc`.
 Tabby handles SSH authentication. Your assistant can read output with your permission and type a command for review.
 **By default, you press Enter to run it.**
 
@@ -23,12 +25,12 @@ In this simulated SSH session, Codex traces a startup failure to a Node.js proce
 ## Install and connect
 
 1. **Install the plugin.** In Tabby, open **Settings → Plugins**, search for `tabby-mcp-jc` and install it. Restart Tabby after installing or upgrading.
-2. **Connect a client.** Open **Settings → MCP Server → Clients**, select Claude, Codex or Grok Build and click **Connect**. The plugin backs up the configuration file and asks before replacing an existing entry.
+2. **Connect a client.** Open **Settings → Tabby MCP by JC → Clients** (listed as **MCP Server** in the published 0.8.1 plugin). Select Claude, Codex or Grok Build and click **Connect**. The plugin backs up the configuration file and asks before replacing an existing entry.
 3. **Refresh the client.** Restart Claude Desktop or refresh MCP in Codex or Grok Build. Open a terminal tab in Tabby and ask your assistant to list the tabs.
 
 > List my open Tabby terminals. Show the name and connection status of each tab. Don't run any commands.
 
-To try the demo, enable **Read terminal output** under **MCP Server → Settings → Model permissions**.
+To try the demo, enable **Read terminal output** under **Tabby MCP by JC → Settings → Model permissions**.
 Reading is off by default. Enabling it gives connected clients access to output in **all tabs**.
 
 ## Example prompts
@@ -63,7 +65,7 @@ A filled circle means the local client is configured. An empty circle means it c
 diamond to show whether the HTTP endpoint is available. The count above the clients shows how many of the three local
 clients are configured.
 
-![Tabby MCP 0.8.0 with Codex configured over Streamable HTTP](docs/screenshots/v0.8.0/en/clients.png)
+![Tabby MCP by JC 0.8.0 with Codex configured over Streamable HTTP](docs/screenshots/v0.8.0/en/clients.png)
 
 **Migrating an existing Claude setup** takes one configuration update. Choose **Clients → Claude → Update configuration**,
 confirm the backup and replacement, then restart Claude. The existing `node dist/shim.js` setup keeps working until you switch.

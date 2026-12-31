@@ -74,7 +74,7 @@ test('prompt is actionable AI instruction with generic JSON only', () => {
         token: TOK,
         includeToken: true,
     });
-    assert.ok(withTok.includes('请将以下 Tabby MCP 服务器接入你当前使用的客户端'));
+    assert.ok(withTok.includes('请将 Tabby MCP by JC 接入你当前使用的客户端'));
     assert.ok(withTok.includes('Streamable HTTP'));
     assert.ok(withTok.includes('list_tabs'));
     assert.ok(withTok.includes('保留其他服务器和已有设置'));
@@ -118,7 +118,7 @@ test('english locale translates the prompt prose', () => {
             token: TOK,
             includeToken: true,
         });
-        assert.ok(text.startsWith('Connect the following Tabby MCP server'));
+        assert.ok(text.startsWith('Connect Tabby MCP by JC to your current client'));
         assert.ok(text.includes('Name: tabby-mcp-jc'));
         assert.ok(text.includes('If you cannot edit your own configuration'));
         assert.match(text, /tools\/list.*list_tabs.*\{\}.*permissions/);

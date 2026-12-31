@@ -76,19 +76,20 @@ test('系统浏览器打开失败时提示错误，不自动重试', async conte
     assert.deepEqual(notices, ['settings.openRepoFailed']);
 });
 
-test('MCP 设置入口使用当前语言并随 Tabby 语言切换更新', context => {
+test('中英文设置入口和工具栏共用品牌名，设置页 ID 保持兼容', context => {
     const previousLocale = uiLocale();
     context.after(() => setUiLocale(previousLocale));
     const { page, TabbyMcpSettingsTabProvider } = fixture();
     context.after(() => page.ngOnDestroy());
-    const localeChanged$ = new Subject<string>();
-    setUiLocale('en-US');
-    const provider = new TabbyMcpSettingsTabProvider({ localeChanged$ }, { t });
-    context.after(() => provider.ngOnDestroy());
-    assert.equal(provider.title, 'MCP Server');
-    setUiLocale('zh-CN');
-    localeChanged$.next('zh-CN');
-    assert.equal(provider.title, 'MCP服务');
+    const provider = new TabbyMcpSettingsTabProvider();
+    assert.equal(provider.id, 'tabby-mcp');
+    assert.equal(provider.title, 'Tabby MCP by JC');
+    for (const locale of ['en-US', 'zh-CN']) {
+        setUiLocale(locale);
+        assert.equal(t('settings.pluginTitle'), provider.title);
+        assert.ok(t('toolbar.paused').startsWith(provider.title));
+        assert.ok(t('settings.starHint').includes(provider.title));
+    }
 });
 
 test('状态面板在同一入口暂停和恢复，保留已故障入口的真实状态', () => {

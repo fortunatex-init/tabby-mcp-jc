@@ -1,4 +1,4 @@
-# Tabby MCP
+# Tabby MCP by JC
 
 [![version](https://img.shields.io/badge/version-0.8.1-blue)](https://www.npmjs.com/package/tabby-mcp-jc)
 [![npm downloads](https://img.shields.io/npm/dm/tabby-mcp-jc.svg)](https://www.npmjs.com/package/tabby-mcp-jc)
@@ -6,11 +6,13 @@
 [![Tabby](https://img.shields.io/badge/Tabby-plugin-4a90d9)](https://tabby.sh/)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
-[![在 Glama 查看 Tabby MCP](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
+[![在 Glama 查看 Tabby MCP by JC](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
 
 [English](README.md) · **简体中文** · [快速上手](#安装与接入) · [使用示例](#使用示例) · [权限](#终端与文件权限) · [MCP 工具](#mcp-工具) · [开发](#开发)
 
-用 `tabby-mcp-jc` 把 **Claude Desktop、Codex 或 Grok Build** 接入 [Tabby](https://tabby.sh/) 中已打开的本地终端和 SSH 会话。
+**AI 助手，听你指挥。终端始终由你掌控。**
+
+用 `tabby-mcp-jc` 把 **Claude Desktop、Codex 或 Grok Build** 接入 [Tabby](https://tabby.sh/) 中已打开的本地终端和 SSH 会话，也可以授权助手通过 SFTP 传输文件。
 SSH 认证仍由 Tabby 处理。助手可以在授权后读取输出，也可以填入命令供你核对。**默认由你按回车执行。**
 
 [![Codex 在 staging 的 SSH 标签页里发现端口冲突。用户在 Tabby 核对命令，按回车后查出占用端口的进程。](docs/media/port-3000.gif)](https://youtu.be/LVzqlR21O1w)
@@ -22,12 +24,12 @@ SSH 认证仍由 Tabby 处理。助手可以在授权后读取输出，也可以
 ## 安装与接入
 
 1. **安装插件。** 在 Tabby 的 **设置 → 插件** 中搜索并安装 `tabby-mcp-jc`。安装或升级后，重启 Tabby。
-2. **接入客户端。** 打开 **设置 → MCP服务 → 客户端**，选择 Claude、Codex 或 Grok Build，点击 **接入**。插件会先备份配置文件，替换已有条目前会请你确认。
+2. **接入客户端。** 打开 **设置 → Tabby MCP by JC → 客户端**（已发布的 0.8.1 版中入口为 **MCP服务**）。选择 Claude、Codex 或 Grok Build，点击 **接入**。插件会先备份配置文件，替换已有条目前会请你确认。
 3. **刷新客户端。** 重启 Claude 桌面客户端，或在 Codex、Grok Build 中刷新 MCP。在 Tabby 打开一个终端标签页，把下面这句话发给助手。
 
 > 列出我在 Tabby 中打开的终端，显示每个标签页的名称和连接状态。不要执行任何命令。
 
-要体验演示中的日志排查，请在 **MCP服务 → 配置 → 模型权限** 中开启 **读取终端输出**。
+要体验演示中的日志排查，请在 **Tabby MCP by JC → 配置 → 模型权限** 中开启 **读取终端输出**。
 读取权限默认关闭，开启后，已接入的客户端可以读取 **所有标签页** 的输出。
 
 ## 使用示例
@@ -59,7 +61,7 @@ MCP 服务在 Tabby 内运行。点击工具栏按钮可打开设置。使用默
 
 实心圆表示本机客户端已配置，空心圆表示尚未接入。「其他」旁的菱形表示 HTTP 入口的可用状态。上方计数显示三个本机客户端中已有几个完成配置。
 
-![Tabby MCP 0.8.0 的客户端页面，Codex 已通过 Streamable HTTP 接入](docs/screenshots/v0.8.0/zh/clients.png)
+![Tabby MCP by JC 0.8.0 的客户端页面，Codex 已通过 Streamable HTTP 接入](docs/screenshots/v0.8.0/zh/clients.png)
 
 **从旧版 Claude 配置迁移**时，打开 **客户端 → Claude → 更新配置**，确认备份并切换到原生程序，然后重启 Claude。
 更新前，原来的 `node dist/shim.js` 配置仍可用。新版将启动程序放在插件数据目录的 `bin` 下，后续重启 Tabby 时自动更新程序，无需再次改写 Claude 配置。

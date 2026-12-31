@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from '../core/product-name';
+
 export const MESSAGES: Record<string, { zh: string; en: string }> = {
     'activity.operating': {
         zh: '{clients} 正在操作此标签页',
@@ -20,8 +22,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     },
     'settings.navigation': { zh: 'MCP 设置页面', en: 'MCP settings pages' },
     'settings.starHint': {
-        zh: '在浏览器中打开 GitHub 仓库，为 Tabby MCP 点 Star',
-        en: 'Open the Tabby MCP repository in your browser to star it on GitHub',
+        zh: `在浏览器中打开 GitHub 仓库，为 ${PRODUCT_NAME} 点 Star`,
+        en: `Open the ${PRODUCT_NAME} repository in your browser to star it on GitHub`,
     },
     'settings.openRepoFailed': {
         zh: '无法打开 GitHub 仓库，请检查默认浏览器设置。',
@@ -727,8 +729,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Copy (includes Token)',
     },
     'toolbar.paused': {
-        zh: 'MCP（已暂停）',
-        en: 'MCP (paused)',
+        zh: `${PRODUCT_NAME}（已暂停）`,
+        en: `${PRODUCT_NAME} (paused)`,
     },
     'toolbar.resume': {
         zh: '恢复服务',
@@ -1478,8 +1480,8 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         en: 'Troubleshooting and reporting',
     },
     'clients.remotePrompt.intro': {
-        zh: '请将以下 Tabby MCP 服务器接入你当前使用的客户端，并实际验证连接。Tabby 已提供终端、SFTP 和共享技能服务，无需安装或启动新的服务端。',
-        en: 'Connect the following Tabby MCP server to your current client and verify it. Tabby already hosts the terminal, SFTP and shared skill tools. No server installation is needed.',
+        zh: `请将 ${PRODUCT_NAME} 接入你当前使用的客户端，并实际验证连接。Tabby 已提供终端、SFTP 和共享技能服务，无需安装或启动新的服务端。`,
+        en: `Connect ${PRODUCT_NAME} to your current client and verify the connection. Tabby already hosts the terminal, SFTP and shared skill tools. No server installation is needed.`,
     },
     'clients.remotePrompt.transport': {
         zh: '传输方式: Streamable HTTP（使用下方完整 URL，无需启动本地命令）',
@@ -1519,7 +1521,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
     },
     'clients.remotePrompt.diagnose': {
         zh: '若连接失败，401 检查令牌和 Bearer 前缀，403 检查 Origin，404 检查 /mcp 路径或重新建立失效会话，503 检查服务是否暂停。浏览器 GET 返回 405 时，请改用 MCP 客户端握手。',
-        en: 'If setup fails, check the token and Bearer prefix for 401, Origin for 403, the /mcp path or an expired session for 404, and whether Tabby MCP is paused for 503. A browser GET may return 405. Use an MCP client handshake.',
+        en: `If setup fails, check the token and Bearer prefix for 401, Origin for 403, the /mcp path or an expired session for 404, and whether ${PRODUCT_NAME} is paused for 503. A browser GET may return 405. Use an MCP client handshake.`,
     },
     'clients.remotePrompt.footer': {
         zh: '请分别报告配置、重连、list_tabs 验证结果。未验证时说明阻塞点和下一步。若你无法修改自身配置，请把对应片段和配置文件位置告诉用户，用 `<YOUR_TOKEN>` 代替令牌。位置不确定时先询问客户端名称和运行环境。',
@@ -1541,10 +1543,7 @@ export const MESSAGES: Record<string, { zh: string; en: string }> = {
         zh: '错误',
         en: 'Error',
     },
-    'settings.pluginTitle': {
-        zh: 'MCP服务',
-        en: 'MCP Server',
-    },
+    'settings.pluginTitle': { zh: PRODUCT_NAME, en: PRODUCT_NAME },
     'settings.restarting': {
         zh: '重启中…',
         en: 'Restarting…',

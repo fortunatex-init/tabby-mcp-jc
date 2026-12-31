@@ -1,4 +1,5 @@
 import { BASE_SKILL_NAME, BASE_SKILL_PATH, COMMAND_RULES, SUBMISSION_RULES } from './base-skill';
+import { PRODUCT_NAME } from './product-name';
 
 export const VERSION = '0.8.1';
 
@@ -13,6 +14,7 @@ function sparkIcon(stroke: string): string {
 
 export const SERVER_INFO = {
     name: 'tabby-mcp-jc',
+    title: PRODUCT_NAME,
     version: VERSION,
     icons: [
         { src: sparkIcon('#1f2328'), mimeType: 'image/svg+xml', sizes: ['any'], theme: 'light' },
