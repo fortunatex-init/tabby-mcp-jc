@@ -402,6 +402,10 @@ MSVC build tools, and the Windows SDK. Cross-compiling for macOS uses Zig and ca
 `python -m pip install --target build/zig-sdk ziglang` and `python -m pip install --target build/zig-tools --no-deps cargo-zigbuild`.
 To build a single target, run a command such as `pnpm build:shim linux-arm64`. The package retains `dist/shim.js` for legacy configurations.
 
+Run `npm publish --dry-run` from the repository root to verify the release, then run `npm publish` from that directory.
+Publishing a local `.tgz` directly skips the build and checks and can expose its local path in npm metadata.
+The Rust build remaps source paths. Both `npm pack` and directory publishing run a `prepack` check that rejects files containing local paths.
+
 </details>
 
 ## License

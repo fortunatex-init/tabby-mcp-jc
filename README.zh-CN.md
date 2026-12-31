@@ -350,6 +350,10 @@ macOS 交叉编译用 Zig 和 cargo-zigbuild，可以放在 PATH 中，也可以
 `python -m pip install --target build/zig-sdk ziglang` 和 `python -m pip install --target build/zig-tools --no-deps cargo-zigbuild`。
 可用 `pnpm build:shim linux-arm64` 单独编译一个目标。包内的 `dist/shim.js` 仍支持尚未迁移的旧配置。
 
+在仓库根目录执行 `npm publish --dry-run` 预检，确认后从同一目录执行 `npm publish`。
+请勿直接发布本地 `.tgz`，这会绕过构建和检查，还可能将本机路径写入 npm 元数据。
+编译时会重映射 Rust 源码路径。`npm pack` 和目录发布都会通过 `prepack` 检查待打包文件，发现本机路径时中止。
+
 </details>
 
 ## 许可协议

@@ -33,6 +33,7 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "test": "node scripts/build-shim.mjs && node --import ./test/helpers/register-ts.mjs --test \"test/**/*.test.mts\"",
+        "prepack": "node scripts/check-package.mjs",
         "prepublishOnly": "npm run build && node scripts/build-shim.mjs --all"
     },
     "files": [

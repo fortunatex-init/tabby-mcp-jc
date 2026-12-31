@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { checkPaths, rustFlags } from './package-privacy.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -59,14 +60,7 @@ function buildEnvironment(platform, target) {
         for (const group of ['um', 'ucrt'])
             flags.push('-Lnative=' + path.join(kits, version, group, 'arm64'));
     }
-    if (
-        flags.length &&
-        !env[prefix + '_RUSTFLAGS'] &&
-        !env.RUSTFLAGS &&
-        !env.CARGO_ENCODED_RUSTFLAGS
-    ) {
-        env.CARGO_ENCODED_RUSTFLAGS = flags.join('\x1f');
-    }
+    env.CARGO_ENCODED_RUSTFLAGS = rustFlags(env, prefix, flags);
     return env;
 }
 
@@ -85,10 +79,9 @@ function build(platform) {
         env: buildEnvironment(platform, target),
     });
     fs.mkdirSync(output, { recursive: true });
-    fs.copyFileSync(
-        path.join(crate, 'target', target, 'release', binary),
-        path.join(output, binary),
-    );
+    const source = path.join(crate, 'target', target, 'release', binary);
+    checkPaths(platform + '/' + binary, fs.readFileSync(source));
+    fs.copyFileSync(source, path.join(output, binary));
     console.log('Built ' + platform + '/' + binary);
 }
 
