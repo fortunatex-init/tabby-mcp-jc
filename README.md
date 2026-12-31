@@ -7,6 +7,8 @@
 [![MCP](https://img.shields.io/badge/MCP-stdio%20%2B%20Streamable%20HTTP-8a63d2)](https://modelcontextprotocol.io/)
 [![license](https://img.shields.io/badge/license-MIT-green)](https://opensource.org/license/mit)
 [![View Tabby MCP on Glama](https://img.shields.io/badge/Glama-MCP%20Server-5468e7)](https://glama.ai/mcp/servers/fortunatex-init/tabby-mcp-jc)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-fortunatex-init-tabby-mcp-jc-37476862/badge.svg)](https://www.tensorblock.co/mcp/servers/github-fortunatex-init-tabby-mcp-jc-37476862)
+
 
 **English** · [简体中文](README.zh-CN.md) · [Quick start](#install-and-connect) · [Examples](#example-prompts) · [Permissions](#terminal-and-file-permissions) · [MCP tools](#mcp-tools) · [Development](#development)
 
